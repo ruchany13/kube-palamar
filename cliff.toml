@@ -28,6 +28,8 @@ split_commits = false
 protect_breaking_commits = true
 filter_commits = false
 tag_pattern = "v[0-9].*"
+# Test pre-releases (vX.Y.Z-dev.N) don't start a new section: their commits belong to the next stable tag.
+ignore_tags = "v[0-9]+\\.[0-9]+\\.[0-9]+-.*"
 sort_commits = "oldest"
 commit_parsers = [
   { message = "^feat", group = "<!-- 0 -->Features" },
