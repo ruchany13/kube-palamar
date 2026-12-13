@@ -1,179 +1,167 @@
-# ⚓️ What is Kube-Palamar?
+# ⚓️ Kube-Palamar
 
 [Türkçe](README_TR.md) | English
 
-`kube-palamar` is a tool that allows you to easily "moor" (scale down to 0 replicas) and "unmoor" (scale back up to original replica count) your Kubernetes resources such as Deployments, StatefulSets, and DaemonSets.
+Small, local web UIs for day-to-day Kubernetes operations. Each tool is a single binary that serves a UI on
+`127.0.0.1`. It uses the CLIs and logins you already have (`helm`, `helmfile`, `kubectl`, `az`), so there
+is no agent, no database and no stored credentials.
 
-The name "Palamar" comes from the Turkish word for a mooring rope used to tie ships to a dock, symbolizing the act of safely "parking" your applications to rest.
+A *palamar* is the mooring line that ties a ship to the dock. These tools keep your clusters tied down.
 
-## 🎯 Project Status
+| Tool | What it does | Needs |
+|------|--------------|-------|
+| **hfm**: Helmfile Manager | Browse the releases of a helmfile across environments. Run `diff` and `apply` per release or in bulk with live logs, see live `helm list` status and drift, check for new chart versions (Helm repos and OCI registries), preview values changes and bump versions in the helmfile. | `helmfile`, `helm` (with the `helm-diff` plugin), kube contexts |
+| **kvm**: Key Vault Manager | Browse Azure Key Vault secrets by the ESO naming convention. Create new versions, enable, disable, delete, recover and purge (also in bulk). Compare secret names across test/stage/prod, and find and force-sync the ExternalSecrets that read a secret. | `az login`, optionally `kubectl` |
 
-**Current Version:** Python scripts (active)  
-**Future Plan:** Go CLI tool + Web UI (in planning phase)
-
-This repository currently contains Python scripts for scaling up/down resources in Kubernetes namespaces. A CLI written in Go and a web interface will be added in the future.
+Linux and macOS are supported. The tools are independent, so install only the ones you need.
 
 ---
 
-## 📋 Requirements
+## 📦 Install
 
-- Python 3.x
-- Kubernetes cluster access (kubeconfig must be configured)
-- Required Python packages:
-  ```bash
-  pip install -r requirements.txt
-  ```
+### From GitHub Releases
+
+Download the archive for your OS and CPU from [Releases](https://github.com/ruchany13/kube-palamar/releases).
+Each archive holds the binary, the license, this README and an example config.
+
+```bash
+# example: hfm on Apple silicon; pick linux_amd64, linux_arm64, darwin_amd64 or darwin_arm64
+VERSION=0.1.0
+curl -LO "https://github.com/ruchany13/kube-palamar/releases/download/v${VERSION}/hfm_${VERSION}_darwin_arm64.tar.gz"
+tar -xzf "hfm_${VERSION}_darwin_arm64.tar.gz"
+sudo install "hfm_${VERSION}_darwin_arm64/hfm" /usr/local/bin/
+```
+
+`checksums.txt` on each release holds the SHA-256 sums (`shasum -a 256 -c checksums.txt --ignore-missing`).
+
+On macOS a binary downloaded with a browser may be quarantined. Run
+`xattr -d com.apple.quarantine /usr/local/bin/hfm` once.
+
+### With Go (1.23+)
+
+```bash
+go install github.com/ruchany13/kube-palamar/cmd/hfm@latest
+go install github.com/ruchany13/kube-palamar/cmd/kvm@latest
+```
+
+### From source
+
+```bash
+git clone https://github.com/ruchany13/kube-palamar.git
+cd kube-palamar
+make build        # -> bin/hfm, bin/kvm
+```
 
 ---
 
 ## 🚀 Usage
 
-### 1. Installation
-```bash
-# Clone the repository
-git clone https://github.com/ruchany13/kube-palamar.git
-cd kube-palamar
+Both tools share the same commands:
 
-# Setup - Install required packages
-./cluster.sh setup
+```text
+<tool> [serve]           run in the foreground (default)
+<tool> start [--open]    run in the background
+<tool> stop | restart | status
+<tool> logs [-F]         show (or follow) the background log
+<tool> version
+flags: --port N, --open (open the browser)
 ```
 
-### 2. Adding Annotations (Optional)
-If you want to start your resources in a specific order, add the `order` annotation:
+### hfm
 
 ```bash
-kubectl annotate deployment <deployment-name> -n <namespace> "order=<order_number>"
-kubectl annotate statefulset <statefulset-name> -n <namespace> "order=<order_number>"
-kubectl annotate daemonset <daemonset-name> -n <namespace> "order=<order_number>"
+cd ~/src/infra/helmfile && hfm --open      # uses ./helmfile.yaml(.gotmpl)
+hfm -f ~/src/infra/helmfile/helmfile.yaml.gotmpl start --open
 ```
 
-**Example:**
-```bash
-kubectl annotate deployment nginx-deployment -n production "order=1"
-kubectl annotate statefulset mysql-sts -n production "order=2"
-```
+The UI runs at http://127.0.0.1:8766. On load hfm runs `helmfile build` for every environment, then scans
+all releases with `helmfile diff` in the background.
 
-Alternatively, you can prepare `order.txt` file with all annotation commands and run:
-```bash
-./cluster.sh annotate
-```
-
-### 3. Scaling Down Namespace
-
-Scales all resources in the namespace to 0 replicas and stores the current replica counts as annotations:
+### kvm
 
 ```bash
-./cluster.sh down <namespace>
+az login
+kvm start --open
 ```
 
-**Example:**
-```bash
-./cluster.sh down production
-```
-
-**What it does:**
-- Scales Deployments to 0 replicas
-- Scales StatefulSets to 0 replicas
-- Disables DaemonSets using node selectors
-- Stores the current replica count of each resource as a `replica_annotate` annotation
-
-### 4. Scaling Up Namespace
-
-Restores a previously scaled-down namespace to its original replica counts:
-
-```bash
-./cluster.sh up <namespace>
-```
-
-**Example:**
-```bash
-./cluster.sh up production
-```
-
-**What it does:**
-- Reads original replica counts from the `replica_annotate` annotation
-- Starts resources sequentially based on the `order` annotation
-- Restores Deployments, StatefulSets, and DaemonSets to their previous state
+The UI runs at http://127.0.0.1:8765. Subscriptions and vaults are discovered from your `az` session.
 
 ---
 
-## 📁 Project Structure
+## ⚙️ Configuration
 
-```
-kube-palamar/
-├── cluster.sh              # Main wrapper script - use this for all operations
-├── down_cluster.py         # Python script to scale down namespace
-├── up_cluster.py           # Python script to scale up namespace
-├── requirements.txt        # Python dependencies
-├── order.txt               # Namespace ordering file (optional)
-└── README.md
-```
+Configs are optional and live in `~/.config/palamar/<tool>.yaml`. The folder can be changed with
+`$XDG_CONFIG_HOME` or `$PALAMAR_CONFIG_DIR`. Commented templates:
 
----
-
-## 🔍 Features
-
-### ✅ Current (Python)
-- ✅ Scale down/up Deployments
-- ✅ Scale down/up StatefulSets
-- ✅ Disable/enable DaemonSets
-- ✅ Store replica counts as annotations
-- ✅ Sequential startup support (order annotation)
-- ✅ Namespace-based operations
-- ✅ Simple shell wrapper for easy usage
-
-### 🔜 Future (Go + Web UI)
-- 🔜 Performant CLI written in Go
-- 🔜 Visual management with web interface
-- 🔜 Multi-namespace support
-- 🔜 Automatic rollback
-- 🔜 Scheduling and automation features
-
----
-
-## 🎯 Quick Start
+- [examples/hfm.yaml](examples/hfm.yaml): helmfile path, port, concurrency, test environments
+- [examples/kvm.yaml](examples/kvm.yaml): prod / non-prod vaults, kube contexts per vault, env comparison apps
 
 ```bash
-# 1. Setup
-./cluster.sh setup
-
-# 2. Scale down a namespace (saves current state)
-./cluster.sh down production
-
-# 3. Scale up the namespace (restores previous state)
-./cluster.sh up production
+mkdir -p ~/.config/palamar
+cp examples/hfm.yaml ~/.config/palamar/hfm.yaml
 ```
 
+Environment variables: `HFM_FILE`, `HFM_PORT`, `HFM_HOSTS`, `KVM_CONFIG`, `KVM_PORT`, `KVM_HOSTS`.
+Background logs and pid files are in `~/.local/state/<tool>/` (`$XDG_STATE_HOME`).
+
+### Production safety
+
+- **hfm**: every environment counts as production unless its helmfile values set `tier: test` or it is
+  listed under `test_envs:`. Applying to a production environment needs a typed `PROD` confirmation.
+- **kvm**: writes to a production vault need the vault name typed. A vault counts as production when its
+  name contains `prod`, it holds `<app>-prod--` secrets, or its name has no `dev`/`test`/`tst` part.
+  `prod_vaults:` and `non_prod_vaults:` override the guess.
+
 ---
 
-## ⚠️ Important Notes
+## 🔒 Security notes
 
-1. **First Usage:** You must run `./cluster.sh down <namespace>` first to save the current replica counts, then use `./cluster.sh up <namespace>` to restore them.
-2. **Annotation Requirement:** The up script requires resources to have the `replica_annotate` annotation (automatically added by down script).
-3. **DaemonSet Behavior:** DaemonSets are managed using node selectors instead of replica counts.
-4. **Kubeconfig:** Scripts use the default kubeconfig (`~/.kube/config`).
+- The servers listen on `127.0.0.1` only. Accepted `Host` names are `127.0.0.1`, `localhost`, `*.internal`
+  and the ones you add with `hosts:`.
+- Every API call needs a custom header and a same-origin request. Other web pages you visit cannot drive
+  the tools (CSRF / DNS rebinding protection). Responses are `no-store` and cannot be framed.
+- Nothing is stored. kvm caches secret *names and metadata* in memory. Values are fetched only when you
+  click **Show value**, and they are hidden again after 30 seconds.
+- The tools act with your own credentials (kube contexts, `az login`). They can do whatever you can do.
 
 ---
 
-## 🤝 Contributing
+## 🛠 Development
 
-Contributions are welcome! Feel free to submit a pull request.
+```bash
+make test     # go test -race ./...
+make lint     # go vet + gofmt check
+make build    # bin/
+make notes    # preview release notes (needs git-cliff)
+```
+
+Layout: `cmd/<tool>` holds the entry points, `internal/<tool>` the logic and API, `internal/core` the
+shared CLI, daemon, server hardening and config code, and `web/` the embedded UIs.
+
+### Branches and releases
+
+- Work on a feature branch, then open a PR to `dev`. Release by merging `dev` into `main`.
+- Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:` …). Release notes
+  are generated from them with [git-cliff](https://git-cliff.org/).
+- To release, tag `main` and push:
+
+  ```bash
+  git checkout main && git pull
+  git tag v0.1.0 && git push origin v0.1.0
+  ```
+
+  The `release` workflow runs the tests, builds linux/darwin × amd64/arm64 archives and publishes a GitHub
+  Release with the git-cliff notes. Tags that are not on `main` are rejected.
 
 ---
 
 ## 📄 License
 
-This project is licensed under the **MIT License**.
-
----
+[MIT](LICENSE)
 
 ## 👨‍💻 Developer
 
-**Ruchan Yalçın**  
+**Ruchan Yalçın**
 - GitHub: [@ruchany13](https://github.com/ruchany13)
 - Website: [www.ruchan.dev](https://www.ruchan.dev)
 - Email: ruchany13@gmail.com
-
----
-
-⭐️ If you like this project, don't forget to give it a star!

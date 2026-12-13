@@ -1,0 +1,18 @@
+# hfm config: copy to ~/.config/palamar/hfm.yaml (or $XDG_CONFIG_HOME/palamar/hfm.yaml).
+# Every key is optional. Precedence for the helmfile: --file/-f > $HFM_FILE > file: > ./helmfile.yaml(.gotmpl)
+
+# Path to your helmfile (~ is expanded). Re-read on "Reload" in the UI.
+file: ~/src/infra/helmfile/helmfile.yaml.gotmpl
+
+# UI port (default 8766, or $HFM_PORT).
+# port: 8766
+
+# Parallel helmfile diff/apply runs (default 4).
+# concurrency: 4
+
+# Extra host names allowed to reach the UI besides 127.0.0.1, localhost and *.internal (or $HFM_HOSTS).
+# hosts: [hfm.mybox.lan]
+
+# Environments that never need the PROD confirmation. By default an env is treated as production unless
+# its values set `tier: test`.
+# test_envs: [dev, staging]

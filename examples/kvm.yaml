@@ -1,0 +1,29 @@
+# kvm config: copy to ~/.config/palamar/kvm.yaml (or $XDG_CONFIG_HOME/palamar/kvm.yaml, or $KVM_CONFIG).
+# Every key is optional: subscriptions and vaults come from `az login`. Edits apply without a restart.
+
+# UI port (default 8765, or $KVM_PORT).
+# port: 8765
+
+# Extra host names allowed to reach the UI besides 127.0.0.1, localhost and *.internal (or $KVM_HOSTS).
+# hosts: [kvm.mybox.lan]
+
+# Writes to production vaults need the vault name typed in the UI. A vault counts as production when its
+# name contains "prod", it holds `<app>-prod--` secrets, or its name has no dev/test/tst part.
+# These lists override that guess:
+prod_vaults:
+  - kv-shop-prod-01
+non_prod_vaults:
+  - kv-shop-test-01
+
+# Which kube context reads a vault (for ExternalSecret lookup and force-sync). Without an entry kvm finds
+# contexts whose ClusterSecretStore points at the vault.
+kube_contexts:
+  kv-shop-prod-01: shop-prod
+
+# Env comparison: app -> env -> vault. Env order is the column order. Secrets are compared by name
+# without the `<app>-<env>--` prefix; values are never read.
+apps:
+  shop:
+    test: kv-shop-test-01
+    stage: kv-shop-test-01
+    prod: kv-shop-prod-01

@@ -1,0 +1,107 @@
+package kvm
+
+import (
+	"fmt"
+	"os"
+	"sync"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/ruchany13/kube-palamar/internal/core/config"
+)
+
+// EnvVault maps one env of an app to its vault.
+type EnvVault struct {
+	Env   string `json:"env"`
+	Vault string `json:"vault"`
+}
+
+// App is an app with its envs in file order (env order = column order of the comparison).
+type App struct {
+	Name string
+	Envs []EnvVault
+}
+
+// Apps keeps the order of the YAML mapping.
+type Apps []App
+
+func (a *Apps) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.MappingNode {
+		return fmt.Errorf("apps: must be a mapping of app -> {env: vault}")
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		app := App{Name: n.Content[i].Value}
+		envs := n.Content[i+1]
+		if envs.Kind != yaml.MappingNode {
+			return fmt.Errorf("apps.%s: must be a mapping of env -> vault", app.Name)
+		}
+		for j := 0; j+1 < len(envs.Content); j += 2 {
+			app.Envs = append(app.Envs, EnvVault{Env: envs.Content[j].Value, Vault: envs.Content[j+1].Value})
+		}
+		*a = append(*a, app)
+	}
+	return nil
+}
+
+// Find returns the app's envs.
+func (a Apps) Find(name string) ([]EnvVault, bool) {
+	for _, app := range a {
+		if app.Name == name {
+			return app.Envs, true
+		}
+	}
+	return nil, false
+}
+
+// Config is ~/.config/palamar/kvm.yaml. Everything is optional: subscriptions, vaults and the kube
+// contexts reading a vault are discovered.
+type Config struct {
+	Port          int               `yaml:"port"`
+	Hosts         []string          `yaml:"hosts"`
+	ProdVaults    []string          `yaml:"prod_vaults"`     // always require prod confirmation
+	NonProdVaults []string          `yaml:"non_prod_vaults"` // only confirmed non-production vaults
+	KubeContexts  map[string]string `yaml:"kube_contexts"`   // vault -> context; skips ClusterSecretStore discovery
+	Apps          Apps              `yaml:"apps"`            // env comparison: app -> env -> vault
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// LiveConfig re-reads the config file when it changes, so edits apply without a restart.
+type LiveConfig struct {
+	Path string
+	mu   sync.Mutex
+	mod  time.Time
+	size int64
+	cfg  Config
+}
+
+func NewLiveConfig(path string) *LiveConfig { return &LiveConfig{Path: path} }
+
+// Get returns the current config; on a read error the last good config is kept.
+func (l *LiveConfig) Get() Config {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	info, err := os.Stat(l.Path)
+	if err != nil {
+		l.cfg, l.mod, l.size = Config{}, time.Time{}, 0
+		return l.cfg
+	}
+	if info.ModTime().Equal(l.mod) && info.Size() == l.size {
+		return l.cfg
+	}
+	var c Config
+	if _, err := config.LoadFile(l.Path, &c); err != nil {
+		fmt.Fprintln(os.Stderr, "warning:", err)
+		return l.cfg
+	}
+	l.cfg, l.mod, l.size = c, info.ModTime(), info.Size()
+	return c
+}

@@ -1,0 +1,811 @@
+package hfm
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"regexp"
+	"strings"
+	"sync"
+
+	"github.com/ruchany13/kube-palamar/internal/core/run"
+)
+
+var diffHeaderRE = regexp.MustCompile(`^([^,\s]*), ([^,]+), (.+?) has (changed|been added|been removed)`)
+
+const (
+	maxJobs         = 30
+	maxLines        = 200_000
+	scanConcurrency = 8
+)
+
+var repoLock sync.Mutex // a scan and a user job may prepare repos at the same time
+
+// Worst first: an installation's sync state is the worst state among its env diffs.
+var syncSeverity = []string{"error", "changes", "no_changes"}
+
+func severityIndex(status string) int {
+	for i, s := range syncSeverity {
+		if s == status {
+			return i
+		}
+	}
+	return len(syncSeverity)
+}
+
+func newID() string {
+	b := make([]byte, 5)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// ParseDiff returns the resource part of a helmfile diff output and a summary of changed resources.
+func ParseDiff(lines []string) ([]string, map[string]any) {
+	var body []string
+	resources := []map[string]string{}
+	counts := map[string]int{}
+	capturing := false
+	actions := map[string]string{"changed": "changed", "been added": "added", "been removed": "removed"}
+	for _, line := range lines {
+		if strings.HasPrefix(line, "Affected releases are") || strings.HasPrefix(line, "No affected releases") ||
+			strings.HasPrefix(line, "Identified at least one change") {
+			capturing = false
+			continue
+		}
+		if m := diffHeaderRE.FindStringSubmatch(line); m != nil {
+			capturing = true
+			action := actions[m[4]]
+			counts[action]++
+			if len(resources) < 500 {
+				resources = append(resources, map[string]string{"namespace": m[1], "name": m[2], "kind": m[3], "action": action})
+			}
+		}
+		if capturing {
+			body = append(body, strings.TrimRight(line, " \t\r\n"))
+		}
+	}
+	return body, map[string]any{"added": counts["added"], "changed": counts["changed"], "removed": counts["removed"], "resources": resources}
+}
+
+// Run is one helmfile diff/apply of one release in one env.
+type Run struct {
+	ID           string         `json:"id"`
+	Index        int            `json:"index"`
+	Env          string         `json:"env"`
+	Label        string         `json:"label"`
+	Context      string         `json:"context"`
+	Namespace    string         `json:"namespace"`
+	Name         string         `json:"name"`
+	Installation string         `json:"installation"`
+	Selector     string         `json:"selector"`
+	Prod         bool           `json:"prod"`
+	Status       string         `json:"status"`
+	ExitCode     *int           `json:"exit_code"`
+	Command      string         `json:"command"`
+	Summary      map[string]any `json:"summary"`
+	Digest       *string        `json:"digest"`
+	Started      *float64       `json:"started"`
+	Finished     *float64       `json:"finished"`
+	Lines        int            `json:"lines"`
+	output       []string
+}
+
+func (r *Run) public() Run {
+	c := *r
+	c.Lines = len(r.output)
+	c.output = nil
+	return c
+}
+
+type Job struct {
+	ID            string
+	Kind          string // diff | apply
+	Intent        string // diff | apply | scan
+	Created       float64
+	Runs          []*Run
+	Status        string
+	Finished      *float64
+	Error         *string
+	Source        *string
+	Log           []string
+	Cancelled     bool
+	processes     map[run.Process]bool
+	Installations []map[string]any
+	Groups        []map[string]any
+}
+
+func (j *Job) public(full bool) map[string]any {
+	counts := map[string]int{}
+	for _, r := range j.Runs {
+		counts[r.Status]++
+	}
+	out := map[string]any{"id": j.ID, "kind": j.Kind, "intent": j.Intent, "created": j.Created, "status": j.Status,
+		"finished": j.Finished, "error": j.Error, "source": j.Source, "cancelled": j.Cancelled, "counts": counts}
+	if full {
+		log := j.Log
+		if len(log) > 300 {
+			log = log[len(log)-300:]
+		}
+		runs := make([]Run, len(j.Runs))
+		for i, r := range j.Runs {
+			runs[i] = r.public()
+		}
+		out["log"] = orEmpty(log)
+		out["runs"] = runs
+		out["installations"] = orEmptyMaps(j.Installations)
+		out["groups"] = orEmptyMaps(j.Groups)
+	}
+	return out
+}
+
+func orEmpty(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+func orEmptyMaps(s []map[string]any) []map[string]any {
+	if s == nil {
+		return []map[string]any{}
+	}
+	return s
+}
+
+func fptr(f float64) *float64 { return &f }
+func sptr(s string) *string   { return &s }
+
+func (j *Job) setError(msg string) { j.Error = sptr(msg) }
+
+// JobManager runs diff/apply jobs in the background. All job and run fields are guarded by mu.
+type JobManager struct {
+	state       *HelmfileState
+	runner      run.Runner
+	concurrency int
+	mu          sync.Mutex
+	order       []string
+	jobs        map[string]*Job
+}
+
+func NewJobManager(state *HelmfileState, r run.Runner, concurrency int) *JobManager {
+	if concurrency < 1 {
+		concurrency = 1
+	}
+	return &JobManager{state: state, runner: r, concurrency: concurrency, jobs: map[string]*Job{}}
+}
+
+func (m *JobManager) List() []map[string]any {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]map[string]any, 0, len(m.order))
+	for i := len(m.order) - 1; i >= 0; i-- {
+		out = append(out, m.jobs[m.order[i]].public(false))
+	}
+	return out
+}
+
+// Busy reports whether a user (non-scan) job is pending or running.
+func (m *JobManager) Busy() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, j := range m.jobs {
+		if active(j.Status) && j.Intent != "scan" {
+			return true
+		}
+	}
+	return false
+}
+
+// ScanJob is the id of the running sync scan, if any.
+func (m *JobManager) ScanJob() *string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := len(m.order) - 1; i >= 0; i-- {
+		j := m.jobs[m.order[i]]
+		if j.Intent == "scan" && active(j.Status) {
+			return sptr(j.ID)
+		}
+	}
+	return nil
+}
+
+func active(status string) bool { return status == "pending" || status == "running" }
+
+func (m *JobManager) Public(id string) (map[string]any, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	j, ok := m.jobs[id]
+	if !ok {
+		return nil, notFound("Not found: %s", id)
+	}
+	return j.public(true), nil
+}
+
+func (m *JobManager) Output(jobID, runID string, offset int) (map[string]any, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	j, ok := m.jobs[jobID]
+	if !ok {
+		return nil, notFound("Not found: %s", jobID)
+	}
+	for _, r := range j.Runs {
+		if r.ID == runID {
+			if offset > len(r.output) {
+				offset = len(r.output)
+			}
+			lines := append([]string{}, r.output[offset:]...)
+			return map[string]any{"offset": len(r.output), "lines": lines, "status": r.Status}, nil
+		}
+	}
+	return nil, notFound("Not found: %s", runID)
+}
+
+// StartScan diffs every active env target (optionally only on some clusters). Results feed the Releases
+// out-of-sync state; it is a normal diff job, so its output can be inspected and applied from Jobs.
+func (m *JobManager) StartScan(contexts []string) (*Job, error) {
+	snap, err := m.state.Current()
+	if err != nil {
+		return nil, err
+	}
+	want := map[string]bool{}
+	for _, c := range contexts {
+		want[c] = true
+	}
+	var targets []Target
+	for _, d := range snap.Definitions {
+		for _, inst := range d.Installations {
+			if len(contexts) > 0 && !want[inst.Context] {
+				continue
+			}
+			for _, env := range inst.Envs {
+				targets = append(targets, Target{Index: d.Index, Env: env})
+			}
+		}
+	}
+	if len(targets) == 0 {
+		return nil, nil
+	}
+	return m.StartDiff(targets, "scan")
+}
+
+// SyncState is the latest helmfile diff outcome per installation, from scans and manual diffs alike.
+// A later diff replaces earlier ones; a successful apply counts as in sync until the next diff.
+func (m *JobManager) SyncState() map[string]map[string]any {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := map[string]map[string]any{}
+	for _, id := range m.order {
+		job := m.jobs[id]
+		if job.Kind == "apply" {
+			for _, r := range job.Runs {
+				if r.Status == "applied" {
+					out[r.Installation] = map[string]any{"status": "applied", "at": r.Finished, "job": job.ID,
+						"envs": []string{r.Env}, "summary": r.Summary, "scanning": false}
+				}
+			}
+			continue
+		}
+		done := map[string][]*Run{}
+		var doneOrder []string
+		running := map[string]bool{}
+		for _, r := range job.Runs {
+			if severityIndex(r.Status) < len(syncSeverity) {
+				if _, ok := done[r.Installation]; !ok {
+					doneOrder = append(doneOrder, r.Installation)
+				}
+				done[r.Installation] = append(done[r.Installation], r)
+			} else if active(r.Status) && active(job.Status) {
+				running[r.Installation] = true
+			}
+		}
+		for _, inst := range doneOrder {
+			if running[inst] {
+				continue // wait for all env diffs of this installation in this job
+			}
+			runs := done[inst]
+			worst := runs[0]
+			for _, r := range runs[1:] {
+				if severityIndex(r.Status) < severityIndex(worst.Status) {
+					worst = r
+				}
+			}
+			envs := []string{}
+			at := 0.0
+			for _, r := range runs {
+				if r.Status == worst.Status {
+					envs = append(envs, r.Env)
+				}
+				if r.Finished != nil && *r.Finished > at {
+					at = *r.Finished
+				}
+			}
+			out[inst] = map[string]any{"status": worst.Status, "at": at, "job": job.ID, "envs": envs,
+				"summary": worst.Summary, "scanning": false}
+		}
+		for inst := range running {
+			prev, ok := out[inst]
+			entry := map[string]any{"status": nil, "at": nil, "job": job.ID, "envs": []string{}, "summary": map[string]any{}}
+			if ok {
+				entry = map[string]any{}
+				for k, v := range prev {
+					entry[k] = v
+				}
+			}
+			entry["scanning"] = true
+			out[inst] = entry
+		}
+	}
+	return out
+}
+
+// Target is a release (definition index) in one env.
+type Target struct {
+	Index int    `json:"index"`
+	Env   string `json:"env"`
+}
+
+func (m *JobManager) StartDiff(targets []Target, intent string) (*Job, error) {
+	snap, err := m.state.Current()
+	if err != nil {
+		return nil, err
+	}
+	seen := map[Target]bool{}
+	var runs []*Run
+	for _, t := range targets {
+		if seen[t] {
+			continue
+		}
+		seen[t] = true
+		rel, sel, err := m.state.Target(t.Index, t.Env)
+		if err != nil {
+			return nil, err
+		}
+		runs = append(runs, newRun(rel, sel, snap.Definitions[t.Index].Label, m.state.IsProdEnv(t.Env, snap.Envs[t.Env])))
+	}
+	if len(runs) == 0 {
+		return nil, badRequest("No targets selected.")
+	}
+	job, err := m.create("diff", intent, runs, nil)
+	if err != nil {
+		return nil, err
+	}
+	go m.diff(job)
+	return job, nil
+}
+
+func newRun(r *Rendered, selector, label string, prod bool) *Run {
+	return &Run{ID: newID(), Index: r.Index, Env: r.Env, Label: label, Context: r.Context, Namespace: r.Namespace,
+		Name: r.Name, Installation: r.InstallationID(), Selector: selector, Prod: prod, Status: "pending", Summary: map[string]any{}}
+}
+
+// applyPlan maps selected diff targets to one apply per real installation. Targets with identical diffs on
+// one installation are applied once; for a single installation only one desired state can be chosen,
+// otherwise the later apply would silently overwrite the earlier one.
+func (m *JobManager) applyPlan(diffJobID string, runIDs []string) ([]*Run, *Job, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	source, ok := m.jobs[diffJobID]
+	if !ok {
+		return nil, nil, notFound("Not found: %s", diffJobID)
+	}
+	if source.Kind != "diff" || source.Status != "done" {
+		return nil, nil, badRequest("Apply can only start from a finished diff job.")
+	}
+	byID := map[string]*Run{}
+	for _, r := range source.Runs {
+		byID[r.ID] = r
+	}
+	chosen := map[string]*Run{}
+	var order []string
+	seen := map[string]bool{}
+	for _, id := range runIDs {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		r := byID[id]
+		if r == nil {
+			return nil, nil, badRequest("Target not in diff job: %s", id)
+		}
+		if r.Status != "changes" {
+			return nil, nil, badRequest("Only targets with changes can be applied: %s/%s (%s)", r.Env, r.Name, r.Status)
+		}
+		prev := chosen[r.Installation]
+		if prev == nil {
+			chosen[r.Installation] = r
+			order = append(order, r.Installation)
+		} else if deref(prev.Digest) != deref(r.Digest) {
+			ns := r.Namespace
+			if ns == "" {
+				ns = "-"
+			}
+			return nil, nil, badRequest("Different diffs selected for %s/%s/%s (%s, %s). Select a single env diff per installation.",
+				r.Context, ns, r.Name, prev.Env, r.Env)
+		}
+	}
+	if len(order) == 0 {
+		return nil, nil, badRequest("No targets selected to apply.")
+	}
+	plan := make([]*Run, len(order))
+	for i, inst := range order {
+		plan[i] = chosen[inst]
+	}
+	return plan, source, nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func (m *JobManager) IsProdApply(diffJobID string, runIDs []string) (bool, error) {
+	plan, _, err := m.applyPlan(diffJobID, runIDs)
+	if err != nil {
+		return false, err
+	}
+	for _, r := range plan {
+		if r.Prod {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (m *JobManager) StartApply(diffJobID string, runIDs []string) (*Job, error) {
+	plan, source, err := m.applyPlan(diffJobID, runIDs)
+	if err != nil {
+		return nil, err
+	}
+	runs := make([]*Run, len(plan))
+	for i, r := range plan {
+		runs[i] = &Run{ID: newID(), Index: r.Index, Env: r.Env, Label: r.Label, Context: r.Context, Namespace: r.Namespace,
+			Name: r.Name, Installation: r.Installation, Selector: r.Selector, Prod: r.Prod, Status: "pending", Summary: map[string]any{}}
+	}
+	job, err := m.create("apply", "apply", runs, sptr(source.ID))
+	if err != nil {
+		return nil, err
+	}
+	go m.apply(job)
+	return job, nil
+}
+
+func (m *JobManager) Cancel(id string) (map[string]any, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	j, ok := m.jobs[id]
+	if !ok {
+		return nil, notFound("Not found: %s", id)
+	}
+	j.Cancelled = true
+	if j.Kind == "diff" {
+		for p := range j.processes {
+			p.Terminate()
+		}
+	}
+	return j.public(true), nil
+}
+
+func (m *JobManager) create(kind, intent string, runs []*Run, source *string) (*Job, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	// Read-only sync scans run beside user jobs; only one scan and one user job at a time.
+	for _, j := range m.jobs {
+		if active(j.Status) && (j.Intent == "scan") == (intent == "scan") {
+			if intent == "scan" {
+				return nil, conflict("A sync scan is already running.")
+			}
+			return nil, conflict("A job is already running; wait for it or stop it.")
+		}
+	}
+	job := &Job{ID: newID(), Kind: kind, Intent: intent, Created: now(), Runs: runs, Status: "pending", Source: source,
+		processes: map[run.Process]bool{}}
+	m.jobs[job.ID] = job
+	m.order = append(m.order, job.ID)
+	for len(m.order) > maxJobs {
+		delete(m.jobs, m.order[0])
+		m.order = m.order[1:]
+	}
+	return job, nil
+}
+
+func (m *JobManager) logf(job *Job) func(string) {
+	return func(line string) {
+		m.mu.Lock()
+		job.Log = append(job.Log, line)
+		m.mu.Unlock()
+	}
+}
+
+func (m *JobManager) prepare(job *Job) error {
+	snap, err := m.state.Current()
+	if err != nil {
+		return err
+	}
+	var repos []string
+	m.mu.Lock()
+	for _, r := range job.Runs {
+		chart := snap.Rendered[r.Env][r.Index].Chart
+		repo := strings.SplitN(chart, "/", 2)[0]
+		if _, ok := snap.Repositories[repo]; ok && strings.Contains(chart, "/") &&
+			!strings.HasPrefix(chart, "oci://") && !strings.HasPrefix(chart, ".") && !strings.HasPrefix(chart, "/") {
+			repos = append(repos, repo)
+		}
+	}
+	m.mu.Unlock()
+	repoLock.Lock()
+	defer repoLock.Unlock()
+	return PrepareRepos(m.runner, repos, snap.Repositories, m.logf(job))
+}
+
+func (m *JobManager) execute(job *Job, r *Run, args []string) int {
+	cmd := m.state.Helmfile(r.Env, append([]string{"-l", r.Selector}, args...)...)
+	m.mu.Lock()
+	r.Command = run.CommandText(cmd)
+	r.Status = "running"
+	r.Started = fptr(now())
+	m.mu.Unlock()
+	var started []run.Process
+	code := m.runner.Stream(cmd, m.state.Cwd(), func(line string) {
+		m.mu.Lock()
+		if len(r.output) < maxLines {
+			r.output = append(r.output, line)
+		}
+		m.mu.Unlock()
+	}, func(p run.Process) {
+		m.mu.Lock()
+		started = append(started, p)
+		job.processes[p] = true
+		if job.Cancelled && job.Kind == "diff" {
+			p.Terminate()
+		}
+		m.mu.Unlock()
+	})
+	m.mu.Lock()
+	for _, p := range started {
+		delete(job.processes, p)
+	}
+	r.Finished = fptr(now())
+	m.mu.Unlock()
+	return code
+}
+
+func (m *JobManager) finish(job *Job, status string) {
+	m.mu.Lock()
+	job.Status = status
+	job.Finished = fptr(now())
+	m.mu.Unlock()
+}
+
+func (m *JobManager) cancelled(job *Job) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return job.Cancelled
+}
+
+func (m *JobManager) diff(job *Job) {
+	m.mu.Lock()
+	job.Status = "running"
+	m.mu.Unlock()
+	if err := m.prepare(job); err != nil {
+		m.mu.Lock()
+		job.setError(err.Error())
+		m.mu.Unlock()
+		m.finish(job, "error")
+		return
+	}
+	one := func(r *Run) {
+		if m.cancelled(job) {
+			m.mu.Lock()
+			r.Status = "cancelled"
+			m.mu.Unlock()
+			return
+		}
+		code := m.execute(job, r, []string{"diff", "--skip-deps", "--suppress-secrets", "--context", "3", "--detailed-exitcode"})
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		r.ExitCode = &code
+		if job.Cancelled && code != 0 && code != 2 {
+			r.Status = "cancelled"
+			return
+		}
+		body, summary := ParseDiff(r.output)
+		r.Summary = summary
+		sum := sha256.Sum256([]byte(strings.Join(body, "\n")))
+		r.Digest = sptr(hex.EncodeToString(sum[:]))
+		switch code {
+		case 0:
+			r.Status = "no_changes"
+		case 2:
+			r.Status = "changes"
+		default:
+			r.Status = "error"
+		}
+	}
+	workers := m.concurrency
+	if job.Intent == "scan" && scanConcurrency > workers {
+		workers = scanConcurrency
+	}
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, workers)
+	for _, r := range job.Runs {
+		wg.Add(1)
+		go func(r *Run) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			one(r)
+		}(r)
+	}
+	wg.Wait()
+	m.mu.Lock()
+	job.Installations, job.Groups = summarize(job.Runs)
+	status := "done"
+	if job.Cancelled {
+		status = "cancelled"
+	}
+	m.mu.Unlock()
+	m.finish(job, status)
+}
+
+func (m *JobManager) skipPending(job *Job) {
+	for _, r := range job.Runs {
+		if r.Status == "pending" {
+			r.Status = "skipped"
+		}
+	}
+}
+
+func (m *JobManager) apply(job *Job) {
+	m.mu.Lock()
+	job.Status = "running"
+	m.mu.Unlock()
+	fail := func(err error) {
+		m.mu.Lock()
+		job.setError(err.Error())
+		m.skipPending(job)
+		m.mu.Unlock()
+		m.finish(job, "error")
+	}
+	if err := m.prepare(job); err != nil {
+		fail(err)
+		return
+	}
+	for _, r := range job.Runs {
+		if m.cancelled(job) {
+			m.mu.Lock()
+			r.Status = "skipped"
+			m.mu.Unlock()
+			continue
+		}
+		snap, err := m.state.Current()
+		if err != nil {
+			fail(err)
+			return
+		}
+		release := snap.Rendered[r.Env][r.Index]
+		if release.InstallationID() != r.Installation {
+			fail(fmt.Errorf("%s/%s: Helmfile definition changed after the diff; run the diff again.", r.Env, r.Name))
+			return
+		}
+		if err := m.state.VerifySelector(release, r.Selector); err != nil {
+			fail(err)
+			return
+		}
+		code := m.execute(job, r, []string{"apply", "--skip-deps", "--suppress-secrets"})
+		m.mu.Lock()
+		r.ExitCode = &code
+		_, r.Summary = ParseDiff(r.output)
+		if code == 0 {
+			r.Status = "applied"
+			m.mu.Unlock()
+			continue
+		}
+		r.Status = "error"
+		job.setError(fmt.Sprintf("%s/%s failed; remaining installations were skipped.", r.Env, r.Name))
+		m.skipPending(job)
+		m.mu.Unlock()
+		m.finish(job, "error")
+		return
+	}
+	status := "done"
+	if m.cancelled(job) {
+		status = "cancelled"
+	}
+	m.finish(job, status)
+}
+
+// summarize groups the runs of a finished diff job per installation and into diff cards.
+func summarize(runs []*Run) ([]map[string]any, []map[string]any) {
+	type inst struct {
+		data    map[string]any
+		members []*Run
+	}
+	insts := map[string]*inst{}
+	var order []string
+	for _, r := range runs {
+		i := insts[r.Installation]
+		if i == nil {
+			i = &inst{data: map[string]any{"id": r.Installation, "index": r.Index, "label": r.Label, "context": r.Context,
+				"namespace": r.Namespace, "name": r.Name, "envs": []string{}, "runs": []string{}, "prod": false}}
+			insts[r.Installation] = i
+			order = append(order, r.Installation)
+		}
+		i.data["envs"] = append(i.data["envs"].([]string), r.Env)
+		i.data["runs"] = append(i.data["runs"].([]string), r.ID)
+		i.data["prod"] = i.data["prod"].(bool) || r.Prod
+		i.members = append(i.members, r)
+	}
+	installations := make([]map[string]any, 0, len(order))
+	for _, id := range order {
+		i := insts[id]
+		statuses := map[string]bool{}
+		digests := map[string]bool{}
+		for _, r := range i.members {
+			statuses[r.Status] = true
+			if r.Status == "changes" || r.Status == "no_changes" {
+				digests[deref(r.Digest)] = true
+			}
+		}
+		switch {
+		case statuses["error"]:
+			i.data["status"] = "error"
+		case statuses["cancelled"] || statuses["pending"] || statuses["running"]:
+			i.data["status"] = "cancelled"
+		case len(digests) > 1 || len(statuses) > 1:
+			i.data["status"] = "conflict"
+		default:
+			i.data["status"] = i.members[0].Status
+		}
+		i.data["representative"] = i.members[0].ID
+		i.data["summary"] = i.members[0].Summary
+		installations = append(installations, i.data)
+	}
+
+	// Conflicted installations get their own cards so choosing one env diff there never drops other installations.
+	groups := map[string]map[string]any{}
+	var gorder []string
+	for _, r := range runs {
+		scope := ""
+		if insts[r.Installation].data["status"] == "conflict" {
+			scope = r.Installation
+		}
+		last := r.ID
+		if r.Status == "changes" || r.Status == "no_changes" {
+			last = "d:" + deref(r.Digest)
+		}
+		key := fmt.Sprintf("%d\x00%s\x00%s\x00%s", r.Index, scope, r.Status, last)
+		g := groups[key]
+		if g == nil {
+			g = map[string]any{"id": r.ID, "index": r.Index, "label": r.Label, "status": r.Status, "runs": []string{},
+				"envs": []string{}, "installations": []string{}, "targets": []string{}, "summary": r.Summary, "prod": false}
+			groups[key] = g
+			gorder = append(gorder, key)
+		}
+		g["runs"] = append(g["runs"].([]string), r.ID)
+		g["envs"] = append(g["envs"].([]string), r.Env)
+		g["prod"] = g["prod"].(bool) || r.Prod
+		ginsts := g["installations"].([]string)
+		found := false
+		for _, x := range ginsts {
+			if x == r.Installation {
+				found = true
+			}
+		}
+		if !found {
+			ns := r.Namespace
+			if ns == "" {
+				ns = "—"
+			}
+			g["installations"] = append(ginsts, r.Installation)
+			g["targets"] = append(g["targets"].([]string), fmt.Sprintf("%s / %s / %s", r.Context, ns, r.Name))
+		}
+	}
+	out := make([]map[string]any, 0, len(gorder))
+	for _, k := range gorder {
+		out = append(out, groups[k])
+	}
+	return installations, out
+}

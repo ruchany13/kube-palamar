@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>KV Manager</title>
+  <link rel="stylesheet" href="kit/base.css">
+  <link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🔐 KV Manager</div>
+    <label class="sub">
+      <span>Subscription</span>
+      <select id="sub-select"><option>Loading…</option></select>
+    </label>
+    <button id="btn-compare" class="btn" title="Compare the secret names of an app across test/stage/prod">⇄ Compare envs</button>
+    <div id="prod-banner" class="prod-banner" hidden>PROD VAULT — writes are confirmed with the vault name</div>
+    <div class="spacer"></div>
+    <div id="busy" class="busy" hidden>⏳</div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="side-title">Vaults</div>
+      <ul id="vault-list" class="vault-list"></ul>
+    </aside>
+
+    <main class="main">
+      <div id="empty-vault" class="placeholder">Pick a vault on the left.</div>
+
+      <section id="compare-view" hidden>
+        <div class="vault-head">
+          <div class="vault-id">
+            <h2>Env comparison</h2>
+            <div class="muted">Secrets of the base env are looked up in the other envs without the <code>&lt;app&gt;-&lt;env&gt;--</code> prefix. Only names are read, never values.</div>
+          </div>
+          <div class="spacer"></div>
+          <button id="cmp-close" class="btn ghost">✕ Close</button>
+        </div>
+        <div class="filters">
+          <label class="sub"><span>App</span><select id="cmp-app"></select></label>
+          <label class="sub"><span>Base</span><select id="cmp-base"></select></label>
+          <div class="tabs">
+            <button class="tab active" data-cmp-mode="all">All secrets</button>
+            <button class="tab" data-cmp-mode="scope">Per scope</button>
+          </div>
+          <select id="cmp-scope" hidden></select>
+          <button id="cmp-refresh" class="btn" title="Fetch vault metadata from Azure again">↻ Refresh</button>
+        </div>
+        <div class="filters">
+          <label class="check"><input id="cmp-only-missing" type="checkbox" checked> Only missing / disabled</label>
+          <div class="spacer"></div>
+          <button id="cmp-md" class="btn">Copy Markdown</button>
+        </div>
+        <div id="cmp-summary" class="cmp-summary"></div>
+        <div id="cmp-body"></div>
+      </section>
+
+      <section id="vault-view" hidden>
+        <div class="vault-head">
+          <div class="vault-id">
+            <h2 id="vault-title"></h2>
+            <div id="vault-meta" class="muted"></div>
+          </div>
+          <div class="spacer"></div>
+          <div class="tabs">
+            <button class="tab active" data-view="secrets">Secrets</button>
+            <button class="tab" data-view="deleted">Deleted</button>
+          </div>
+          <button id="btn-refresh" class="btn" title="Fetch metadata from Azure again">↻ Refresh</button>
+          <button id="btn-new" class="btn primary">+ New secret</button>
+        </div>
+
+        <div class="filters">
+          <div id="presets" class="presets"></div>
+        </div>
+        <div class="filters">
+          <input id="search" class="search" type="search" placeholder="Search secrets… (name contains)" autocomplete="off" spellcheck="false">
+          <label class="check"><input id="regex" type="checkbox"> regex</label>
+          <select id="status-filter">
+            <option value="all">All</option>
+            <option value="enabled">Enabled</option>
+            <option value="disabled">Disabled</option>
+          </select>
+          <span id="count" class="muted"></span>
+        </div>
+
+        <div id="bulk-bar" class="bulk-bar" hidden>
+          <strong id="bulk-count"></strong>
+          <button class="btn" data-bulk="disable">Disable</button>
+          <button class="btn" data-bulk="enable">Enable</button>
+          <button class="btn danger" data-bulk="delete">Delete</button>
+          <button class="btn ghost" id="bulk-clear">Clear selection</button>
+        </div>
+
+        <div id="list-hint" class="placeholder">Pick a filter or search.</div>
+        <table id="secret-table" class="grid" hidden>
+          <thead>
+            <tr>
+              <th class="cb"><input type="checkbox" id="select-all" title="Select all listed"></th>
+              <th class="sortable" data-sort="name">Name</th>
+              <th>Scope</th>
+              <th>Status</th>
+              <th class="sortable opt" data-sort="updated_on">Updated</th>
+              <th class="opt">Content-Type</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+
+        <table id="deleted-table" class="grid" hidden>
+          <thead>
+            <tr><th>Name</th><th>Deleted</th><th>Purge date</th><th></th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </section>
+    </main>
+
+    <aside id="drawer" class="drawer" hidden></aside>
+  </div>
+
+  <div id="modal-root"></div>
+  <div id="toasts" class="toasts"></div>
+  <script src="static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,400 @@
+package kvm
+
+import (
+	"net/http"
+	"sync"
+
+	"github.com/ruchany13/kube-palamar/internal/core/server"
+	"github.com/ruchany13/kube-palamar/web"
+)
+
+const (
+	maxBulk = 500
+	// APIHeader must be on every API request (see server.Secure).
+	APIHeader = "X-KVM"
+)
+
+func invalid(format string, a ...any) error {
+	return server.Errf(http.StatusUnprocessableEntity, format, a...)
+}
+
+func checkName(name string) error {
+	if !kvNameRE.MatchString(name) {
+		return server.BadRequest("Invalid secret name.")
+	}
+	return nil
+}
+
+// NewServer wires the kvm API and UI. kube may be nil (ESO features then report kubectl as missing).
+func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string) http.Handler {
+	isProd := func(vault string) (bool, error) {
+		c := cfg()
+		if contains(c.ProdVaults, vault) {
+			return true, nil
+		}
+		if contains(c.NonProdVaults, vault) {
+			return false, nil
+		}
+		_, items, err := backend.ListSecrets(vault, false)
+		if err != nil {
+			return false, err
+		}
+		names := make([]string, len(items))
+		for i, s := range items {
+			names[i] = s.Name
+		}
+		return IsProdVault(vault, names), nil
+	}
+	// guard: mutations on prod vaults require the vault name echoed back in a header.
+	guard := func(r *http.Request, vault string) error {
+		prod, err := isProd(vault)
+		if err != nil {
+			return err
+		}
+		if prod && r.Header.Get("X-KVM-Confirm") != vault {
+			return server.Errf(http.StatusPreconditionRequired, "PROD vault: type the vault name to confirm (%s).", vault)
+		}
+		return nil
+	}
+
+	mux := http.NewServeMux()
+	h := func(pattern string, f func(r *http.Request) (any, error)) {
+		mux.Handle(pattern, server.Handler(http.StatusBadGateway, func(r *http.Request) (any, error) {
+			v, err := f(r)
+			return v, HTTPError(err)
+		}))
+	}
+
+	// ---- discovery -------------------------------------------------------
+	h("GET /api/subscriptions", func(*http.Request) (any, error) { return backend.ListSubscriptions() })
+	h("GET /api/subscriptions/{sub}/vaults", func(r *http.Request) (any, error) { return backend.ListVaults(r.PathValue("sub")) })
+
+	// ---- secrets ---------------------------------------------------------
+	h("GET /api/vaults/{vault}/secrets", func(r *http.Request) (any, error) {
+		vault := r.PathValue("vault")
+		at, items, err := backend.ListSecrets(vault, r.URL.Query().Get("refresh") == "true")
+		if err != nil {
+			return nil, err
+		}
+		prod, err := isProd(vault)
+		if err != nil {
+			return nil, err
+		}
+		names := make([]string, len(items))
+		rows := make([]map[string]any, len(items))
+		for i, s := range items {
+			names[i] = s.Name
+			rows[i] = map[string]any{"name": s.Name, "version": s.Version, "enabled": s.Enabled, "created_on": s.CreatedOn,
+				"updated_on": s.UpdatedOn, "expires_on": s.ExpiresOn, "not_before": s.NotBefore, "content_type": s.ContentType,
+				"tags": s.Tags, "managed": s.Managed, "eso": ParseName(s.Name)}
+		}
+		return map[string]any{"vault": backend.VaultInfo(vault), "fetched_at": at, "prod": prod,
+			"presets": DiscoverPresets(names), "secrets": rows}, nil
+	})
+	// Only the mutation guard classification; never secret values.
+	h("GET /api/vaults/{vault}/write-status", func(r *http.Request) (any, error) {
+		vault := r.PathValue("vault")
+		prod, err := isProd(vault)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"vault": vault, "prod": prod}, nil
+	})
+
+	// ---- env comparison (names only) --------------------------------------
+	h("GET /api/compare/apps", func(*http.Request) (any, error) {
+		out := []map[string]any{}
+		for _, a := range cfg().Apps {
+			out = append(out, map[string]any{"app": a.Name, "envs": a.Envs})
+		}
+		return out, nil
+	})
+	h("GET /api/compare", func(r *http.Request) (any, error) {
+		q := r.URL.Query()
+		app, base, scope := q.Get("app"), q.Get("base"), q.Get("scope")
+		envs, ok := cfg().Apps.Find(app)
+		if !ok || len(envs) == 0 {
+			return nil, server.NotFound("App '%s' is not defined in the config (apps:).", app)
+		}
+		found := false
+		var vaults []string
+		seen := map[string]bool{}
+		for _, e := range envs {
+			found = found || e.Env == base
+			if !seen[e.Vault] {
+				seen[e.Vault] = true
+				vaults = append(vaults, e.Vault)
+			}
+		}
+		if !found {
+			return nil, server.BadRequest("Env '%s' is not defined for %s.", base, app)
+		}
+		type loaded struct {
+			items []SecretProps
+			err   string
+		}
+		results := make([]loaded, len(vaults))
+		var wg sync.WaitGroup
+		for i, v := range vaults {
+			wg.Add(1)
+			go func(i int, v string) {
+				defer wg.Done()
+				_, items, err := backend.ListSecrets(v, q.Get("refresh") == "true")
+				if err != nil {
+					results[i].err = Message(err)
+					return
+				}
+				results[i].items = items
+			}(i, v)
+		}
+		wg.Wait()
+		byVault := map[string]loaded{}
+		for i, v := range vaults {
+			byVault[v] = results[i]
+		}
+		cols := make([]CompareEnv, len(envs))
+		for i, e := range envs {
+			l := byVault[e.Vault]
+			cols[i] = CompareEnv{Env: e.Env, Vault: e.Vault, Items: l.items, Error: l.err}
+		}
+		return CompareEnvs(app, cols, base, scope), nil
+	})
+
+	h("GET /api/vaults/{vault}/secrets/{name}", func(r *http.Request) (any, error) {
+		vault, name := r.PathValue("vault"), r.PathValue("name")
+		if err := checkName(name); err != nil {
+			return nil, err
+		}
+		props, err := backend.GetSecretProps(vault, name)
+		if err != nil {
+			return nil, err
+		}
+		versions, err := backend.ListVersions(vault, name)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"props": props, "versions": versions, "eso": ParseName(name),
+			"related": Related(name, backend.CachedNames(vault))}, nil
+	})
+	h("GET /api/vaults/{vault}/secrets/{name}/value", func(r *http.Request) (any, error) {
+		vault, name := r.PathValue("vault"), r.PathValue("name")
+		if err := checkName(name); err != nil {
+			return nil, err
+		}
+		value, err := backend.GetValue(vault, name, r.URL.Query().Get("version"))
+		if err != nil {
+			return nil, err
+		}
+		return map[string]string{"value": value}, nil
+	})
+	h("PUT /api/vaults/{vault}/secrets/{name}", func(r *http.Request) (any, error) {
+		vault, name := r.PathValue("vault"), r.PathValue("name")
+		if err := checkName(name); err != nil {
+			return nil, err
+		}
+		body := struct {
+			Value        string            `json:"value"`
+			ContentType  *string           `json:"content_type"`
+			Tags         map[string]string `json:"tags"`
+			KeepMetadata *bool             `json:"keep_metadata"`
+		}{}
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		if body.Value == "" {
+			return nil, invalid("value: must not be empty.")
+		}
+		if err := guard(r, vault); err != nil {
+			return nil, err
+		}
+		contentType, tags := body.ContentType, body.Tags
+		if (body.KeepMetadata == nil || *body.KeepMetadata) && backend.CachedNames(vault)[name] {
+			if cur, err := backend.GetSecretProps(vault, name); err == nil {
+				if contentType == nil {
+					contentType = cur.ContentType
+				}
+				if tags == nil {
+					tags = cur.Tags
+				}
+			}
+		}
+		return backend.SetSecret(vault, name, body.Value, contentType, tags)
+	})
+	h("PATCH /api/vaults/{vault}/secrets/{name}", func(r *http.Request) (any, error) {
+		vault, name := r.PathValue("vault"), r.PathValue("name")
+		if err := checkName(name); err != nil {
+			return nil, err
+		}
+		var body struct {
+			Enabled *bool `json:"enabled"`
+		}
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		if body.Enabled == nil {
+			return nil, invalid("enabled is required.")
+		}
+		if err := guard(r, vault); err != nil {
+			return nil, err
+		}
+		return backend.SetEnabled(vault, name, *body.Enabled)
+	})
+	h("DELETE /api/vaults/{vault}/secrets/{name}", func(r *http.Request) (any, error) {
+		vault, name := r.PathValue("vault"), r.PathValue("name")
+		if err := checkName(name); err != nil {
+			return nil, err
+		}
+		if err := guard(r, vault); err != nil {
+			return nil, err
+		}
+		if err := backend.Delete(vault, name); err != nil {
+			return nil, err
+		}
+		return map[string]bool{"ok": true}, nil
+	})
+	h("POST /api/vaults/{vault}/bulk", func(r *http.Request) (any, error) {
+		vault := r.PathValue("vault")
+		var body struct {
+			Action string   `json:"action"`
+			Names  []string `json:"names"`
+		}
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		if body.Action != "delete" && body.Action != "disable" && body.Action != "enable" {
+			return nil, invalid("action: delete, disable or enable.")
+		}
+		if len(body.Names) == 0 || len(body.Names) > maxBulk {
+			return nil, invalid("names: 1-%d items required.", maxBulk)
+		}
+		var names []string
+		seen := map[string]bool{}
+		for _, n := range body.Names {
+			if err := checkName(n); err != nil {
+				return nil, err
+			}
+			if !seen[n] {
+				seen[n] = true
+				names = append(names, n)
+			}
+		}
+		if err := guard(r, vault); err != nil {
+			return nil, err
+		}
+		results := backend.Bulk(vault, body.Action, names)
+		ok := 0
+		for _, res := range results {
+			if res.OK {
+				ok++
+			}
+		}
+		return map[string]any{"results": results, "ok": ok, "failed": len(results) - ok}, nil
+	})
+	h("POST /api/build-name", func(r *http.Request) (any, error) {
+		var body struct{ Prefix, Scope, Key string }
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		name, err := BuildName(body.Prefix, body.Scope, body.Key)
+		if err != nil {
+			return nil, server.BadRequest("%s", err.Error())
+		}
+		return map[string]any{"name": name, "eso": ParseName(name)}, nil
+	})
+
+	// ---- soft-deleted ----------------------------------------------------
+	h("GET /api/vaults/{vault}/deleted", func(r *http.Request) (any, error) { return backend.ListDeleted(r.PathValue("vault")) })
+	h("POST /api/vaults/{vault}/deleted/{name}/recover", func(r *http.Request) (any, error) {
+		vault, name := r.PathValue("vault"), r.PathValue("name")
+		if err := checkName(name); err != nil {
+			return nil, err
+		}
+		if err := guard(r, vault); err != nil {
+			return nil, err
+		}
+		return backend.Recover(vault, name)
+	})
+	h("DELETE /api/vaults/{vault}/deleted/{name}", func(r *http.Request) (any, error) {
+		vault, name := r.PathValue("vault"), r.PathValue("name")
+		if err := checkName(name); err != nil {
+			return nil, err
+		}
+		if err := guard(r, vault); err != nil {
+			return nil, err
+		}
+		if err := backend.Purge(vault, name); err != nil {
+			return nil, err
+		}
+		return map[string]bool{"ok": true}, nil
+	})
+
+	// ---- ESO / kubectl ---------------------------------------------------
+	h("GET /api/vaults/{vault}/externalsecrets", func(r *http.Request) (any, error) {
+		vault, name := r.PathValue("vault"), r.URL.Query().Get("name")
+		if err := checkName(name); err != nil {
+			return nil, err
+		}
+		if kube == nil || !kube.Available() {
+			return nil, server.Errf(http.StatusServiceUnavailable, "kubectl not found.")
+		}
+		contexts, err := kube.ContextsFor(backend.VaultInfo(vault).URI, vault, r.URL.Query().Get("refresh") == "true")
+		if err != nil {
+			return nil, err
+		}
+		if len(contexts) == 0 {
+			return map[string]any{"contexts": []string{}, "items": []any{},
+				"detail": "No kube context has a ClusterSecretStore that reads this vault."}, nil
+		}
+		items := []map[string]any{}
+		for _, c := range contexts {
+			found, err := kube.Find(c, name)
+			if err != nil {
+				return nil, err
+			}
+			items = append(items, found...)
+		}
+		return map[string]any{"contexts": contexts, "items": items}, nil
+	})
+	h("POST /api/vaults/{vault}/force-sync", func(r *http.Request) (any, error) {
+		vault := r.PathValue("vault")
+		var body struct{ Context, Namespace, Name, Secret string }
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		if err := checkName(body.Secret); err != nil {
+			return nil, err
+		}
+		if err := guard(r, vault); err != nil {
+			return nil, err
+		}
+		if kube == nil || !kube.Available() {
+			return nil, server.Errf(http.StatusServiceUnavailable, "kubectl not found.")
+		}
+		contexts, err := kube.ContextsFor(backend.VaultInfo(vault).URI, vault, false)
+		if err != nil {
+			return nil, err
+		}
+		if !contains(contexts, body.Context) {
+			return nil, server.BadRequest("The context does not read this vault.")
+		}
+		matches, err := kube.Find(body.Context, body.Secret)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range matches {
+			if m["namespace"] == body.Namespace && m["name"] == body.Name {
+				return kube.ForceSync(body.Context, body.Namespace, body.Name)
+			}
+		}
+		return nil, server.BadRequest("The ExternalSecret does not read the selected vault secret.")
+	})
+
+	// ---- static ----------------------------------------------------------
+	ui := web.Sub("kvm")
+	mux.Handle("GET /static/", http.StripPrefix("/static/", server.Static(ui)))
+	mux.Handle("GET /kit/", http.StripPrefix("/kit/", server.Static(web.Sub("kit"))))
+	mux.Handle("GET /{$}", server.File(ui, "index.html"))
+	mux.Handle("/api/", server.Handler(http.StatusNotFound, func(*http.Request) (any, error) { return nil, server.NotFound("Not found") }))
+
+	return server.Secure(mux, server.Options{APIHeader: APIHeader, Hosts: hosts})
+}

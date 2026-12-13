@@ -1,0 +1,15 @@
+# build output
+/bin/
+/dist/
+RELEASE_NOTES.md
+
+# local configs (keep real vault/cluster names out of git; examples/ holds the templates)
+config.yaml
+hfm.yaml
+kvm.yaml
+!examples/*.yaml
+
+# editors / OS
+.DS_Store
+.idea/
+.vscode/

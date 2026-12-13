@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Helmfile Manager</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="kit/base.css">
+  <link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Helmfile Manager</div>
+    <nav class="tabs" id="views">
+      <button class="tab active" data-view="releases">Releases</button>
+      <button class="tab" data-view="updates">Updates</button>
+      <button class="tab" data-view="jobs">Jobs <span id="job-badge" class="n"></span></button>
+    </nav>
+    <div class="spacer"></div>
+    <span class="muted mono file" id="file"></span>
+    <button class="btn sm" id="reload" title="Reload Helmfile (helmfile build) and rescan clusters">Reload</button>
+  </header>
+
+  <div class="layout">
+    <!-- Releases -->
+    <main class="main" id="view-releases">
+      <div class="filters">
+        <input type="search" id="q" class="search" placeholder="Search release, chart, namespace, cluster…">
+        <label class="check"><input type="checkbox" id="only-drift"> Out of sync only</label>
+        <label class="check"><input type="checkbox" id="show-inactive"> Show not installed</label>
+        <div class="spacer"></div>
+        <span class="muted" id="rel-count"></span>
+        <span class="muted small" id="live-at"></span>
+        <button class="btn sm" id="live-refresh" title="Runs helmfile diff for every active installation (read-only); releases with changes are marked out of sync. Also refreshes deployed versions (helm list) for Updates.">Rescan clusters</button>
+      </div>
+      <div class="action-panel" id="action-panel" hidden></div>
+      <table class="grid">
+        <thead><tr>
+          <th class="cb"><input type="checkbox" id="sel-all" title="Select all for diff / apply"></th>
+          <th>Release</th><th class="opt">Chart</th><th>Version</th><th>Status</th><th>Installed in</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </main>
+
+    <!-- Updates -->
+    <main class="main" id="view-updates" hidden>
+      <div class="filters">
+        <button class="btn primary" id="check-all">Check all</button>
+        <button class="btn" id="check-sel" disabled>Check selected</button>
+        <label class="check"><input type="checkbox" id="only-updates"> Updates only</label>
+        <label class="check"><input type="checkbox" id="only-drift-upd"> Out of sync only</label>
+        <div class="spacer"></div>
+        <button class="btn primary" id="write-versions" disabled>Write to Helmfile</button>
+      </div>
+      <p class="muted small">Remote Helm repo and OCI charts are listed (OCI versions come from the registry tag list; public registries only). "Helmfile" is the version in the file; "Clusters" shows whether every installation actually runs it. Use "Diff → Apply out-of-sync" to update installations that were left behind.</p>
+      <table class="grid">
+        <thead><tr>
+          <th class="cb"><input type="checkbox" id="upd-all"></th>
+          <th>Release</th><th>Chart</th><th>Helmfile</th><th>Clusters</th><th>Latest</th><th>Target version</th><th>Envs</th>
+        </tr></thead>
+        <tbody id="upd-rows"></tbody>
+      </table>
+    </main>
+
+    <!-- Jobs -->
+    <main class="main jobs" id="view-jobs" hidden>
+      <aside class="job-list" id="job-list"></aside>
+      <section class="job-detail" id="job-detail"><div class="placeholder">Select a job.</div></section>
+    </main>
+
+    <aside class="drawer" id="drawer" hidden></aside>
+  </div>
+
+  <div class="modal-bg" id="modal-bg" hidden><div class="modal" id="modal"></div></div>
+  <div class="toasts" id="toasts"></div>
+  <script src="static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,942 @@
+"use strict";
+
+// Old bookmarks may still carry a "#t=…" token fragment; it is no longer used.
+if (location.hash.startsWith("#t=")) history.replaceState(null, "", location.pathname);
+const VALUE_HIDE_MS = 30000;
+
+const S = {
+  subs: [], sub: null, vaults: [], vault: null, data: null, deleted: null,
+  preset: null, query: "", regex: false, status: "all", view: "secrets",
+  selected: new Set(), sort: { key: "name", dir: 1 }, open: null,
+  compare: false, cmpApps: [], cmp: null, cmpMode: "all", cmpScope: null, cmpOnlyMissing: true,
+};
+
+// ---- helpers --------------------------------------------------------------
+const $ = (sel) => document.querySelector(sel);
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "checked" || k === "disabled" || k === "value") el[k] = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children.flat()) {
+    if (c === null || c === undefined || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+const add = (el, ...kids) => el.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
+const fmt = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }) : "—");
+const enc = encodeURIComponent;
+
+let busyCount = 0;
+function busy(on) { busyCount += on ? 1 : -1; $("#busy").hidden = busyCount <= 0; }
+
+function toast(msg, err = false) {
+  const t = h("div", { class: "toast" + (err ? " err" : "") }, msg);
+  $("#toasts").append(t);
+  setTimeout(() => t.remove(), err ? 9000 : 4000);
+}
+
+async function api(method, path, body, opts = {}) {
+  const headers = { "X-KVM": "1" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (opts.confirm) headers["X-KVM-Confirm"] = opts.confirm;
+  busy(true);
+  try {
+    const r = await fetch(path.replace(/^\//, ""), { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const data = r.headers.get("content-type")?.includes("json") ? await r.json() : null;
+    if (!r.ok) {
+      const d = data?.detail;
+      throw new Error(typeof d === "string" ? d : (d ? JSON.stringify(d) : `HTTP ${r.status}`));
+    }
+    return data;
+  } finally { busy(false); }
+}
+const vpath = (p = "") => `/api/vaults/${enc(S.vault.name)}${p}`;
+const isProd = () => !!S.data?.prod;
+
+// ---- modal ----------------------------------------------------------------
+function modal(build) {
+  return new Promise((resolve) => {
+    const root = $("#modal-root");
+    const close = (v) => { bg.remove(); document.removeEventListener("keydown", onKey); resolve(v); };
+    const onKey = (e) => { if (e.key === "Escape") close(null); };
+    const box = h("div", { class: "modal" });
+    const bg = h("div", { class: "modal-bg", onmousedown: (e) => { if (e.target === bg) close(null); } }, box);
+    build(box, close);
+    root.append(bg);
+    document.addEventListener("keydown", onKey);
+    box.querySelector("[autofocus]")?.focus();
+  });
+}
+
+/** Confirmation dialog. On prod vaults the vault name must always be typed. */
+function confirmDialog({ title, body, names = null, require = null, danger = false, okText = "Confirm", vaultName = null, prod = null }) {
+  const prodVault = prod === null ? isProd() : prod;
+  const need = prodVault ? (vaultName || S.vault.name) : require;
+  return modal((box, close) => {
+    const input = need ? h("input", { type: "text", autofocus: true, placeholder: need, autocomplete: "off" }) : null;
+    const ok = h("button", { class: "btn " + (danger ? "danger" : "primary"), disabled: !!need,
+      onclick: () => close({ confirm: prodVault ? need : undefined }) }, okText);
+    if (input) {
+      input.addEventListener("input", () => { ok.disabled = input.value !== need; });
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !ok.disabled) ok.click(); });
+    }
+    add(box, 
+      h("h3", {}, title),
+      isProd() ? h("div", { class: "note err" }, `PROD vault: ${S.vault.name}`) : null,
+      body ? h("div", {}, body) : null,
+      names ? h("div", { class: "list-box" }, names.map((n) => h("div", {}, n))) : null,
+      need ? h("label", { class: "f" }, `Type to confirm: `, h("b", { class: "mono" }, need)) : null,
+      input,
+      h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(null) }, "Cancel"), ok),
+    );
+    if (!need) setTimeout(() => ok.focus());
+  });
+}
+
+// ---- subscriptions & vaults ----------------------------------------------
+async function loadSubs() {
+  try {
+    S.subs = await api("GET", "/api/subscriptions");
+  } catch (e) { toast(e.message, true); $("#sub-select").replaceChildren(h("option", {}, "Error: az login?")); return; }
+  const last = localStorage.getItem("kvm-sub");
+  const pick = S.subs.find((s) => s.id === last) || S.subs.find((s) => s.default) || S.subs[0];
+  $("#sub-select").replaceChildren(...S.subs.map((s) =>
+    h("option", { value: s.id }, s.name + (s.default ? " (default)" : ""))));
+  if (pick) { $("#sub-select").value = pick.id; selectSub(pick.id); }
+}
+
+async function selectSub(id) {
+  S.sub = id; localStorage.setItem("kvm-sub", id);
+  S.vault = null; showVault();
+  const list = $("#vault-list");
+  list.replaceChildren(h("li", { class: "muted" }, "Loading…"));
+  try { S.vaults = await api("GET", `/api/subscriptions/${enc(id)}/vaults`); }
+  catch (e) { list.replaceChildren(h("li", { class: "muted" }, "Error")); toast(e.message, true); return; }
+  renderVaults();
+  const lastVault = localStorage.getItem("kvm-vault-" + id);
+  const v = S.vaults.find((x) => x.name === lastVault);
+  if (v) selectVault(v);
+}
+
+function renderVaults() {
+  const list = $("#vault-list");
+  if (!S.vaults.length) { list.replaceChildren(h("li", { class: "muted" }, "No vaults.")); return; }
+  list.replaceChildren(...S.vaults.map((v) =>
+    h("li", { class: S.vault?.name === v.name ? "active" : "", onclick: () => selectVault(v) },
+      h("div", { class: "vn" }, v.name),
+      h("div", { class: "vm" }, `${v.resource_group} · ${v.location}`))));
+}
+
+async function selectVault(v) {
+  S.vault = v; localStorage.setItem("kvm-vault-" + S.sub, v.name);
+  Object.assign(S, { data: null, deleted: null, preset: null, query: "", open: null, view: "secrets" });
+  S.selected.clear();
+  $("#search").value = "";
+  renderVaults(); showVault(); closeDrawer();
+  await loadSecrets(false);
+}
+
+async function loadSecrets(refresh) {
+  const name = S.vault.name;
+  try {
+    const data = await api("GET", vpath(`/secrets${refresh ? "?refresh=true" : ""}`));
+    if (S.vault?.name !== name) return;
+    S.data = data;
+    const names = new Set(data.secrets.map((s) => s.name));
+    for (const n of [...S.selected]) if (!names.has(n)) S.selected.delete(n);
+  } catch (e) { toast(e.message, true); }
+  showVault();
+}
+
+function showVault() {
+  $("#compare-view").hidden = !S.compare;
+  $("#btn-compare").classList.toggle("primary", S.compare);
+  $("#empty-vault").hidden = !!S.vault || S.compare;
+  $("#vault-view").hidden = !S.vault || S.compare;
+  $("#prod-banner").hidden = !isProd() || S.compare;
+  if (S.compare) return;
+  if (!S.vault) return;
+  $("#vault-title").textContent = S.vault.name;
+  const v = S.vault;
+  $("#vault-meta").textContent = [
+    v.resource_group,
+    v.rbac ? "RBAC" : "Access policy",
+    v.purge_protection ? "purge protection" : null,
+    S.data ? `${S.data.secrets.length} secret · ${new Date(S.data.fetched_at * 1000).toLocaleTimeString()}` : "loading metadata…",
+  ].filter(Boolean).join(" · ");
+  document.querySelectorAll(".tab[data-view]").forEach((t) => t.classList.toggle("active", t.dataset.view === S.view));
+  renderPresets();
+  render();
+}
+
+function renderPresets() {
+  const p = S.data?.presets || [];
+  const all = { id: "all", label: "All", count: S.data?.secrets.length || 0 };
+  $("#presets").replaceChildren(...[all, ...p].map((x) =>
+    h("button", { class: "chip" + (S.preset === x.id ? " active" : ""),
+      onclick: () => { S.preset = S.preset === x.id ? null : x.id; renderPresets(); render(); } },
+      x.label, h("span", { class: "n" }, x.count))));
+}
+
+// ---- filtering ------------------------------------------------------------
+function matcher() {
+  const q = S.query.trim();
+  if (!q) return () => true;
+  if (S.regex) {
+    try { const re = new RegExp(q, "i"); return (n) => re.test(n); }
+    catch { return () => false; }
+  }
+  const terms = q.toLowerCase().split(/\s+/);
+  return (n) => { const l = n.toLowerCase(); return terms.every((t) => l.includes(t)); };
+}
+
+function filtered() {
+  if (!S.data || (!S.preset && !S.query.trim())) return null;
+  const preset = S.data.presets.find((p) => p.id === S.preset);
+  const re = preset?.regex ? new RegExp(preset.regex) : null;
+  const m = matcher();
+  const rows = S.data.secrets.filter((s) => {
+    if (preset?.id === "other" && s.eso.kind !== "other") return false;
+    if (re && !re.test(s.name)) return false;
+    if (S.status === "enabled" && !s.enabled) return false;
+    if (S.status === "disabled" && s.enabled) return false;
+    return m(s.name);
+  });
+  const { key, dir } = S.sort;
+  return rows.sort((a, b) => String(a[key] || "").localeCompare(String(b[key] || "")) * dir);
+}
+
+function nameCell(s) {
+  const pfx = s.eso.kind === "app" ? `${s.eso.prefix}--` : s.eso.kind === "platform" ? "platform--" : "";
+  return h("span", { class: "name" }, h("span", { class: "pfx" }, pfx), s.name.slice(pfx.length));
+}
+function scopeBadge(e) {
+  if (e.kind === "app") return h("span", { class: "badge " + (e.scope === "common" ? "common" : "svc") }, e.scope);
+  if (e.kind === "platform") return h("span", { class: "badge plat" }, e.scope);
+  return h("span", { class: "badge other", title: "Does not follow the ESO naming convention" }, "non-standard");
+}
+const stateBadge = (on) => h("span", { class: "badge " + (on ? "on" : "off") }, on ? "enabled" : "disabled");
+
+function render() {
+  if (S.view === "deleted") return renderDeleted();
+  $("#deleted-table").hidden = true;
+  const rows = filtered();
+  const tbody = $("#secret-table tbody");
+  $("#list-hint").hidden = rows !== null && rows.length > 0;
+  $("#list-hint").textContent = !S.data ? "Loading metadata…" : rows === null ? "Pick a filter or search." : "No matching secrets.";
+  $("#secret-table").hidden = !rows || !rows.length;
+  $("#count").textContent = rows ? `${rows.length} results` : "";
+  document.querySelectorAll("#secret-table th.sortable").forEach((th) => {
+    th.classList.toggle("asc", S.sort.key === th.dataset.sort && S.sort.dir === 1);
+    th.classList.toggle("desc", S.sort.key === th.dataset.sort && S.sort.dir === -1);
+  });
+  if (rows) {
+    tbody.replaceChildren(...rows.map((s) => {
+      const cb = h("input", { type: "checkbox", checked: S.selected.has(s.name),
+        onclick: (e) => { e.stopPropagation(); e.target.checked ? S.selected.add(s.name) : S.selected.delete(s.name); render(); } });
+      return h("tr", { class: (S.selected.has(s.name) ? "sel " : "") + (S.open === s.name ? "open" : ""),
+        onclick: () => openSecret(s.name) },
+        h("td", { class: "cb" }, cb), h("td", {}, nameCell(s)), h("td", {}, scopeBadge(s.eso)),
+        h("td", {}, stateBadge(s.enabled)), h("td", { class: "muted opt" }, fmt(s.updated_on)),
+        h("td", { class: "muted opt" }, s.content_type || ""));
+    }));
+    const vis = rows.map((r) => r.name);
+    const selVis = vis.filter((n) => S.selected.has(n)).length;
+    $("#select-all").checked = vis.length > 0 && selVis === vis.length;
+    $("#select-all").indeterminate = selVis > 0 && selVis < vis.length;
+  }
+  $("#bulk-bar").hidden = S.selected.size === 0;
+  $("#bulk-count").textContent = `${S.selected.size} selected`;
+}
+
+// ---- bulk -----------------------------------------------------------------
+async function bulk(action) {
+  const names = [...S.selected].sort();
+  const label = { delete: "DELETE", disable: "Disable", enable: "Enable" }[action];
+  const r = await confirmDialog({
+    title: `${names.length} secret: ${label}`,
+    body: action === "delete"
+      ? "Secrets are soft-deleted (recoverable from the Deleted tab). ExternalSecrets reading them are affected on their next sync."
+      : action === "disable" ? "Disabled secrets cannot be read by ESO; ExternalSecrets are affected on their next sync." : null,
+    names, danger: action !== "enable", okText: label,
+    require: action === "delete" ? String(names.length) : null,
+  });
+  if (!r) return;
+  try {
+    const res = await api("POST", vpath("/bulk"), { action, names }, r);
+    res.failed ? toast(`${res.ok} succeeded, ${res.failed} failed: ` + res.results.filter((x) => !x.ok).map((x) => `${x.name}: ${x.error}`).join(" | "), true)
+               : toast(`${res.ok} secret(s): ${label} done.`);
+    S.selected.clear();
+    S.deleted = null;
+    if (S.open && action === "delete") closeDrawer();
+    await loadSecrets(false);
+    if (S.open) openSecret(S.open);
+  } catch (e) { toast(e.message, true); }
+}
+
+// ---- detail drawer --------------------------------------------------------
+function closeDrawer() { S.open = null; $("#drawer").hidden = true; $("#drawer").replaceChildren(); render(); }
+
+async function openSecret(name) {
+  S.open = name; render();
+  const d = $("#drawer");
+  d.hidden = false;
+  d.replaceChildren(h("div", { class: "muted" }, "Loading…"));
+  let det;
+  try { det = await api("GET", vpath(`/secrets/${enc(name)}`)); }
+  catch (e) { d.replaceChildren(h("div", { class: "note err" }, e.message)); return; }
+  if (S.open !== name) return;
+  renderDrawer(det);
+}
+
+function renderDrawer(det) {
+  const { props: p, versions, eso: e, related } = det;
+  const d = $("#drawer");
+  const valueBox = h("div", { class: "value-box", hidden: true });
+  let hideTimer = null;
+  const showBtn = h("button", { class: "btn", onclick: async () => {
+    if (!valueBox.hidden) { valueBox.hidden = true; valueBox.textContent = ""; showBtn.textContent = "👁 Show value"; return; }
+    try {
+      const { value } = await api("GET", vpath(`/secrets/${enc(p.name)}/value`));
+      valueBox.textContent = value; valueBox.hidden = false; showBtn.textContent = "Hide";
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => { valueBox.hidden = true; valueBox.textContent = ""; showBtn.textContent = "👁 Show value"; }, VALUE_HIDE_MS);
+    } catch (err) { toast(err.message, true); }
+  } }, "👁 Show value");
+  const copyBtn = h("button", { class: "btn", onclick: () => copyValue(p.name) }, "📋 Copy");
+
+  const esoBox = h("div", { id: "eso-box" });
+  const esoSection = h("section", {},
+    h("div", { class: "row" }, h("b", {}, "ESO / Kubernetes"), h("div", { class: "spacer" }),
+      h("button", { class: "btn sm", onclick: () => loadEso(p.name, esoBox) }, "Find ExternalSecrets")),
+    esoBox);
+
+  d.replaceChildren(
+    h("div", { class: "row" }, h("h3", {}, p.name), h("div", { class: "spacer" }),
+      h("button", { class: "btn ghost", onclick: closeDrawer, title: "Close" }, "✕")),
+    h("div", { class: "row" }, scopeBadge(e), stateBadge(p.enabled), p.managed ? h("span", { class: "badge" }, "managed") : null),
+    h("section", {},
+      h("dl", { class: "kv" },
+        e.kind === "app" ? [h("dt", {}, "App-env"), h("dd", {}, e.prefix),
+          h("dt", {}, ".NET key"), h("dd", { class: "mono" }, e.dotnet_key),
+          h("dt", {}, "K8s Secret"), h("dd", { class: "mono" }, e.k8s_secret)] : null,
+        e.kind === "platform" ? [h("dt", {}, "Component"), h("dd", {}, e.scope), h("dt", {}, "Path"), h("dd", { class: "mono" }, e.path)] : null,
+        h("dt", {}, "Content-Type"), h("dd", {}, p.content_type || "—"),
+        h("dt", {}, "Created"), h("dd", {}, fmt(p.created_on)),
+        h("dt", {}, "Updated"), h("dd", {}, fmt(p.updated_on)),
+        p.expires_on ? [h("dt", {}, "Expires"), h("dd", {}, fmt(p.expires_on))] : null,
+        Object.keys(p.tags).length ? [h("dt", {}, "Tags"), h("dd", { class: "mono" }, Object.entries(p.tags).map(([k, v]) => `${k}=${v}`).join(", "))] : null),
+      related.overrides ? h("div", { class: "note" }, "This service-specific value overrides the common value: ", h("span", { class: "mono" }, related.overrides)) : null,
+      related.overridden_by.length ? h("div", { class: "note" }, "This common value is overridden in these services: ",
+        related.overridden_by.map((n) => h("div", { class: "mono" }, n))) : null,
+      e.kind === "other" ? h("div", { class: "note" }, "The name does not follow the ESO naming convention; ExternalSecret regexes may not match it.") : null),
+    h("section", {}, h("div", { class: "row" }, showBtn, copyBtn), valueBox),
+    h("section", {}, h("div", { class: "row" },
+      h("button", { class: "btn primary", onclick: () => newVersion(p) }, "✎ New version"),
+      h("button", { class: "btn", onclick: () => toggleEnabled(p) }, p.enabled ? "Disable" : "Enable"),
+      h("div", { class: "spacer" }),
+      h("button", { class: "btn danger", onclick: () => deleteOne(p.name) }, "🗑 Delete"))),
+    esoSection,
+    h("section", {}, h("b", {}, `Versions (${versions.length})`),
+      h("table", { class: "versions" }, versions.map((v, i) => h("tr", {},
+        h("td", { class: "mono muted", title: v.version }, v.version.slice(0, 8)),
+        h("td", {}, fmt(v.created_on), i === 0 ? h("span", { class: "badge on" }, "current") : null),
+        h("td", {}, v.enabled ? "" : h("span", { class: "badge off" }, "disabled")),
+        h("td", {}, h("button", { class: "btn sm", onclick: () => showVersion(p.name, v.version) }, "Show"))))))
+  );
+}
+
+async function copyValue(name, version) {
+  try {
+    const { value } = await api("GET", vpath(`/secrets/${enc(name)}/value${version ? `?version=${enc(version)}` : ""}`));
+    await copyText(value);
+    toast("Value copied to the clipboard.");
+  } catch (e) { toast(e.message, true); }
+}
+
+// navigator.clipboard only exists in secure contexts (127.0.0.1/localhost); *.internal host names are
+// plain http, so fall back to a hidden textarea + execCommand there.
+async function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+  const ta = h("textarea", { style: "position:fixed;left:-9999px;top:0" });
+  ta.value = text;
+  document.body.append(ta);
+  ta.select();
+  const ok = document.execCommand("copy");
+  ta.remove();
+  if (!ok) throw new Error("Could not copy to the clipboard.");
+}
+
+async function showVersion(name, version) {
+  let value;
+  try { ({ value } = await api("GET", vpath(`/secrets/${enc(name)}/value?version=${enc(version)}`))); }
+  catch (e) { toast(e.message, true); return; }
+  modal((box, close) => {
+    add(box, h("h3", {}, "Version value"), h("div", { class: "mono muted" }, version),
+      h("div", { class: "value-box" }, value),
+      h("div", { class: "actions" },
+        h("button", { class: "btn", onclick: () => copyValue(name, version) }, "📋 Copy"),
+        h("button", { class: "btn primary", autofocus: true, onclick: () => close() }, "Close")));
+    setTimeout(() => close(), VALUE_HIDE_MS);
+  });
+}
+
+async function toggleEnabled(p) {
+  const action = p.enabled ? "Disable" : "Enable";
+  const r = await confirmDialog({ title: `${action}: ${p.name}`,
+    body: p.enabled ? "A disabled secret cannot be read by ESO." : null, danger: p.enabled, okText: action });
+  if (!r) return;
+  try {
+    await api("PATCH", vpath(`/secrets/${enc(p.name)}`), { enabled: !p.enabled }, r);
+    toast(`${p.name}: ${action} done.`);
+    await loadSecrets(false); openSecret(p.name);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function deleteOne(name) {
+  const r = await confirmDialog({ title: `Delete: ${name}`, danger: true, okText: "Delete", require: isProd() ? null : name,
+    body: "The secret is soft-deleted and can be recovered from the Deleted tab. ExternalSecrets are affected on their next sync." });
+  if (!r) return;
+  try {
+    await api("DELETE", vpath(`/secrets/${enc(name)}`), undefined, r);
+    toast(`${name} deleted.`);
+    S.selected.delete(name); S.deleted = null;
+    closeDrawer(); await loadSecrets(false);
+  } catch (e) { toast(e.message, true); }
+}
+
+// ---- value editor (new version / new secret) -------------------------------
+function valueEditor() {
+  const ta = h("textarea", { class: "masked", spellcheck: "false", autocomplete: "off", placeholder: "Value" });
+  const warn = h("div", { class: "note", hidden: true });
+  ta.addEventListener("input", () => {
+    const v = ta.value;
+    const msgs = [];
+    if (v !== v.trim()) msgs.push("The value starts or ends with whitespace or a line break.");
+    warn.hidden = !msgs.length; warn.textContent = msgs.join(" ");
+  });
+  const toggle = h("label", { class: "check" }, h("input", { type: "checkbox",
+    onchange: (e) => ta.classList.toggle("masked", !e.target.checked) }), "Show value");
+  return { el: [ta, h("div", { class: "row" }, toggle), warn], get value() { return ta.value; }, ta };
+}
+
+async function newVersion(p) {
+  const ed = valueEditor();
+  const res = await modal((box, close) => {
+    const ct = h("input", { type: "text", value: p.content_type || "", placeholder: "(empty)" });
+    add(box, h("h3", {}, "New version"), h("div", { class: "mono" }, p.name),
+      isProd() ? h("div", { class: "note err" }, `PROD vault: ${S.vault.name}`) : null,
+      h("label", { class: "f" }, "New value"), ...ed.el,
+      h("label", { class: "f" }, "Content-Type"), ct,
+      h("div", { class: "note" }, "Pods see the new value after the ESO sync and a rollout (deployments with the Reloader annotation restart automatically)."),
+      h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(null) }, "Cancel"),
+        h("button", { class: "btn primary", onclick: () => {
+          if (!ed.value) return toast("The value cannot be empty.", true);
+          close({ value: ed.value, content_type: ct.value || null });
+        } }, "Save")));
+    setTimeout(() => ed.ta.focus());
+  });
+  if (!res) return;
+  const c = await confirmDialog({ title: `New version: ${p.name}`, okText: "Save",
+    body: "The current version stays in the history; the new value becomes the current version." });
+  if (!c) return;
+  try {
+    await api("PUT", vpath(`/secrets/${enc(p.name)}`), { value: res.value, content_type: res.content_type }, c);
+    toast("New version created.");
+    await loadSecrets(false);
+    await openSecret(p.name);
+    offerSync(p.name);
+  } catch (e) { toast(e.message, true); }
+}
+
+// ---- new secret wizard ----------------------------------------------------
+function normalizeKey(k) {
+  return k.trim().replace(/:/g, "--").replace(/__/g, "--").replace(/-{3,}/g, "--").replace(/^-+|-+$/g, "");
+}
+
+async function newSecret() {
+  if (!S.data) return;
+  if (!S.deleted) { try { S.deleted = await api("GET", vpath("/deleted")); } catch { S.deleted = []; } }
+  const deletedNames = new Set(S.deleted.map((d) => d.name));
+  const existing = new Set(S.data.secrets.map((s) => s.name));
+  const prefixes = S.data.presets.filter((p) => p.id !== "other").map((p) => p.id);
+  let compareApps = [];
+  try { compareApps = await api("GET", "/api/compare/apps"); } catch { compareApps = []; }
+  const scopesFor = (prefix) => {
+    const set = new Set(S.data.secrets.filter((s) => s.eso.prefix === prefix).map((s) => s.eso.scope));
+    if (prefix !== "platform") set.delete("common");
+    return [...(prefix !== "platform" ? ["common"] : []), ...[...set].sort()];
+  };
+  const ed = valueEditor();
+
+  const res = await modal((box, close) => {
+    const mode = h("select", {}, h("option", { value: "eso" }, "ESO naming convention"), h("option", { value: "raw" }, "Enter the full name"));
+    const prefix = h("select", {}, prefixes.map((p) => h("option", { value: p }, p === "platform" ? "platform (Infra)" : p)));
+    const defaultPrefix = S.preset && prefixes.includes(S.preset) ? S.preset : prefixes.find((p) => p !== "platform") || prefixes[0];
+    if (defaultPrefix) prefix.value = defaultPrefix;
+    const scope = h("select");
+    const scopeManual = h("input", { type: "text", placeholder: "new scope (e.g. api, otel)", hidden: true });
+    const key = h("input", { type: "text", placeholder: "ConnectionStrings:DefaultConnection  or  ConnectionStrings__DefaultConnection" });
+    const raw = h("input", { type: "text", placeholder: "full secret name" });
+    const sameValues = h("input", { type: "checkbox" });
+    const envGrid = h("div", { class: "env-grid" });
+    const envFields = h("div", { hidden: true }, h("label", { class: "check" }, sameValues, "Same value in all selected environments"),
+      envGrid);
+    const commonValue = h("div", {}, h("label", { class: "f" }, "Value"), ...ed.el);
+    const envEditors = new Map();
+    const envCards = new Map();
+    const esoFields = h("div", {},
+      h("label", { class: "f" }, "App-env / platform"), prefix,
+      h("label", { class: "f" }, "Scope"), scope, scopeManual,
+      h("label", { class: "f" }, "Config path / key"), key,
+      envFields);
+    const rawFields = h("div", { hidden: true }, h("label", { class: "f" }, "Secret name"), raw);
+    const preview = h("div", { class: "preview" });
+    const notes = h("div");
+    const mappingForPrefix = () => {
+      if (prefix.value === "platform") return null;
+      for (const app of compareApps) {
+        for (const entry of app.envs) {
+          if (`${app.app}-${entry.env}` === prefix.value) return { app: app.app, envs: app.envs };
+        }
+      }
+      return null;
+    };
+    const renderEnvironments = () => {
+      const mapping = mappingForPrefix();
+      envCards.clear();
+      envGrid.replaceChildren();
+      if (!mapping) return;
+      for (const entry of mapping.envs) {
+        const checkbox = h("input", { type: "checkbox", checked: `${mapping.app}-${entry.env}` === prefix.value });
+        const editorKey = `${mapping.app}-${entry.env}`;
+        let editor = envEditors.get(editorKey);
+        if (!editor) {
+          editor = valueEditor();
+          envEditors.set(editorKey, editor);
+        }
+        const valueArea = h("div", { class: "env-value" }, ...editor.el);
+        const card = h("div", { class: "env-option" },
+          h("label", { class: "env-label" }, checkbox,
+            h("span", { class: "env-name" }, entry.env),
+            h("span", { class: "env-vault" }, entry.vault)),
+          valueArea);
+        envCards.set(entry.env, { entry, checkbox, editor, card, valueArea });
+        checkbox.addEventListener("change", update);
+        envGrid.append(card);
+      }
+    };
+    const fillScopes = () => {
+      scope.replaceChildren(...scopesFor(prefix.value).map((s) => h("option", { value: s }, s)), h("option", { value: "__manual" }, "+ new scope…"));
+      renderEnvironments();
+      update();
+    };
+    const currentName = () => {
+      if (mode.value === "raw") return raw.value.trim();
+      const sc = scope.value === "__manual" ? scopeManual.value.trim() : scope.value;
+      const k = normalizeKey(key.value);
+      return sc && k ? `${prefix.value}--${sc}--${k}` : "";
+    };
+    const update = () => {
+      esoFields.hidden = mode.value !== "eso"; rawFields.hidden = mode.value !== "raw";
+      scopeManual.hidden = scope.value !== "__manual";
+      const mapping = mode.value === "eso" ? mappingForPrefix() : null;
+      envFields.hidden = !mapping;
+      commonValue.hidden = !!mapping && !sameValues.checked;
+      for (const { checkbox, card, valueArea } of envCards.values()) {
+        card.classList.toggle("selected", checkbox.checked);
+        valueArea.hidden = !checkbox.checked || sameValues.checked;
+      }
+      const n = currentName();
+      const sc = scope.value === "__manual" ? scopeManual.value.trim() : scope.value;
+      const k = normalizeKey(key.value);
+      const selected = mapping ? [...envCards.values()].filter(({ checkbox }) => checkbox.checked) : [];
+      const names = mapping ? (sc && k ? selected.map(({ entry }) => `${mapping.app}-${entry.env}--${sc}--${k}`) : []) : (n ? [n] : []);
+      preview.replaceChildren(...(names.length ? names.map((name) => h("div", {}, name))
+        : [h("span", { class: "muted" }, mapping && !selected.length ? "Select at least one environment." : "Name preview")]));
+      const msgs = [];
+      if (names.some((name) => !/^[0-9A-Za-z-]{1,127}$/.test(name))) msgs.push(["err", "Invalid name: letters, digits and '-' only (at most 127)."]);
+      const localNames = mapping ? selected.filter(({ entry }) => entry.vault === S.vault.name)
+        .map(({ entry }) => `${mapping.app}-${entry.env}--${sc}--${k}`) : names;
+      if (names.length && localNames.some((name) => existing.has(name))) msgs.push(["", "One of these names already exists — saving creates a NEW VERSION."]);
+      if (names.length && localNames.some((name) => deletedNames.has(name))) msgs.push(["err", "One of these names is soft-deleted. Recover or purge it from the Deleted tab first."]);
+      if (n && mode.value === "eso" && prefix.value !== "platform") {
+        msgs.push(["", `.NET key: ${normalizeKey(key.value).replace(/--/g, "__")} → K8s Secret: ${sc === "common" ? "shared-secrets" : sc + "-secrets"}`]);
+        if (sc !== "common" && (mapping ? selected.some(({ entry }) =>
+          entry.vault === S.vault.name && existing.has(`${mapping.app}-${entry.env}--common--${k}`))
+          : existing.has(`${prefix.value}--common--${k}`)))
+          msgs.push(["", "The same key exists in the common scope; this value will override it."]);
+      }
+      notes.replaceChildren(...msgs.map(([c, m]) => h("div", { class: "note " + c }, m)));
+    };
+    [mode, prefix].forEach((x) => x.addEventListener("change", x === prefix ? fillScopes : update));
+    scope.addEventListener("change", update);
+    [scopeManual, key, raw].forEach((x) => x.addEventListener("input", update));
+    sameValues.addEventListener("change", update);
+    fillScopes();
+
+    add(box, h("h3", {}, "New secret"),
+      isProd() ? h("div", { class: "note err" }, `PROD vault: ${S.vault.name}`) : null,
+      h("label", { class: "f" }, "Mode"), mode, esoFields, rawFields, preview, notes,
+      commonValue,
+      h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(null) }, "Cancel"),
+        h("button", { class: "btn primary", onclick: () => {
+          if (mode.value === "raw") {
+            const n = currentName();
+            if (!n || !/^[0-9A-Za-z-]{1,127}$/.test(n)) return toast("Enter a valid name.", true);
+            if (deletedNames.has(n)) return toast("The name is soft-deleted; recover or purge it first.", true);
+            if (!ed.value) return toast("The value cannot be empty.", true);
+            return close({ targets: [{ name: n, value: ed.value, vault: S.vault.name, env: null }], exists: existing.has(n) });
+          }
+          const mapping = mappingForPrefix();
+          const sc = scope.value === "__manual" ? scopeManual.value.trim() : scope.value;
+          const k = normalizeKey(key.value);
+          if (!sc || !k) return toast("Enter a scope and a config path.", true);
+          if (mapping) {
+            const selected = [...envCards.values()].filter(({ checkbox }) => checkbox.checked);
+            if (!selected.length) return toast("Select at least one environment.", true);
+            const targets = [];
+            for (const { entry, editor } of selected) {
+              const envName = entry.env;
+              const name = `${mapping.app}-${envName}--${sc}--${k}`;
+              if (!/^[0-9A-Za-z-]{1,127}$/.test(name)) return toast("Could not build a valid secret name.", true);
+              if (entry.vault === S.vault.name && deletedNames.has(name))
+                return toast(`${name} is soft-deleted; recover or purge it first.`, true);
+              const value = sameValues.checked ? ed.value : editor.value;
+              if (!value) return toast(`Enter a value for ${envName}.`, true);
+              targets.push({ name, value, vault: entry.vault, env: envName });
+            }
+            return close({ targets, exists: targets.some((t) => t.vault === S.vault.name && existing.has(t.name)) });
+          }
+          const n = currentName();
+          if (!n || !/^[0-9A-Za-z-]{1,127}$/.test(n)) return toast("Enter a valid name.", true);
+          if (deletedNames.has(n)) return toast("The name is soft-deleted; recover or purge it first.", true);
+          if (!ed.value) return toast("The value cannot be empty.", true);
+          close({ targets: [{ name: n, value: ed.value, vault: S.vault.name, env: null }], exists: existing.has(n) });
+        } }, "Save")));
+    setTimeout(() => key.focus());
+  });
+  if (!res) return;
+  const targets = res.targets;
+  const c = await confirmDialog({
+    title: targets.length === 1 ? (res.exists ? `New version: ${targets[0].name}` : `Create: ${targets[0].name}`)
+      : `Create secrets in ${targets.length} environments`,
+    names: targets.map((t) => `${t.env || "selected env"} · ${t.vault} · ${t.name}`),
+    okText: "Save",
+    prod: false,
+  });
+  if (!c) return;
+
+  const vaultNames = [...new Set(targets.map((t) => t.vault))];
+  const statuses = [];
+  try {
+    for (const vault of vaultNames) {
+      statuses.push(await api("GET", `/api/vaults/${enc(vault)}/write-status`));
+    }
+  } catch (e) { toast(e.message, true); return; }
+
+  const confirmations = new Map();
+  for (const status of statuses.filter((x) => x.prod)) {
+    const names = targets.filter((t) => t.vault === status.vault).map((t) => t.name);
+    const prodConfirmation = await confirmDialog({
+      title: `PROD vault: ${status.vault}`,
+      body: "Confirm the secrets to write to this vault.",
+      names,
+      okText: "Write to PROD",
+      danger: true,
+      vaultName: status.vault,
+      prod: true,
+    });
+    if (!prodConfirmation) return;
+    confirmations.set(status.vault, prodConfirmation);
+  }
+
+  let success = 0;
+  let firstCurrentName = null;
+  for (const target of targets) {
+    try {
+      const opts = confirmations.has(target.vault) ? confirmations.get(target.vault) : {};
+      await api("PUT", `/api/vaults/${enc(target.vault)}/secrets/${enc(target.name)}`,
+        { value: target.value }, opts);
+      success++;
+      if (target.vault === S.vault.name) firstCurrentName ||= target.name;
+    } catch (e) {
+      toast(`${target.name}: ${e.message}`, true);
+    }
+  }
+  if (success) {
+    toast(`${success}/${targets.length} secrets saved.`);
+    await loadSecrets(false);
+    if (firstCurrentName) {
+      await openSecret(firstCurrentName);
+      offerSync(firstCurrentName);
+    }
+  }
+}
+
+// ---- ESO force-sync -------------------------------------------------------
+async function loadEso(name, box, refresh = false) {
+  box.replaceChildren(h("div", { class: "muted" }, "Searching with kubectl…"));
+  let r;
+  try { r = await api("GET", vpath(`/externalsecrets?name=${enc(name)}${refresh ? "&refresh=true" : ""}`)); }
+  catch (e) { box.replaceChildren(h("div", { class: "note err" }, e.message)); return; }
+  if (!r.items.length) {
+    box.replaceChildren(h("div", { class: "note" }, r.detail || `No matching ExternalSecret (${r.contexts.join(", ")}).`),
+      h("button", { class: "btn sm", onclick: () => loadEso(name, box, true) }, "Rediscover contexts"));
+    return;
+  }
+  box.replaceChildren(...r.items.map((es) => {
+    const st = h("span", { class: "badge " + (es.ready === "True" ? "on" : "off"), title: es.message || "" }, es.reason || es.ready || "?");
+    return h("div", { class: "row" },
+      h("span", { class: "mono" }, `${es.context}/${es.namespace}/${es.name}`), st,
+      h("div", { class: "spacer" }),
+      h("button", { class: "btn sm", onclick: async (ev) => {
+        const confirmation = await confirmDialog({
+          title: "ExternalSecret force-sync",
+          body: `${es.namespace}/${es.name} will be re-synced.`,
+          okText: "Force-sync",
+        });
+        if (!confirmation) return;
+        ev.target.disabled = true;
+        try {
+          const s = await api("POST", vpath("/force-sync"),
+            { context: es.context, namespace: es.namespace, name: es.name, secret: name }, confirmation);
+          st.textContent = s.reason || s.ready; st.className = "badge " + (s.ready === "True" ? "on" : "off");
+          toast(`Force-sync: ${es.namespace}/${es.name} → ${s.reason || s.ready}`, s.ready !== "True");
+        } catch (e) { toast(e.message, true); }
+        ev.target.disabled = false;
+      } }, "Force-sync"));
+  }), h("div", { class: "muted" }, "Note: pods using envFrom see the new value after a rollout."));
+}
+
+function offerSync(name) {
+  const box = $("#eso-box");
+  if (!box) return;
+  loadEso(name, box);
+  box.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+// ---- deleted view ---------------------------------------------------------
+async function renderDeleted() {
+  $("#secret-table").hidden = true; $("#bulk-bar").hidden = true;
+  const tbody = $("#deleted-table tbody");
+  if (!S.deleted) {
+    $("#list-hint").hidden = false; $("#list-hint").textContent = "Loading deleted secrets…";
+    $("#deleted-table").hidden = true;
+    try { S.deleted = await api("GET", vpath("/deleted")); }
+    catch (e) { toast(e.message, true); S.deleted = []; }
+    if (S.view !== "deleted") return;
+  }
+  const m = matcher();
+  const rows = S.deleted.filter((d) => m(d.name));
+  $("#count").textContent = `${rows.length} deleted`;
+  $("#list-hint").hidden = rows.length > 0; $("#list-hint").textContent = "No deleted secrets.";
+  $("#deleted-table").hidden = !rows.length;
+  const purgeBlocked = S.vault.purge_protection;
+  tbody.replaceChildren(...rows.map((d) => h("tr", {},
+    h("td", { class: "name" }, d.name), h("td", { class: "muted" }, fmt(d.deleted_on)), h("td", { class: "muted" }, fmt(d.purge_on)),
+    h("td", {}, h("div", { class: "row" },
+      h("button", { class: "btn sm", onclick: () => recover(d.name) }, "Recover"),
+      h("button", { class: "btn sm danger", disabled: purgeBlocked, title: purgeBlocked ? "Purge protection is on" : "",
+        onclick: () => purge(d.name) }, "Purge"))))));
+}
+
+async function recover(name) {
+  const r = await confirmDialog({ title: `Recover: ${name}`, okText: "Recover" });
+  if (!r) return;
+  try {
+    await api("POST", vpath(`/deleted/${enc(name)}/recover`), undefined, r);
+    toast(`${name} recovered.`);
+    S.deleted = null; await loadSecrets(false);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function purge(name) {
+  const r = await confirmDialog({ title: `PURGE: ${name}`, danger: true, okText: "Purge", require: isProd() ? null : name,
+    body: "Purge cannot be undone. All versions are deleted permanently." });
+  if (!r) return;
+  try {
+    await api("DELETE", vpath(`/deleted/${enc(name)}`), undefined, r);
+    toast(`${name} purged.`);
+    S.deleted = null; render();
+  } catch (e) { toast(e.message, true); }
+}
+
+// ---- env comparison -------------------------------------------------------
+const CELL = {
+  ok: () => h("span", { class: "okc" }, "✓"),
+  disabled: () => h("span", { class: "badge off" }, "disabled"),
+  missing: () => h("span", { class: "miss" }, "✗ missing"),
+  error: () => h("span", { class: "muted", title: "Vault could not be listed" }, "?"),
+};
+const CELL_MD = { ok: "✓", disabled: "⚠ disabled", missing: "❌ missing", error: "?" };
+
+async function openCompare() {
+  S.compare = true; closeDrawer(); showVault();
+  if (!S.cmpApps.length) {
+    try { S.cmpApps = await api("GET", "/api/compare/apps"); } catch (e) { toast(e.message, true); return; }
+  }
+  if (!S.cmpApps.length) {
+    $("#cmp-body").replaceChildren(h("div", { class: "note" },
+      "No apps: mapping in ~/.config/palamar/kvm.yaml. Example: apps: { myapp: { test: kv-…, stage: kv-…, prod: kv-… } }"));
+    return;
+  }
+  const lastApp = localStorage.getItem("kvm-cmp-app");
+  const app = S.cmpApps.find((a) => a.app === lastApp) || S.cmpApps[0];
+  $("#cmp-app").replaceChildren(...S.cmpApps.map((a) => h("option", { value: a.app }, a.app)));
+  $("#cmp-app").value = app.app;
+  fillBase(app, localStorage.getItem("kvm-cmp-base-" + app.app));
+  runCompare(false);
+}
+
+function closeCompare() { S.compare = false; showVault(); }
+
+function fillBase(app, pick) {
+  $("#cmp-base").replaceChildren(...app.envs.map((e) => h("option", { value: e.env }, `${e.env}  (${e.vault})`)));
+  $("#cmp-base").value = app.envs.some((e) => e.env === pick) ? pick : app.envs[0].env;
+}
+
+async function runCompare(refresh) {
+  const app = $("#cmp-app").value, base = $("#cmp-base").value;
+  localStorage.setItem("kvm-cmp-app", app); localStorage.setItem("kvm-cmp-base-" + app, base);
+  $("#cmp-body").replaceChildren(h("div", { class: "placeholder" }, "Reading vault metadata…"));
+  $("#cmp-summary").replaceChildren();
+  try {
+    const q = new URLSearchParams({ app, base, ...(refresh ? { refresh: "true" } : {}) });
+    const r = await api("GET", `/api/compare?${q}`);
+    if ($("#cmp-app").value !== app || $("#cmp-base").value !== base) return;
+    S.cmp = r;
+    if (!r.scopes.includes(S.cmpScope)) S.cmpScope = r.scopes[0] || null;
+  } catch (e) { toast(e.message, true); $("#cmp-body").replaceChildren(h("div", { class: "note err" }, e.message)); return; }
+  renderCompare();
+}
+
+// Scope filter and "only missing" are applied client-side on the full report.
+function cmpView() {
+  const r = S.cmp;
+  const inScope = (x) => S.cmpMode !== "scope" || x.scope === S.cmpScope;
+  const others = r.envs.filter((e) => !e.base).map((e) => e.env);
+  const bad = (x) => others.some((env) => ["missing", "disabled"].includes(x.cells[env]))
+    || x.cells[r.base] === "disabled";
+  const rows = r.rows.filter(inScope);
+  const extra = r.extra.filter(inScope);
+  const envs = r.envs.map((e) => ({
+    ...e,
+    total: rows.concat(extra).filter((x) => ["ok", "disabled"].includes(x.cells[e.env])).length,
+    missing: e.base ? 0 : rows.filter((x) => x.cells[e.env] === "missing").length,
+    disabled: rows.concat(extra).filter((x) => x.cells[e.env] === "disabled").length,
+  }));
+  return {
+    envs, base: r.base,
+    rows: S.cmpOnlyMissing ? rows.filter(bad) : rows, allRows: rows.length,
+    extra, // every key outside base is by definition missing in base
+    scopeLabel: S.cmpMode === "scope" ? `scope: ${S.cmpScope}` : "all secrets",
+  };
+}
+
+function renderCompare() {
+  const r = S.cmp;
+  if (!r) return;
+  $("#cmp-scope").hidden = S.cmpMode !== "scope";
+  document.querySelectorAll("[data-cmp-mode]").forEach((t) => t.classList.toggle("active", t.dataset.cmpMode === S.cmpMode));
+  $("#cmp-scope").replaceChildren(...r.scopes.map((s) => h("option", { value: s, selected: s === S.cmpScope }, s)));
+  const v = cmpView();
+  $("#cmp-summary").replaceChildren(...v.envs.map((e) => h("div", { class: "cmp-card" + (e.base ? " base" : "") },
+    h("div", {}, h("span", { class: "env" }, `${r.app}-${e.env}`), e.base ? h("span", { class: "badge common", style: "margin-left:6px" }, "base") : null),
+    h("div", { class: "vault" }, e.vault),
+    e.error ? h("div", { class: "note err" }, e.error)
+      : h("div", { class: "nums" }, h("span", {}, `${e.total} secret`),
+        e.base ? null : h("span", { class: e.missing ? "miss" : "okc" }, e.missing ? `${e.missing} missing` : "none missing"),
+        e.disabled ? h("span", { class: "badge off" }, `${e.disabled} disabled`) : null))));
+  const table = (rows) => h("table", { class: "grid cmp" },
+    h("thead", {}, h("tr", {}, h("th", {}, "Secret (<scope>--<config-path>)"),
+      v.envs.map((e) => h("th", { class: "cell" }, e.env + (e.base ? " (base)" : ""))))),
+    h("tbody", {}, rows.map((x) => h("tr", {},
+      h("td", {}, h("span", { class: "name" },
+        h("span", { class: "badge " + (x.scope === "common" ? "common" : "svc"), style: "margin-right:6px" }, x.scope), x.path)),
+      v.envs.map((e) => h("td", { class: "cell" }, CELL[x.cells[e.env]]()))))));
+  $("#cmp-body").replaceChildren(
+    h("div", { class: "cmp-h" }, `Base (${r.base}) secrets — ${v.scopeLabel}: `,
+      S.cmpOnlyMissing ? `${v.rows.length} missing/disabled of ${v.allRows}` : `${v.allRows}`),
+    v.rows.length ? table(v.rows) : h("div", { class: "placeholder" },
+      v.allRows ? "Every base secret exists in the other envs. ✓" : "The base env has no secrets in this scope."),
+    h("div", { class: "cmp-h" }, `Not in base (${r.base}): ${v.extra.length}`),
+    v.extra.length ? table(v.extra) : h("div", { class: "placeholder" }, "None."));
+}
+
+function compareMarkdown() {
+  const r = S.cmp, v = cmpView();
+  const head = `| Secret | ${v.envs.map((e) => e.env + (e.base ? " (base)" : "")).join(" | ")} |\n|---|${v.envs.map(() => "---").join("|")}|`;
+  const line = (x) => `| \`${x.key}\` | ${v.envs.map((e) => CELL_MD[x.cells[e.env]]).join(" | ")} |`;
+  const out = [
+    `## ${r.app} secret comparison — base: ${r.base} (${v.scopeLabel})`,
+    "", `_${new Date().toLocaleString()} · secret names only (compared without the \`${r.app}-<env>--\` prefix)_`, "",
+    "| Env | Vault | Secrets | Missing (vs base) | Disabled |", "|---|---|---|---|---|",
+    ...v.envs.map((e) => `| ${r.app}-${e.env}${e.base ? " (base)" : ""} | ${e.vault} | ${e.error ? "error: " + e.error : e.total} | ${e.base ? "—" : e.missing} | ${e.disabled} |`),
+    "", `### Base (${r.base}) secrets${S.cmpOnlyMissing ? " — missing / disabled" : ""}`, "",
+    ...(v.rows.length ? [head, ...v.rows.map(line)] : ["None missing. ✓"]),
+    "", `### Not in base (${r.base})`, "",
+    ...(v.extra.length ? [head, ...v.extra.map(line)] : ["None."]),
+  ];
+  return out.join("\n");
+}
+
+// ---- wiring ---------------------------------------------------------------
+let searchTimer;
+$("#sub-select").addEventListener("change", (e) => selectSub(e.target.value));
+$("#btn-compare").addEventListener("click", () => (S.compare ? closeCompare() : openCompare()));
+$("#cmp-close").addEventListener("click", closeCompare);
+$("#cmp-app").addEventListener("change", (e) => {
+  const app = S.cmpApps.find((a) => a.app === e.target.value);
+  fillBase(app, localStorage.getItem("kvm-cmp-base-" + app.app));
+  runCompare(false);
+});
+$("#cmp-base").addEventListener("change", () => runCompare(false));
+$("#cmp-refresh").addEventListener("click", () => runCompare(true));
+$("#cmp-scope").addEventListener("change", (e) => { S.cmpScope = e.target.value; renderCompare(); });
+$("#cmp-only-missing").addEventListener("change", (e) => { S.cmpOnlyMissing = e.target.checked; renderCompare(); });
+document.querySelectorAll("[data-cmp-mode]").forEach((t) => t.addEventListener("click", () => {
+  S.cmpMode = t.dataset.cmpMode; renderCompare();
+}));
+$("#cmp-md").addEventListener("click", async () => {
+  if (!S.cmp) return;
+  try { await copyText(compareMarkdown()); toast("Report copied to the clipboard as Markdown."); }
+  catch (e) { toast(e.message, true); }
+});
+$("#search").addEventListener("input", (e) => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { S.query = e.target.value; render(); }, 120);
+});
+$("#regex").addEventListener("change", (e) => { S.regex = e.target.checked; render(); });
+$("#status-filter").addEventListener("change", (e) => { S.status = e.target.value; render(); });
+$("#btn-refresh").addEventListener("click", async () => { S.deleted = null; await loadSecrets(true); toast("Metadata refreshed."); });
+$("#btn-new").addEventListener("click", newSecret);
+$("#bulk-clear").addEventListener("click", () => { S.selected.clear(); render(); });
+document.querySelectorAll("[data-bulk]").forEach((b) => b.addEventListener("click", () => bulk(b.dataset.bulk)));
+document.querySelectorAll(".tab[data-view]").forEach((t) => t.addEventListener("click", () => {
+  S.view = t.dataset.view; closeDrawer(); showVault();
+}));
+document.querySelectorAll("#secret-table th.sortable").forEach((th) => th.addEventListener("click", () => {
+  const key = th.dataset.sort;
+  S.sort = { key, dir: S.sort.key === key ? -S.sort.dir : 1 };
+  render();
+}));
+$("#select-all").addEventListener("change", (e) => {
+  const rows = filtered() || [];
+  rows.forEach((r) => (e.target.checked ? S.selected.add(r.name) : S.selected.delete(r.name)));
+  render();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "/" && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA" && !$("#modal-root").children.length) {
+    e.preventDefault(); $("#search").focus();
+  }
+  if (e.key === "Escape" && !$("#modal-root").children.length && S.open) closeDrawer();
+});
+
+loadSubs();

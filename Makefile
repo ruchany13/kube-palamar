@@ -1,0 +1,31 @@
+TOOLS   := hfm kvm
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+LDFLAGS := -s -w -X github.com/ruchany13/kube-palamar/internal/core/cli.Version=$(VERSION)
+
+.PHONY: build install test vet lint dist notes clean
+
+build: ## Build all tools into bin/
+	@mkdir -p bin
+	@for t in $(TOOLS); do go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$$t ./cmd/$$t || exit 1; done
+	@ls bin
+
+install: ## go install all tools into $GOBIN
+	@for t in $(TOOLS); do go install -trimpath -ldflags "$(LDFLAGS)" ./cmd/$$t || exit 1; done
+
+test:
+	go test -race -count=1 ./...
+
+vet:
+	go vet ./...
+
+lint: vet
+	@test -z "$$(gofmt -l .)" || (echo "gofmt needed:"; gofmt -l .; exit 1)
+
+dist: ## Release archives for linux/darwin amd64/arm64 into dist/
+	VERSION=$(VERSION) ./scripts/dist.sh
+
+notes: ## Preview the release notes of unreleased commits
+	git cliff --unreleased --strip header
+
+clean:
+	rm -rf bin dist
