@@ -1,0 +1,157 @@
+# hfm: Helmfile Manager
+
+Türkçe | [English](hfm.md)
+
+hfm, zaten var olan bir helmfile'ın üstüne bir web sayfası koyar. helmfile'ın yerini almaz: arayüzde
+yaptığınız her işlem, sizin yazacağınız `helmfile` ve `helm` komutlarının aynısını kendi kube
+context'lerinizle çalıştırır. Sayfa sizi selector yazmaktan, diff çıktısında kaybolmaktan ve neyin nerede
+çalıştığını aklınızda tutmaktan kurtarır.
+
+Bu rehber hfm ile sıradan bir günü anlatıyor. Kurulum [README](../README_TR.md)'de.
+
+## Başlamadan önce
+
+`helmfile`, `helm` ve [helm-diff](https://github.com/databus23/helm-diff) eklentisi
+(`helm plugin install https://github.com/databus23/helm-diff`) ile cluster'larınızın kube context'leri
+gerekir.
+
+hfm her release'i helmfile'ın kullanacağı cluster'a gönderir: release'in `kubeContext`'i, yoksa
+`helmDefaults.kubeContext`. İkisi de yoksa release'ler o an aktif olan context'e gider. Birden fazla
+cluster varsa her release'e bir context verin, genelde bir ortam değerinden:
+
+```yaml
+environments:
+  shop-test:
+    values:
+      - cluster: shop-test   # kube context'in adı
+        tier: test
+  shop-prod:
+    values:
+      - cluster: shop-prod
+
+releases:
+  - name: api
+    kubeContext: "{{ .Values.cluster }}"
+```
+
+`tier: test` bir ortamı test ortamı olarak işaretler (ayrıntısı [Prod güvenliği](#prod-güvenliği)
+bölümünde).
+
+## hfm'i başlatmak
+
+Hızlıca bakmak için helmfile'ın klasöründe başlatın:
+
+```bash
+cd ~/src/infra/helmfile
+hfm --open
+```
+
+Günlük kullanım için servis olarak kurun; arka planda çalışır ve oturum açılınca başlar:
+
+```bash
+hfm service install -f ~/src/infra/helmfile/helmfile.yaml.gotmpl --open
+```
+
+Sonra http://127.0.0.1:8766 adresini yer imlerine ekleyin. Başka bir port için `--port` verin.
+
+Açılışta hfm, hangi release'in nerede olduğunu öğrenmek için her ortamda `helmfile build` çalıştırır. Bir
+ortam render edilemezse (values dosyasında bir yazım hatası, bozuk bir kustomize patch'i) hfm o ortamı
+atlar, sayfanın üstünde hatayı gösteren sarı bir kutu açar ve diğer ortamlarla devam eder. Dosyayı düzeltip
+**Reload**'a basın.
+
+## Releases sekmesi
+
+Her satır helmfile'ınızdaki bir release bloğudur. Bir release genelde birden fazla ortamda bulunur; bu
+yüzden satır her *kurulumu* listeler: bir cluster ve namespace çifti ile oraya düşen ortamlar. Aynı
+cluster ve namespace'i paylaşan iki ortam tek bir kurulumdur ve hfm onu bir kez çalıştırır.
+
+Durum sütunu her kurulumun helmfile ile karşılaştırmasını gösterir:
+
+| Durum | Anlamı |
+|-------|--------|
+| ✓ in sync | `helmfile diff` değişecek bir şey bulmadı |
+| ⚠ out of sync | diff değişiklik buldu: biri cluster'da bir şey değiştirmiş ya da helmfile ilerlemiş |
+| ✗ missing on cluster | helm o cluster'da bu release'i tanımıyor |
+| ✗ helm failed | release üzerindeki son helm işlemi başarısız olmuş |
+| ? unreachable | o context ile cluster'a ulaşılamadı |
+
+**Rescan clusters** her kurulum için salt okunur bir diff çalıştırır ve kurulu versiyonları tazeler.
+Yalnızca ilgilenmeniz gerekenleri görmek için **Out of sync only**'yi, release, chart, namespace veya
+cluster'a göre süzmek için arama kutusunu kullanın. **Show not installed**, her yerde `installed: false`
+olan release'leri de listeler.
+
+Bir satıra tıklayınca sağda ayrıntılar açılır: chart, versiyon, release'i kuran ortamlar, dosyadaki
+`installed:` ifadesi, `needs` ve her kurulumun durumu.
+
+## Diff ve apply
+
+1. Üzerinde çalışmak istediğiniz release'leri işaretleyin ya da out of sync bir satırda **Diff → Apply**'a
+   basın.
+2. Açılan panelde ortamları seçin. hfm yalnızca release'lerin kurulu olduğu ortamları sunar.
+3. **Diff**'e basın. Her kurulum, tam olarak o release'i seçen bir selector ile `helmfile diff` çalıştırır
+   (hfm selector'ı önce `helmfile list` ile doğrular). Çıktı **Jobs** sekmesine canlı akar.
+4. Diff'ler bitince hfm her kurulum için eklenen, değişen ve silinen satır sayısını gösteren bir kart
+   çıkarır. Birden fazla ortamdan gelen aynı diff'ler gruplanır ("same diff").
+5. Uygulamak istediğiniz kartları seçip **Apply**'a basın. Prod'a apply için `PROD` yazmanız gerekir.
+
+hfm'in sizin yerinize yaptığı birkaç şey:
+
+- İki ortam aynı kurulum için *farklı* diff üretirse birini seçmeniz gerekir; ikisini birden aynı
+  release'e uygulamaz.
+- Release'ler bağımlılık sırasıyla (`needs`) ve aynı anda en fazla dört tane (config'teki
+  `concurrency:`) çalışır.
+- Çalışan bir job'da **Stop remaining**, o anki release'in bitmesini bekler ve kalanları atlar.
+
+## Updates: yeni chart versiyonları
+
+**Updates** sekmesi daha yeni chart versiyonu olup olmadığına bakar. hfm Helm repolarına doğrudan sorar,
+OCI registry'lerinde tag listesini okur (yalnızca herkese açık registry'ler).
+
+- **Helmfile** dosyanızdaki versiyondur, **Clusters** her kurulumun gerçekten onu çalıştırıp
+  çalıştırmadığını, **Latest** de mevcut en yeni versiyonu gösterir.
+- Bir **Target version** seçip values karşılaştırmasını açın. Karşılaştırma chart'ın varsayılan
+  values'unu sizin için önemli olanlara ayırır:
+  - *çalışmaz hâle gelen values'unuz*: yeni chart'ın kaldırdığı, sizin ayarladığınız anahtarlar,
+  - *değişecek varsayılanlar*: sizin ayarlamadığınız ama varsayılanı değişen değerler,
+  - *varsayılanı değişen values'unuz*: sizin değeriniz kalır, ama hâlâ gerekli mi diye bakın.
+- **Write to Helmfile**, seçili her release bloğunda yalnızca `version:` satırını değiştirir, dosyanın
+  geri kalanına dokunmaz. Ardından hfm yeni versiyonu yaymanız için bir diff başlatmayı önerir.
+
+## Jobs
+
+Her diff ve apply, tam çıktısıyla bir job'dır. Sekme mevcut oturumun job'larını tutar; karar verirken
+bir diff'e geri dönebilirsiniz. Job'lar yalnızca bellekte tutulur, yeniden başlatınca silinir.
+
+## Prod güvenliği
+
+hfm aksi söylenmedikçe her ortamı prod sayar. values'unda `tier: test` olan ya da
+`~/.config/palamar/hfm.yaml`'da `test_envs:` altında listelenen ortam test ortamıdır. Prod'a apply için
+onay penceresine `PROD` yazmanız gerekir. Diff hiçbir şey değiştirmediği için onay istemez.
+
+## Yapılandırma
+
+Hepsi isteğe bağlı. `~/.config/palamar/hfm.yaml`:
+
+```yaml
+file: ~/src/infra/helmfile/helmfile.yaml.gotmpl   # hfm her yerden başlatılabilsin
+port: 8766
+concurrency: 4                                    # paralel diff/apply sayısı
+test_envs: [dev, staging]                         # bunlarda PROD onayı istenmez
+hosts: [hfm.mybox.internal]                       # arayüz için ek host adları
+```
+
+Helmfile şu sırayla aranır: `--file`, `$HFM_FILE`, config'teki `file:`, sonra mevcut klasördeki
+`helmfile.yaml(.gotmpl)`. **Reload** config'teki `file:`'ı yeniden okur, böylece yeniden başlatmadan
+helmfile değiştirebilirsiniz.
+
+## Sorun giderme
+
+- **Sayfa açılmıyor, log aynı hatayı tekrarlıyor:** `hfm logs` çalıştırın. Hiçbir ortam render
+  edilemiyorsa hfm başlayamaz; tam hatayı görmek için terminalde `helmfile -e <ortam> build` çalıştırın.
+- **"Unreachable cluster":** release'in kube context'i bu bilgisayarda yok ya da ona giriş yapılmamış.
+  `kubectl --context <ad> get ns` hangisi olduğunu söyler.
+- **Bütün diff'ler birden hata veriyor:** helmfile `needs`'i tüm release'ler genelinde kontrol eder; tek
+  bir yanlış `needs` kaydı (genelde bir release'in adı ya da context'i değiştikten sonra) bütün diff'leri
+  bozar. Hata mesajı eksik release'in adını verir.
+- **Port kullanımda:** 8766'da başka bir hfm (ya da başka bir şey) var.
+  `lsof -nP -iTCP:8766 -sTCP:LISTEN` ne olduğunu gösterir.

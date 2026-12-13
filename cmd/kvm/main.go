@@ -49,7 +49,7 @@ func main() {
 			}
 			kube := kvm.NewKubectl(runner, func() map[string]string { return live.Get().KubeContexts })
 			fmt.Printf("Config: %s\n", path)
-			return kvm.NewServer(backend, kube, live.Get, hosts), nil
+			return kvm.NewServer(backend, kube, live.Get, hosts, live), nil
 		},
 	}
 	os.Exit(cli.Main(spec, os.Args[1:]))

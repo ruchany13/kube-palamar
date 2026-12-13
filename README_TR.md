@@ -32,20 +32,41 @@ zorlayabilir.
 
 En kolay yol [Releases](https://github.com/ruchany13/kube-palamar/releases) sayfasından hazır derlemeyi
 almak. Her araç için Linux ve macOS'a, Intel/AMD ve ARM işlemcilere uygun birer arşiv bulunur. Her
-arşivde binary, bu README ve örnek bir config dosyası vardır:
+arşivde binary, bu README ve örnek bir config dosyası vardır. Aşağıdaki komutlar en son sürümü ve
+makinenize uygun arşivi kendisi seçer.
+
+**hfm:**
 
 ```bash
-# Apple silicon Mac için hfm; diğer makineler için linux_amd64, linux_arm64 veya darwin_amd64
-VERSION=0.1.1
-curl -LO "https://github.com/ruchany13/kube-palamar/releases/download/v${VERSION}/hfm_${VERSION}_darwin_arm64.tar.gz"
-tar -xzf "hfm_${VERSION}_darwin_arm64.tar.gz"
-sudo install "hfm_${VERSION}_darwin_arm64/hfm" /usr/local/bin/
+VERSION=$(curl -fsSL https://api.github.com/repos/ruchany13/kube-palamar/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+OS=$(uname -s | tr '[:upper:]' '[:lower:]'); ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+curl -fLO "https://github.com/ruchany13/kube-palamar/releases/download/v${VERSION}/hfm_${VERSION}_${OS}_${ARCH}.tar.gz"
+tar -xzf "hfm_${VERSION}_${OS}_${ARCH}.tar.gz"
+sudo install "hfm_${VERSION}_${OS}_${ARCH}/hfm" /usr/local/bin/
 hfm version
 ```
+
+**kvm** için de aynısı, `hfm` yerine `kvm` ile:
+
+```bash
+VERSION=$(curl -fsSL https://api.github.com/repos/ruchany13/kube-palamar/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+OS=$(uname -s | tr '[:upper:]' '[:lower:]'); ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+curl -fLO "https://github.com/ruchany13/kube-palamar/releases/download/v${VERSION}/kvm_${VERSION}_${OS}_${ARCH}.tar.gz"
+tar -xzf "kvm_${VERSION}_${OS}_${ARCH}.tar.gz"
+sudo install "kvm_${VERSION}_${OS}_${ARCH}/kvm" /usr/local/bin/
+kvm version
+```
+
+Komutları `~/Downloads` gibi geçici bir klasörde çalıştırın; arşivi ve açılan klasörü sonra
+silebilirsiniz. Güncellemek için de aynı komutlar yeterli. Araç servis olarak çalışıyorsa ardından
+`hfm service restart` (ya da `kvm service restart`) çalıştırın.
 
 İndirdiğiniz dosyayı doğrulamak isterseniz her release'te bir `checksums.txt` da var
 (`shasum -a 256 -c checksums.txt --ignore-missing`). `curl` yerine tarayıcıyla indirirseniz macOS dosyayı
 karantinaya alabilir; bir kez `xattr -d com.apple.quarantine /usr/local/bin/hfm` çalıştırmak yeterli.
+
+`hfm version` bilinmeyen komut hatası veriyorsa `PATH`'inizde aynı adlı eski bir kurulum önce
+bulunuyordur. `type -a hfm` hangisinin çalıştığını gösterir; eskisini kaldırın.
 
 Go 1.23 veya daha yenisi kuruluysa `go install` da olur:
 
@@ -77,7 +98,12 @@ az login
 kvm --open
 ```
 
-http://127.0.0.1:8765 adresinde açılır, subscription ve vault'larınızı kendisi bulur.
+http://127.0.0.1:8765 adresinde açılır, subscription ve vault'larınızı kendisi bulur. Bir uygulamanın
+secret'larını ortamlar arasında karşılaştırmak ya da bir secret'ı hepsine birden eklemek için **⚙ Settings**
+sayfasında hangi vault'un hangi ortama ait olduğunu tanımlayın.
+
+Her aracın yaptığı her şeyi [hfm rehberi](docs/hfm_TR.md) ve [kvm rehberi](docs/kvm_TR.md) adım adım
+anlatıyor.
 
 ## Sürekli açık tutmak
 
@@ -136,9 +162,12 @@ cp examples/hfm.yaml ~/.config/palamar/hfm.yaml
 ```
 
 hfm'de en işe yarayan ayar `file:`: helmfile'ınızın yolunu yazarsanız aracı her yerden başlatabilirsiniz.
-kvm'de `apps:` hangi vault'un bir uygulamanın hangi ortamına ait olduğunu listeler; ortam karşılaştırması
-buradan oluşur. İki dosya da isteğe bağlıdır. kvm kendi dosyasını her değişiklikte yeniden okur, yeniden
-başlatmaya gerek yoktur.
+kvm'nin kendi dosyası için bir **Settings** sayfası var, bu yüzden dosyayı elle düzenlemeniz nadiren
+gerekir. Orada her uygulamanın ortamlarını vault'larıyla eşlersiniz (`apps:`), hangi vault'ların prod
+sayılacağını ve bir vault'u hangi cluster'ın okuduğunu belirlersiniz. Kaydederken önceki dosya
+`kvm.yaml.bak` olarak saklanır. Eski Python araçlarını kullandıysanız sayfa, ayarlarını
+`~/.config/ops/config.yaml`'dan içe aktarmayı önerir. kvm dosyasını her değişiklikte yeniden okur,
+yeniden başlatmaya gerek yoktur.
 
 Aynı işi gören birkaç ortam değişkeni de var: `HFM_FILE`, `HFM_PORT`, `HFM_HOSTS`, `KVM_CONFIG`,
 `KVM_PORT` ve `KVM_HOSTS`. Loglar ve pid dosyaları `~/.local/state/<araç>/` altında tutulur.

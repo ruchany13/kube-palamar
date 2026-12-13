@@ -16,6 +16,7 @@
       <select id="sub-select"><option>Loading…</option></select>
     </label>
     <button id="btn-compare" class="btn" title="Compare the secret names of an app across test/stage/prod">⇄ Compare envs</button>
+    <button id="btn-settings" class="btn" title="Apps, production vaults and kube contexts">⚙ Settings</button>
     <div id="prod-banner" class="prod-banner" hidden>PROD VAULT — writes are confirmed with the vault name</div>
     <div class="spacer"></div>
     <div id="busy" class="busy" hidden>⏳</div>
@@ -57,6 +58,8 @@
         <div id="cmp-summary" class="cmp-summary"></div>
         <div id="cmp-body"></div>
       </section>
+
+      <section id="settings-view" hidden></section>
 
       <section id="vault-view" hidden>
         <div class="vault-head">

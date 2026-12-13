@@ -9,6 +9,7 @@ const S = {
   preset: null, query: "", regex: false, status: "all", view: "secrets",
   selected: new Set(), sort: { key: "name", dir: 1 }, open: null,
   compare: false, cmpApps: [], cmp: null, cmpMode: "all", cmpScope: null, cmpOnlyMissing: true,
+  settings: false, set: null,
 };
 
 // ---- helpers --------------------------------------------------------------
@@ -134,6 +135,8 @@ function renderVaults() {
 }
 
 async function selectVault(v) {
+  if (S.settings && !(await leaveSettings())) return;
+  S.compare = false; S.settings = false;
   S.vault = v; localStorage.setItem("kvm-vault-" + S.sub, v.name);
   Object.assign(S, { data: null, deleted: null, preset: null, query: "", open: null, view: "secrets" });
   S.selected.clear();
@@ -155,12 +158,15 @@ async function loadSecrets(refresh) {
 }
 
 function showVault() {
+  const other = S.compare || S.settings;
   $("#compare-view").hidden = !S.compare;
+  $("#settings-view").hidden = !S.settings;
   $("#btn-compare").classList.toggle("primary", S.compare);
-  $("#empty-vault").hidden = !!S.vault || S.compare;
-  $("#vault-view").hidden = !S.vault || S.compare;
-  $("#prod-banner").hidden = !isProd() || S.compare;
-  if (S.compare) return;
+  $("#btn-settings").classList.toggle("primary", S.settings);
+  $("#empty-vault").hidden = !!S.vault || other;
+  $("#vault-view").hidden = !S.vault || other;
+  $("#prod-banner").hidden = !isProd() || other;
+  if (other) return;
   if (!S.vault) return;
   $("#vault-title").textContent = S.vault.name;
   const v = S.vault;
@@ -491,11 +497,14 @@ async function newSecret() {
     const commonValue = h("div", {}, h("label", { class: "f" }, "Value"), ...ed.el);
     const envEditors = new Map();
     const envCards = new Map();
+    const mapHint = h("div", { class: "note small", hidden: true },
+      "To create this secret in every environment of the app at once, map the app's vaults in Settings. ",
+      h("button", { class: "btn sm", type: "button", onclick: () => { close(null); openSettings(); } }, "⚙ Settings"));
     const esoFields = h("div", {},
       h("label", { class: "f" }, "App-env / platform"), prefix,
       h("label", { class: "f" }, "Scope"), scope, scopeManual,
       h("label", { class: "f" }, "Config path / key"), key,
-      envFields);
+      envFields, mapHint);
     const rawFields = h("div", { hidden: true }, h("label", { class: "f" }, "Secret name"), raw);
     const preview = h("div", { class: "preview" });
     const notes = h("div");
@@ -548,6 +557,7 @@ async function newSecret() {
       scopeManual.hidden = scope.value !== "__manual";
       const mapping = mode.value === "eso" ? mappingForPrefix() : null;
       envFields.hidden = !mapping;
+      mapHint.hidden = mode.value !== "eso" || prefix.value === "platform" || !!mapping;
       commonValue.hidden = !!mapping && !sameValues.checked;
       for (const { checkbox, card, valueArea } of envCards.values()) {
         card.classList.toggle("selected", checkbox.checked);
@@ -778,13 +788,16 @@ const CELL = {
 const CELL_MD = { ok: "✓", disabled: "⚠ disabled", missing: "❌ missing", error: "?" };
 
 async function openCompare() {
-  S.compare = true; closeDrawer(); showVault();
+  if (S.settings && !(await leaveSettings())) return;
+  S.settings = false; S.compare = true; closeDrawer(); showVault();
   if (!S.cmpApps.length) {
     try { S.cmpApps = await api("GET", "/api/compare/apps"); } catch (e) { toast(e.message, true); return; }
   }
   if (!S.cmpApps.length) {
+    $("#cmp-app").replaceChildren(); $("#cmp-base").replaceChildren(); $("#cmp-summary").replaceChildren();
     $("#cmp-body").replaceChildren(h("div", { class: "note" },
-      "No apps: mapping in ~/.config/palamar/kvm.yaml. Example: apps: { myapp: { test: kv-…, stage: kv-…, prod: kv-… } }"));
+      h("p", {}, "No apps are set up yet. The comparison needs to know which vault each environment of an app uses."),
+      h("button", { class: "btn primary", onclick: () => openSettings() }, "⚙ Open Settings")));
     return;
   }
   const lastApp = localStorage.getItem("kvm-cmp-app");
@@ -940,3 +953,159 @@ document.addEventListener("keydown", (e) => {
 });
 
 loadSubs();
+
+// ---- settings ---------------------------------------------------------------
+// Edits apps (app -> env -> vault), production guards and kube contexts in kvm.yaml.
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const draftJSON = () => JSON.stringify(S.set?.draft);
+const settingsDirty = () => !!S.set && draftJSON() !== JSON.stringify(S.set.saved);
+
+async function openSettings() {
+  if (S.settings) return;
+  S.compare = false; S.settings = true; closeDrawer(); showVault();
+  const view = $("#settings-view");
+  view.replaceChildren(h("div", { class: "placeholder" }, "Loading settings…"));
+  try {
+    const st = await api("GET", "/api/settings");
+    S.set = { ...st, saved: clone(st.config), draft: clone(st.config) };
+  } catch (e) { view.replaceChildren(h("div", { class: "note err" }, e.message)); return; }
+  renderSettings();
+}
+
+async function leaveSettings() {
+  if (settingsDirty()) {
+    const ok = await confirmDialog({ title: "Discard changes?", body: "Your changes to the settings are not saved yet.",
+      okText: "Discard", danger: true, prod: false });
+    if (!ok) return false;
+  }
+  return true;
+}
+
+async function closeSettings() {
+  if (!(await leaveSettings())) return;
+  S.settings = false; showVault();
+}
+
+// Vault names for the inputs: the ones listed in this subscription plus those already in the settings.
+function vaultOptions() {
+  const names = new Set(S.vaults.map((v) => v.name));
+  const d = S.set.draft;
+  for (const a of d.apps) for (const e of a.envs) if (e.vault) names.add(e.vault);
+  for (const v of [...d.prod_vaults, ...d.non_prod_vaults, ...Object.keys(d.kube_contexts)]) names.add(v);
+  return h("datalist", { id: "vault-names" }, [...names].sort().map((n) => h("option", { value: n })));
+}
+
+const lines = (text) => [...new Set(text.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean))];
+
+function renderSettings() {
+  const st = S.set, d = st.draft;
+  const view = $("#settings-view");
+  const rerender = () => renderSettings();
+  const changed = () => { save.disabled = !st.writable || !settingsDirty(); discard.disabled = !settingsDirty(); };
+
+  const save = h("button", { class: "btn primary", onclick: saveSettings }, "Save");
+  const discard = h("button", { class: "btn", onclick: () => { st.draft = clone(st.saved); rerender(); } }, "Discard changes");
+
+  const legacy = st.legacy?.found ? h("div", { class: "note" },
+    h("p", {}, st.exists
+      ? "Settings from the earlier tools were found. Importing replaces what is on this page; nothing is written until you save."
+      : "Settings from the earlier tools (ops-portal / opskit) were found. Import them to get started; nothing is written until you save."),
+    h("div", { class: "muted small mono" }, st.legacy.path),
+    h("button", { class: "btn" + (st.exists ? "" : " primary"), onclick: importLegacy }, "Import earlier settings")) : null;
+
+  // ---- apps
+  const appCard = (app, ai) => {
+    const envRow = (env, ei) => h("div", { class: "set-row" },
+      h("input", { type: "text", class: "env-in", value: env.env, placeholder: "env (test, stage, prod…)",
+        oninput: (e) => { env.env = e.target.value.trim(); changed(); } }),
+      h("span", { class: "muted" }, "→"),
+      h("input", { type: "text", class: "vault-in", value: env.vault, placeholder: "Key Vault name", list: "vault-names",
+        oninput: (e) => { env.vault = e.target.value.trim(); changed(); } }),
+      h("button", { class: "btn ghost sm", title: "Move up", disabled: ei === 0,
+        onclick: () => { [app.envs[ei - 1], app.envs[ei]] = [app.envs[ei], app.envs[ei - 1]]; rerender(); } }, "↑"),
+      h("button", { class: "btn ghost sm", title: "Remove environment", onclick: () => { app.envs.splice(ei, 1); rerender(); } }, "✕"));
+    return h("div", { class: "set-card" },
+      h("div", { class: "set-row" },
+        h("input", { type: "text", class: "app-in", value: app.app, placeholder: "app name, e.g. shop (letters and digits)",
+          oninput: (e) => { app.app = e.target.value.trim(); preview.textContent = prefixes(); changed(); } }),
+        h("div", { class: "spacer" }),
+        h("button", { class: "btn ghost sm danger-text", onclick: () => { d.apps.splice(ai, 1); rerender(); } }, "Remove app")),
+      app.envs.map(envRow),
+      h("button", { class: "btn sm", onclick: () => { app.envs.push({ env: "", vault: "" }); rerender(); } }, "+ Environment"));
+  };
+  const prefixes = () => d.apps.flatMap((a) => a.envs.map((e) => `${a.app}-${e.env}--`)).join("  ") || "—";
+  const preview = h("span", { class: "mono" }, prefixes());
+
+  // ---- contexts
+  const ctxEntries = Object.entries(d.kube_contexts);
+  const setContexts = (entries) => { d.kube_contexts = Object.fromEntries(entries.filter(([v]) => v)); };
+  const ctxRow = ([vault, ctx], i) => h("div", { class: "set-row" },
+    h("input", { type: "text", class: "vault-in", value: vault, placeholder: "Key Vault name", list: "vault-names",
+      onchange: (e) => { ctxEntries[i][0] = e.target.value.trim(); setContexts(ctxEntries); changed(); } }),
+    h("span", { class: "muted" }, "→"),
+    h("input", { type: "text", class: "env-in wide", value: ctx, placeholder: "kube context",
+      oninput: (e) => { ctxEntries[i][1] = e.target.value.trim(); setContexts(ctxEntries); changed(); } }),
+    h("button", { class: "btn ghost sm", title: "Remove", onclick: () => { ctxEntries.splice(i, 1); setContexts(ctxEntries); rerender(); } }, "✕"));
+
+  const vaultList = (key, placeholder) => h("textarea", { rows: 4, placeholder, spellcheck: "false",
+    oninput: (e) => { d[key] = lines(e.target.value); changed(); } }, d[key].join("\n"));
+
+  view.replaceChildren(
+    h("div", { class: "vault-head" },
+      h("div", { class: "vault-id" }, h("h2", {}, "Settings"),
+        h("div", { class: "muted small mono" }, st.file || "read-only")),
+      h("div", { class: "spacer" }), discard, save,
+      h("button", { class: "btn ghost", onclick: closeSettings }, "✕ Close")),
+    !st.writable ? h("div", { class: "note err" }, "These settings are read-only here.") : null,
+    legacy,
+    vaultOptions(),
+
+    h("section", { class: "set-section" },
+      h("h3", {}, "Apps"),
+      h("p", { class: "muted" }, "Which vault each environment of an app uses. Secrets named ",
+        h("code", {}, "<app>-<env>--…"), " belong to that environment. The order of the environments is the column order of the comparison. This mapping turns on ",
+        h("b", {}, "Compare envs"), " and creating a secret in several environments at once."),
+      d.apps.map(appCard),
+      h("div", { class: "set-row" },
+        h("button", { class: "btn", onclick: () => { d.apps.push({ app: "", envs: [{ env: "test", vault: "" }, { env: "prod", vault: "" }] }); rerender(); } }, "+ App"),
+        h("span", { class: "muted small" }, "Prefixes: "), preview)),
+
+    h("section", { class: "set-section" },
+      h("h3", {}, "Production guard"),
+      h("p", { class: "muted" }, "Writing to a production vault asks you to type its name. kvm guesses it from the vault's name and secrets; these lists settle it. One vault per line."),
+      h("div", { class: "set-cols" },
+        h("label", {}, h("span", { class: "f" }, "Always production"), vaultList("prod_vaults", "kv-shop-prod-01")),
+        h("label", {}, h("span", { class: "f" }, "Never production"), vaultList("non_prod_vaults", "kv-shop-test-01")))),
+
+    h("section", { class: "set-section" },
+      h("h3", {}, "Kube contexts"),
+      h("p", { class: "muted" }, "Which cluster reads a vault, for finding and syncing ExternalSecrets. Without an entry kvm looks for clusters whose ClusterSecretStore points at the vault."),
+      ctxEntries.map(ctxRow),
+      h("button", { class: "btn sm", onclick: () => { ctxEntries.push(["", ""]); d.kube_contexts = Object.fromEntries(ctxEntries); rerender(); } }, "+ Context")),
+  );
+  changed();
+}
+
+async function importLegacy() {
+  try {
+    const r = await api("GET", "/api/settings/legacy");
+    S.set.draft = r.config;
+    renderSettings();
+    toast("Earlier settings imported. Review them and press Save.");
+  } catch (e) { toast(e.message, true); }
+}
+
+async function saveSettings() {
+  const d = S.set.draft;
+  const body = { ...d, apps: d.apps.map((a) => ({ ...a, envs: a.envs.filter((e) => e.env || e.vault) })),
+    kube_contexts: Object.fromEntries(Object.entries(d.kube_contexts).filter(([v, c]) => v || c)) };
+  try {
+    const st = await api("PUT", "/api/settings", { sha: S.set.sha, config: body });
+    S.set = { ...st, saved: clone(st.config), draft: clone(st.config) };
+    S.cmpApps = []; // the comparison and the create dialog read the new mapping
+    renderSettings();
+    toast("Settings saved.");
+  } catch (e) { toast(e.message, true); }
+}
+
+$("#btn-settings").addEventListener("click", () => (S.settings ? closeSettings() : openSettings()));

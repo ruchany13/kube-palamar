@@ -1,0 +1,158 @@
+# hfm: Helmfile Manager
+
+[Türkçe](hfm_TR.md) | English
+
+hfm puts a web page on top of a helmfile you already have. It doesn't replace helmfile: every action you
+take in the UI runs the same `helmfile` and `helm` commands you would type, with your own kube contexts.
+The page just saves you from typing selectors, scrolling through diff output and keeping track of what
+runs where.
+
+This guide walks through a normal day with hfm. The [README](../README.md) covers installation.
+
+## Before you start
+
+You need `helmfile`, `helm` and the [helm-diff](https://github.com/databus23/helm-diff) plugin
+(`helm plugin install https://github.com/databus23/helm-diff`), plus kube contexts for your clusters.
+
+hfm sends each release to the cluster helmfile would use: the release's `kubeContext`, or else
+`helmDefaults.kubeContext`. If neither is set, releases go to your *current* context, so with more than
+one cluster, give every release a context, usually from an environment value:
+
+```yaml
+environments:
+  shop-test:
+    values:
+      - cluster: shop-test   # the kube context's name
+        tier: test
+  shop-prod:
+    values:
+      - cluster: shop-prod
+
+releases:
+  - name: api
+    kubeContext: "{{ .Values.cluster }}"
+```
+
+`tier: test` marks an environment as a test environment (more on that under
+[Production safety](#production-safety)).
+
+## Starting hfm
+
+For a quick look, start it in the helmfile's directory:
+
+```bash
+cd ~/src/infra/helmfile
+hfm --open
+```
+
+For daily use, install it as a service so it runs in the background and starts at login:
+
+```bash
+hfm service install -f ~/src/infra/helmfile/helmfile.yaml.gotmpl --open
+```
+
+Then bookmark http://127.0.0.1:8766. Pass `--port` to use another port.
+
+At startup hfm runs `helmfile build` for every environment to learn which releases exist where. If one
+environment doesn't render (a typo in a values file, a broken kustomize patch), hfm skips it, shows a
+yellow box with the error at the top of the page and carries on with the others. Fix the file and press
+**Reload**.
+
+## The Releases tab
+
+Each row is one release block of your helmfile. A release usually exists in several environments, so
+the row lists every *installation*: a cluster and namespace pair, with the environments that land
+there. Two environments that share a cluster and namespace are one installation, and hfm runs them
+once.
+
+The status column tells you how each installation compares with the helmfile:
+
+| Status | Meaning |
+|--------|---------|
+| ✓ in sync | `helmfile diff` found nothing to change |
+| ⚠ out of sync | the diff found changes: someone changed the cluster, or the helmfile moved on |
+| ✗ missing on cluster | helm doesn't know this release on that cluster |
+| ✗ helm failed | the last helm operation on the release failed |
+| ? unreachable | the cluster couldn't be reached with that context |
+
+**Rescan clusters** runs a read-only diff for every installation and refreshes the deployed versions.
+Use **Out of sync only** to see just what needs attention, and the search box to filter by release,
+chart, namespace or cluster. **Show not installed** also lists releases that are `installed: false`
+everywhere.
+
+Click a row to open the details on the right: the chart, the version, which environments install it,
+the `installed:` expression from the file, `needs`, and each installation's state.
+
+## Diff and apply
+
+1. Tick the releases you want to work on, or use **Diff → Apply** on an out-of-sync row.
+2. Pick the environments in the panel that opens. hfm only offers environments where the releases are
+   installed.
+3. Press **Diff**. Each installation runs `helmfile diff` with a selector that matches exactly that
+   release (hfm checks the selector with `helmfile list` first). Output streams into the **Jobs** tab.
+4. When the diffs are done, hfm shows one card per installation with the number of added, changed and
+   removed lines. Identical diffs from several environments are grouped ("same diff").
+5. Select the cards you want to apply and press **Apply**. Applying to production asks you to type
+   `PROD`.
+
+A few things hfm does for you:
+
+- If two environments produce *different* diffs for the same installation, you have to pick one; it
+  won't apply both to the same release.
+- Releases run in dependency order (`needs`), up to four at a time (`concurrency:` in the config).
+- **Stop remaining** in a running job lets the current release finish and skips the rest.
+
+## Updates: new chart versions
+
+The **Updates** tab checks whether newer chart versions exist. hfm asks Helm repositories directly and
+reads the tag list of OCI registries (public registries only).
+
+- **Helmfile** is the version in your file, **Clusters** whether every installation actually runs it,
+  and **Latest** the newest version available.
+- Choose a **Target version**, then open the values comparison. It sorts the chart's default values into
+  what matters to you:
+  - *your values that stop working*: keys you set that the new chart removed,
+  - *defaults that will change*: values you don't set whose default changes,
+  - *your values whose default changed*: your setting stays, but check whether you still need it.
+- **Write to Helmfile** changes only the `version:` line of each selected release block, nothing else in
+  the file. hfm then offers to start a diff so you can roll the new version out.
+
+## Jobs
+
+Every diff and apply is a job with its full output. The tab keeps the jobs of the current session, so
+you can go back to a diff while you decide. Jobs are kept in memory only; a restart clears them.
+
+## Production safety
+
+hfm treats every environment as production unless you say otherwise. An environment is a test
+environment when its values contain `tier: test`, or when it is listed under `test_envs:` in
+`~/.config/palamar/hfm.yaml`. Applying to production needs `PROD` typed in the confirmation dialog;
+diffs never need it, because they change nothing.
+
+## Configuration
+
+Everything is optional. `~/.config/palamar/hfm.yaml`:
+
+```yaml
+file: ~/src/infra/helmfile/helmfile.yaml.gotmpl   # so hfm can start from anywhere
+port: 8766
+concurrency: 4                                    # parallel diff/apply runs
+test_envs: [dev, staging]                         # never ask for PROD here
+hosts: [hfm.mybox.internal]                       # extra host names for the UI
+```
+
+The helmfile is found in this order: `--file`, `$HFM_FILE`, `file:` in the config, then
+`helmfile.yaml(.gotmpl)` in the current directory. **Reload** reads the config's `file:` again, so you
+can switch helmfiles without restarting.
+
+## Troubleshooting
+
+- **The page doesn't load and the log keeps repeating an error:** run `hfm logs`. If no environment
+  renders at all, hfm cannot start; run `helmfile -e <env> build` in a terminal to see the full error.
+- **"Unreachable cluster":** the release's kube context doesn't exist on this machine, or you aren't
+  logged in to it. `kubectl --context <name> get ns` tells you which.
+- **Every diff fails at once:** helmfile checks `needs` across all releases, so one wrong `needs` entry
+  (often after renaming a release or changing its context) breaks every diff. The error names the
+  missing release.
+- **Port in use:** another hfm (or something else) is on 8766. `lsof -nP -iTCP:8766 -sTCP:LISTEN` shows
+  what.

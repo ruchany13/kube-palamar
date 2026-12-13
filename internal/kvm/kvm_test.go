@@ -235,7 +235,7 @@ func newClient(t *testing.T, b Backend, k Kube, cfg Config) *client {
 	if k != nil {
 		kube = k
 	}
-	c.h = NewServer(b, kube, func() Config { return c.cfg }, server.AllowedHosts("KVM_TEST_HOSTS", nil))
+	c.h = NewServer(b, kube, func() Config { return c.cfg }, server.AllowedHosts("KVM_TEST_HOSTS", nil), nil)
 	return c
 }
 

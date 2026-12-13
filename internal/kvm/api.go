@@ -26,7 +26,8 @@ func checkName(name string) error {
 }
 
 // NewServer wires the kvm API and UI. kube may be nil (ESO features then report kubectl as missing).
-func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string) http.Handler {
+// store backs the Settings page; nil makes it read-only.
+func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, store SettingsStore) http.Handler {
 	isProd := func(vault string) (bool, error) {
 		c := cfg()
 		if contains(c.ProdVaults, vault) {
@@ -99,6 +100,47 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string) ht
 			return nil, err
 		}
 		return map[string]any{"vault": vault, "prod": prod}, nil
+	})
+
+	// ---- settings ----------------------------------------------------------
+	legacy := LegacyPath()
+	h("GET /api/settings", func(*http.Request) (any, error) {
+		if store == nil {
+			return map[string]any{"writable": false, "config": toSettingsJSON(cfg())}, nil
+		}
+		st, err := settingsState(store, legacy)
+		if err == nil {
+			st.(map[string]any)["writable"] = true
+		}
+		return st, err
+	})
+	h("PUT /api/settings", func(r *http.Request) (any, error) {
+		if store == nil {
+			return nil, server.Errf(http.StatusNotImplemented, "Settings are read-only here.")
+		}
+		body := struct {
+			SHA    string       `json:"sha"`
+			Config settingsJSON `json:"config"`
+		}{}
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		if err := store.Save(body.Config.config(), body.SHA); err != nil {
+			return nil, err
+		}
+		st, err := settingsState(store, legacy)
+		if err == nil {
+			st.(map[string]any)["writable"] = true
+		}
+		return st, err
+	})
+	// The earlier tools' settings, converted; the page shows them for review and saving.
+	h("GET /api/settings/legacy", func(*http.Request) (any, error) {
+		c, err := ImportLegacy(legacy)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"path": legacy, "config": toSettingsJSON(c)}, nil
 	})
 
 	// ---- env comparison (names only) --------------------------------------

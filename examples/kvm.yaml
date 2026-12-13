@@ -1,5 +1,6 @@
 # kvm config: copy to ~/.config/palamar/kvm.yaml (or $XDG_CONFIG_HOME/palamar/kvm.yaml, or $KVM_CONFIG).
 # Every key is optional: subscriptions and vaults come from `az login`. Edits apply without a restart.
+# The ⚙ Settings page in the UI edits apps, prod_vaults, non_prod_vaults and kube_contexts for you.
 
 # UI port (default 8765, or $KVM_PORT).
 # port: 8765
@@ -20,8 +21,9 @@ non_prod_vaults:
 kube_contexts:
   kv-shop-prod-01: shop-prod
 
-# Env comparison: app -> env -> vault. Env order is the column order. Secrets are compared by name
-# without the `<app>-<env>--` prefix; values are never read.
+# Env comparison and multi-environment create: app -> env -> vault. App and env names are lowercase
+# letters and digits (they form the `<app>-<env>--` secret prefix). Env order is the column order.
+# Secrets are compared by name without the prefix; values are never read.
 apps:
   shop:
     test: kv-shop-test-01

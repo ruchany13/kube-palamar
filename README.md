@@ -30,20 +30,41 @@ Both run on macOS and Linux. They don't depend on each other, so install just th
 
 The easiest way is to grab a build from the [Releases](https://github.com/ruchany13/kube-palamar/releases)
 page. There is an archive per tool for Linux and macOS, on both Intel/AMD and ARM. Each one contains the
-binary, this README and an example config:
+binary, this README and an example config. The snippet below picks the latest release and the right
+archive for your machine.
+
+**hfm:**
 
 ```bash
-# hfm on an Apple silicon Mac; use linux_amd64, linux_arm64 or darwin_amd64 for other machines
-VERSION=0.1.1
-curl -LO "https://github.com/ruchany13/kube-palamar/releases/download/v${VERSION}/hfm_${VERSION}_darwin_arm64.tar.gz"
-tar -xzf "hfm_${VERSION}_darwin_arm64.tar.gz"
-sudo install "hfm_${VERSION}_darwin_arm64/hfm" /usr/local/bin/
+VERSION=$(curl -fsSL https://api.github.com/repos/ruchany13/kube-palamar/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+OS=$(uname -s | tr '[:upper:]' '[:lower:]'); ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+curl -fLO "https://github.com/ruchany13/kube-palamar/releases/download/v${VERSION}/hfm_${VERSION}_${OS}_${ARCH}.tar.gz"
+tar -xzf "hfm_${VERSION}_${OS}_${ARCH}.tar.gz"
+sudo install "hfm_${VERSION}_${OS}_${ARCH}/hfm" /usr/local/bin/
 hfm version
 ```
+
+**kvm** is the same, with `kvm` in place of `hfm`:
+
+```bash
+VERSION=$(curl -fsSL https://api.github.com/repos/ruchany13/kube-palamar/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+OS=$(uname -s | tr '[:upper:]' '[:lower:]'); ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+curl -fLO "https://github.com/ruchany13/kube-palamar/releases/download/v${VERSION}/kvm_${VERSION}_${OS}_${ARCH}.tar.gz"
+tar -xzf "kvm_${VERSION}_${OS}_${ARCH}.tar.gz"
+sudo install "kvm_${VERSION}_${OS}_${ARCH}/kvm" /usr/local/bin/
+kvm version
+```
+
+Run it from a scratch directory such as `~/Downloads`; the archive and the unpacked folder can be deleted
+afterwards. Upgrading is the same command; if the tool runs as a service, follow it with
+`hfm service restart` (or `kvm service restart`).
 
 Every release also has a `checksums.txt` if you want to verify the download
 (`shasum -a 256 -c checksums.txt --ignore-missing`). If you download with a browser instead of `curl`,
 macOS may quarantine the file; `xattr -d com.apple.quarantine /usr/local/bin/hfm` fixes that once.
+
+If `hfm version` prints an unknown-command error, an older install of the same name comes first in your
+`PATH`. `type -a hfm` shows which one runs; remove the old one.
 
 If you have Go 1.23 or newer, `go install` works as well:
 
@@ -74,7 +95,11 @@ az login
 kvm --open
 ```
 
-It opens at http://127.0.0.1:8765 and finds your subscriptions and vaults on its own.
+It opens at http://127.0.0.1:8765 and finds your subscriptions and vaults on its own. To compare an
+app's secrets across environments, or to create a secret in all of them at once, tell kvm which vault
+belongs to which environment under **⚙ Settings**.
+
+The [hfm guide](docs/hfm.md) and the [kvm guide](docs/kvm.md) walk through everything each tool does.
 
 ## Keeping it running
 
@@ -132,8 +157,12 @@ cp examples/hfm.yaml ~/.config/palamar/hfm.yaml
 ```
 
 For hfm, the most useful setting is `file:`, the path of your helmfile, so you can start it from anywhere.
-For kvm, `apps:` lists which vault belongs to which environment of an app; the env comparison is built
-from it. Both files are optional and kvm reads its file again on every change, so no restart is needed.
+
+kvm has a **Settings** page for its file, so you rarely need to edit it by hand. There you map each app's
+environments to their vaults (`apps:`), settle which vaults count as production and which cluster reads a
+vault. Saving keeps the previous file as `kvm.yaml.bak`. If you used the earlier Python tools, the page
+offers to import their settings from `~/.config/ops/config.yaml`. kvm reads its file again on every
+change, so no restart is needed.
 
 A few environment variables do the same job: `HFM_FILE`, `HFM_PORT`, `HFM_HOSTS`, `KVM_CONFIG`,
 `KVM_PORT` and `KVM_HOSTS`. Logs and pid files are kept in `~/.local/state/<tool>/`.
