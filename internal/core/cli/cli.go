@@ -208,13 +208,25 @@ func serve(s Spec, port int, open bool, url string) int {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)
+		<-stop // a second Ctrl+C does not wait for a draining handler
+		os.Exit(130)
 	}()
-	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	err = srv.Serve(ln)
+	if d, ok := handler.(Drainer); ok {
+		d.Drain(DrainTimeout)
+	}
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	return 0
 }
+
+// Drainer is a handler with work to finish before the process exits (pgp's running step).
+type Drainer interface{ Drain(timeout time.Duration) }
+
+// DrainTimeout bounds Drain on shutdown.
+var DrainTimeout = 2 * time.Minute
 
 func runService(s Spec, svc *service.Manager, sub string, port int, extra func() []string, url string, open bool) int {
 	fail := func(err error) int {

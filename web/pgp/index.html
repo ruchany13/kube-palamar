@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>PG Provision Manager</title>
+  <link rel="stylesheet" href="kit/base.css">
+  <link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🐘 PG Provision</div>
+    <nav class="tabs" id="views">
+      <button class="tab active" data-view="status">Status</button>
+      <button class="tab" data-view="provision">Provision</button>
+      <button class="tab" data-view="jobs">Runs <span id="job-badge" class="n"></span></button>
+    </nav>
+    <div class="envs" id="envs"></div>
+    <div class="spacer"></div>
+    <span class="muted mono small" id="kv-mode"></span>
+    <button id="btn-settings" class="btn" title="Product, environments, PostgreSQL servers, Key Vault and services">⚙ Settings</button>
+  </header>
+
+  <!-- Status -->
+  <main class="main" id="view-status">
+    <div class="filters">
+      <strong id="st-title"></strong>
+      <span class="muted small" id="st-meta"></span>
+      <label class="check"><input type="checkbox" id="only-missing"> Only missing</label>
+      <div class="spacer"></div>
+      <button class="btn" id="to-form" disabled>Fill the form with the selected rows</button>
+      <button class="btn sm" id="st-db" title="Connect as the admin and look at which roles and databases exist (changes nothing)">Check database</button>
+      <button class="btn sm" id="st-refresh" title="Read the Key Vault secret names again (never the values)">Refresh</button>
+    </div>
+    <div id="st-admin" class="note" hidden></div>
+    <table class="grid" id="st-table">
+      <thead id="st-head"></thead>
+      <tbody id="st-rows"><tr><td class="placeholder">Loading…</td></tr></tbody>
+    </table>
+    <p class="muted small" id="st-help"></p>
+  </main>
+
+  <!-- Provision -->
+  <main class="main split" id="view-provision" hidden>
+    <section class="form" id="form">
+      <div class="field">
+        <label>Scope</label>
+        <div class="seg" id="f-scope">
+          <button data-v="service" class="active">service</button>
+          <button data-v="infra">infra</button>
+          <button data-v="all">all</button>
+        </div>
+        <div class="muted small" id="f-scope-help"></div>
+      </div>
+      <div class="field" id="f-services-wrap">
+        <label>Services <span class="muted small" id="f-svc-count"></span></label>
+        <div class="row">
+          <input type="search" id="f-svc-q" placeholder="Search services…">
+          <button class="btn sm" id="f-svc-cells">Cell services</button>
+          <button class="btn sm" id="f-svc-none">Clear</button>
+        </div>
+        <div class="svc-list" id="f-services"></div>
+      </div>
+      <div class="field" id="f-cells-wrap">
+        <label>Cells <span class="muted small">(none picked: all)</span></label>
+        <div class="row" id="f-cells"></div>
+      </div>
+      <div class="field">
+        <label>Rotate passwords of <span class="muted small">(comma separated; orders = all its cells, orders_pool01 = one cell)</span></label>
+        <input type="text" id="f-rotate" placeholder="empty: existing passwords are kept" autocomplete="off">
+      </div>
+      <div class="field">
+        <label>Admin</label>
+        <div class="row">
+          <input type="text" id="f-admin-user" placeholder="" autocomplete="off">
+          <div class="seg" id="f-pw-mode">
+            <button data-v="vault">Key Vault</button>
+            <button data-v="manual" class="active">Type it</button>
+            <button data-v="local">Local</button>
+          </div>
+        </div>
+        <input type="text" id="f-admin-secret" class="mono" autocomplete="off" placeholder="Key Vault secret name">
+        <input type="password" id="f-password" autocomplete="new-password" placeholder="Admin password (kept in memory for this run only)">
+        <div class="muted small" id="f-local-help" hidden></div>
+      </div>
+      <div class="row actions">
+        <button class="btn" id="f-plan">Plan</button>
+        <button class="btn primary" id="f-run" disabled title="Get a plan with the same selection first">Run</button>
+        <span class="muted small" id="f-hint"></span>
+      </div>
+    </section>
+    <section class="plan">
+      <div class="muted small mono" id="plan-cmd"></div>
+      <pre class="log" id="plan-out">Make a selection and press Plan. A plan touches neither the database nor Key Vault.</pre>
+    </section>
+  </main>
+
+  <!-- Runs -->
+  <main class="main jobs" id="view-jobs" hidden>
+    <aside class="job-list" id="job-list"></aside>
+    <section class="job-detail" id="job-detail"><div class="placeholder">Pick a run.</div></section>
+  </main>
+
+  <!-- Settings -->
+  <main class="main" id="view-settings" hidden></main>
+
+  <div class="modal-bg" id="modal-bg" hidden><div class="modal" id="modal"></div></div>
+  <div class="toasts" id="toasts"></div>
+  <script src="static/app.js"></script>
+</body>
+</html>

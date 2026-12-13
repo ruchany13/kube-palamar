@@ -6,7 +6,7 @@ import (
 	"io/fs"
 )
 
-//go:embed kit hfm kvm
+//go:embed kit hfm kvm pgp
 var files embed.FS
 
 // Sub returns one UI directory ("kit", "hfm" or "kvm").

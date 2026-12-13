@@ -1,0 +1,57 @@
+package pgp
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+
+	"github.com/ruchany13/kube-palamar/internal/core/config"
+	"github.com/ruchany13/kube-palamar/internal/core/server"
+	"github.com/ruchany13/kube-palamar/internal/core/shared"
+)
+
+// DefaultPort is pgp's port when neither pgp.yaml nor PGP_PORT sets one.
+const DefaultPort = 8767
+
+// Tool is pgp as the pgp binary and palamar run it.
+type Tool struct {
+	Source *Source
+	Port   int
+	Hosts  []string
+}
+
+// Setup reads pgp.yaml (or $PGP_CONFIG) and watches the shared file sh.
+func Setup(sh *shared.Store) Tool {
+	path := config.Path("pgp")
+	if p := os.Getenv("PGP_CONFIG"); p != "" {
+		path = config.ExpandHome(p)
+	}
+	src := NewSource(path, sh)
+	cfg := src.OwnConfig()
+	port := DefaultPort
+	if cfg.Port != 0 {
+		port = cfg.Port
+	}
+	if p, err := strconv.Atoi(os.Getenv("PGP_PORT")); err == nil && p > 0 {
+		port = p
+	}
+	return Tool{Source: src, Port: port, Hosts: server.AllowedHosts("PGP_HOSTS", cfg.Hosts)}
+}
+
+// Build creates the handler. Key Vault is reached only when the settings turn it on.
+func (t Tool) Build(hosts []string) (http.Handler, error) {
+	fmt.Printf("pgp config: %s\n", t.Source.File())
+	if inv, err := t.Source.Inventory(); err != nil {
+		fmt.Fprintf(os.Stderr, "pgp settings need attention (open ⚙ Settings): %v\n", err)
+	} else {
+		kv := "off"
+		if inv.KeyVault {
+			kv = "on"
+		}
+		fmt.Printf("pgp: product %s, %d environments, %d services, Key Vault %s\n", inv.Product, len(inv.Envs), len(inv.Services), kv)
+	}
+	jobs := NewManager(PGX{}, NewAzureVault(), filepath.Join(config.StateDir("pgp"), "jobs"))
+	return NewServer(t.Source, jobs, hosts), nil
+}
