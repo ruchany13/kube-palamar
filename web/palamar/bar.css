@@ -1,0 +1,15 @@
+/* palamar's top bar, added to each tool's page when it runs inside palamar. */
+html { padding-top: 30px; }
+#palamar-bar { position: fixed; top: 0; left: 0; right: 0; height: 30px; z-index: 5; display: flex; align-items: center;
+  gap: 2px; padding: 0 10px; background: #0b0d11; border-bottom: 1px solid var(--line, #2a2f3a);
+  font: 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+#palamar-bar a { color: var(--muted, #8a93a3); text-decoration: none; padding: 5px 9px; border-radius: 5px;
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+#palamar-bar a:hover { color: var(--text, #e6e8ec); background: var(--panel2, #1e222b); }
+#palamar-bar a.cur { color: var(--text, #e6e8ec); background: var(--panel2, #1e222b); }
+#palamar-bar .home { font-weight: 600; color: var(--text, #e6e8ec); margin-right: 6px; }
+#palamar-bar .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted, #8a93a3); }
+#palamar-bar .dot.ready { background: var(--ok, #43a047); }
+#palamar-bar .dot.loading { background: var(--warn, #f0a020); }
+#palamar-bar .dot.error { background: var(--danger, #ef5350); }
+#palamar-bar .sp { flex: 1; }

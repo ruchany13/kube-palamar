@@ -6,10 +6,10 @@ import (
 	"io/fs"
 )
 
-//go:embed kit hfm kvm pgp
+//go:embed kit hfm kvm pgp palamar
 var files embed.FS
 
-// Sub returns one UI directory ("kit", "hfm" or "kvm").
+// Sub returns one UI directory ("kit", "hfm", "kvm", "pgp" or "palamar").
 func Sub(dir string) fs.FS {
 	sub, err := fs.Sub(files, dir)
 	if err != nil {

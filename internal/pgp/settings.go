@@ -127,3 +127,9 @@ func ImportLegacy(path string) (shared.PGPView, error) {
 	}
 	return c.PGPView(), nil
 }
+
+// OwnView is pgp.yaml in the shared file's terms (palamar seeds palamar.yaml from it).
+func (s *Source) OwnView() shared.PGPView {
+	c := s.OwnConfig()
+	return shared.PGPView{PGP: c.PGP, Envs: c.Environments}
+}

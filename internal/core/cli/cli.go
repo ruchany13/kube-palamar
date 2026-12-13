@@ -48,6 +48,8 @@ type Spec struct {
 	ServeArgs func() []string
 	// Service installs and controls the login service; nil uses service.New().
 	Service *service.Manager
+	// EnvPrefixes are kept in the service's environment besides PROG_ (palamar keeps HFM_, KVM_, PGP_).
+	EnvPrefixes []string
 }
 
 func contains(list []string, s string) bool {
@@ -256,7 +258,7 @@ func runService(s Spec, svc *service.Manager, sub string, port int, extra func()
 		home, _ := os.UserHomeDir()
 		unit := service.Unit{Name: s.Prog, Exe: exe, WorkDir: home, LogFile: s.Daemon.LogFile(),
 			Args: append([]string{"serve", "--port", fmt.Sprint(port)}, extra()...),
-			Env:  service.CaptureEnv(strings.ToUpper(s.Prog) + "_")}
+			Env:  service.CaptureEnv(append([]string{strings.ToUpper(s.Prog) + "_"}, s.EnvPrefixes...)...)}
 		if err := svc.Install(unit); err != nil {
 			return fail(err)
 		}

@@ -194,7 +194,7 @@ func (m *Manager) Running(name string) bool {
 // start services with a minimal PATH, so helm, helmfile, kubectl and az would not be found otherwise.
 func CaptureEnv(prefixes ...string) map[string]string {
 	keep := map[string]bool{"PATH": true, "KUBECONFIG": true, "AZURE_CONFIG_DIR": true, "HELM_CONFIG_HOME": true,
-		"HELM_CACHE_HOME": true, "HELM_DATA_HOME": true, "PALAMAR_CONFIG_DIR": true, "XDG_CONFIG_HOME": true,
+		"HELM_CACHE_HOME": true, "HELM_DATA_HOME": true, "PALAMAR_CONFIG_DIR": true, "PALAMAR_CONFIG": true, "OPS_CONFIG": true, "XDG_CONFIG_HOME": true,
 		"XDG_STATE_HOME": true, "XDG_CACHE_HOME": true}
 	out := map[string]string{}
 	for _, kv := range os.Environ() {

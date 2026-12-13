@@ -88,3 +88,6 @@ func (s *Source) File() string {
 	}
 	return s.Own.Path
 }
+
+// OwnView is kvm.yaml in the shared file's terms (palamar seeds palamar.yaml from it).
+func (s *Source) OwnView() shared.KVMView { return toShared(s.Own.Get()) }

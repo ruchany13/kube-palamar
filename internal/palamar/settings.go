@@ -1,0 +1,120 @@
+package palamar
+
+import (
+	"errors"
+	"net/http"
+	"os"
+	"slices"
+
+	"github.com/ruchany13/kube-palamar/internal/core/config"
+	"github.com/ruchany13/kube-palamar/internal/core/server"
+	"github.com/ruchany13/kube-palamar/internal/core/shared"
+)
+
+type settingsState struct {
+	File         string        `json:"file"`
+	Exists       bool          `json:"exists"`
+	SHA          string        `json:"sha"`
+	Config       shared.Config `json:"config"`
+	LegacyPath   string        `json:"legacy_path"`
+	LegacyExists bool          `json:"legacy_exists"`
+}
+
+func (set Settings) legacy() string {
+	if set.Legacy != nil {
+		return set.Legacy()
+	}
+	return shared.LegacyPath()
+}
+
+func (set Settings) state() (any, error) {
+	_, sha, err := set.Store.Raw()
+	if err != nil {
+		return nil, err
+	}
+	c, exists := set.Store.Get()
+	c = shared.Clone(c)
+	c.Port, c.Hosts = 0, nil
+	legacy := set.legacy()
+	_, lerr := os.Stat(legacy)
+	return settingsState{File: set.Store.File(), Exists: exists, SHA: sha, Config: c, LegacyPath: legacy, LegacyExists: lerr == nil}, nil
+}
+
+func (set Settings) routes(mux *http.ServeMux) {
+	mux.Handle("GET /_palamar/api/settings", server.Handler(500, func(*http.Request) (any, error) { return set.state() }))
+	mux.Handle("PUT /_palamar/api/settings", server.Handler(500, func(r *http.Request) (any, error) {
+		var body struct {
+			SHA    string        `json:"sha"`
+			Config shared.Config `json:"config"`
+		}
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		if err := set.Store.Save(body.Config, body.SHA); err != nil {
+			var inv *shared.Invalid
+			if errors.As(err, &inv) {
+				return nil, server.BadRequest("%s", inv.Msg)
+			}
+			return nil, err
+		}
+		return set.state()
+	}))
+	mux.Handle("GET /_palamar/api/settings/seed", server.Handler(500, func(*http.Request) (any, error) {
+		if set.Seed == nil {
+			return map[string]any{"config": shared.Config{}}, nil
+		}
+		c, err := set.Seed()
+		if err != nil {
+			return nil, server.BadRequest("%v", err)
+		}
+		return map[string]any{"config": c}, nil
+	}))
+	mux.Handle("GET /_palamar/api/settings/legacy", server.Handler(500, func(*http.Request) (any, error) {
+		path := set.legacy()
+		c, found, err := shared.ImportLegacy(path)
+		if err != nil {
+			return nil, server.BadRequest("%s: %v", path, err)
+		}
+		if !found {
+			return nil, server.NotFound("%s does not exist.", config.ExpandHome(path))
+		}
+		return map[string]any{"path": path, "config": c}, nil
+	}))
+}
+
+// Seed builds a first palamar.yaml from the tools' own files: kvm's apps and vaults, pgp's product and
+// PostgreSQL environments (pgp.yaml without a product is skipped) and hfm's Helmfile.
+func Seed(kv shared.KVMView, pg shared.PGPView, helmfile string) (shared.Config, error) {
+	var c shared.Config
+	c.ApplyKVM(kv)
+	if pg.Product != "" {
+		// pgp.yaml without Key Vault has no vaults: keep kvm's, and its prod flags.
+		pg.Envs = append(shared.Envs(nil), pg.Envs...)
+		if p, ok := c.Products.Find(pg.Product); ok {
+			for i, e := range pg.Envs {
+				if have, ok := p.Envs.Find(e.Name); ok {
+					if e.Vault == "" {
+						pg.Envs[i].Vault = have.Vault
+					}
+					pg.Envs[i].Prod = e.Prod || have.Prod
+				}
+			}
+		}
+		if err := c.ApplyPGP(pg); err != nil {
+			return shared.Config{}, err
+		}
+	}
+	// An environment whose vault kvm treats as production is a production environment.
+	for i := range c.Products {
+		for j := range c.Products[i].Envs {
+			e := &c.Products[i].Envs[j]
+			e.Prod = e.Prod || (e.Vault != "" && slices.Contains(kv.ProdVaults, e.Vault))
+		}
+	}
+	c.ApplyKVM(c.KVM()) // keeps only the production vaults no environment names
+	c.Helmfile.File = helmfile
+	if err := c.Validate(); err != nil {
+		return shared.Config{}, err
+	}
+	return c, nil
+}
