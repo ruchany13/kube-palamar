@@ -796,3 +796,47 @@ func TestLiveStatusDropsContextsNoLongerUsed(t *testing.T) {
 		t.Fatalf("contexts after refresh: %v", ctxs)
 	}
 }
+
+func TestBrokenEnvironmentDoesNotBlockTheOthers(t *testing.T) {
+	e := newEnv(t)
+	e.cli.mu.Lock()
+	e.cli.buildFail = map[string]bool{"a-stage": true}
+	e.cli.mu.Unlock()
+	r := e.post("/api/reload", map[string]any{})
+	if r.code != 200 {
+		t.Fatalf("reload with one broken env: %d %s", r.code, r.body)
+	}
+	st := r.json(t)
+	var names []string
+	for _, env := range st["envs"].([]any) {
+		names = append(names, env.(map[string]any)["name"].(string))
+	}
+	eq(t, names, []string{"a-tst", "b-prod"}, "usable envs")
+	failed := st["failed_envs"].([]any)
+	if len(failed) != 1 || failed[0].(map[string]any)["name"] != "a-stage" ||
+		!strings.Contains(failed[0].(map[string]any)["error"].(string), "doc is missing path") {
+		t.Fatalf("failed_envs: %v", failed)
+	}
+	snap, _ := e.state.Current()
+	eq(t, snap.Definitions[0].ActiveEnvs, []string{"a-tst"}, "active envs without the broken one")
+	if _, _, err := e.state.Target(0, "a-stage"); err == nil {
+		t.Fatal("a broken environment must not be runnable")
+	}
+
+	// Fixed again: everything is back and no failure is reported.
+	e.cli.mu.Lock()
+	e.cli.buildFail = nil
+	e.cli.mu.Unlock()
+	st = e.post("/api/reload", map[string]any{}).json(t)
+	if len(st["envs"].([]any)) != 3 || len(st["failed_envs"].([]any)) != 0 {
+		t.Fatalf("after fix: %v", st)
+	}
+
+	// Nothing renders: that is still an error.
+	e.cli.mu.Lock()
+	e.cli.buildFail = map[string]bool{"a-tst": true, "a-stage": true, "b-prod": true}
+	e.cli.mu.Unlock()
+	if r := e.post("/api/reload", map[string]any{}); r.code == 200 {
+		t.Fatal("reload must fail when no environment renders")
+	}
+}

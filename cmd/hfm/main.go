@@ -119,6 +119,9 @@ func main() {
 				return nil, fmt.Errorf("could not load Helmfile: %w", err)
 			}
 			fmt.Printf("%d environments, %d release definitions.\n", len(snap.EnvNames), len(snap.Definitions))
+			for _, f := range snap.Failed {
+				fmt.Fprintf(os.Stderr, "Skipped environment %s (shown in the UI):\n%s\n", f.Name, f.Error)
+			}
 			return hfm.NewServer(state, runner, hfm.Options{Concurrency: *concurrency, Hosts: hosts}), nil
 		},
 	}

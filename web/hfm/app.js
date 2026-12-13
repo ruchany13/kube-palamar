@@ -83,10 +83,23 @@ async function loadState(reload = false) {
     const names = new Set(S.state.envs.map((e) => e.name));
     S.envs = new Set([...S.envs].filter((e) => names.has(e)));
     S.sel = new Set([...S.sel].filter((i) => S.state.definitions[i]?.active));
-    renderReleases(); renderDrawer();
+    renderEnvFailures(); renderReleases(); renderDrawer();
     if (reload) { toast("Helmfile reloaded."); loadLive(true); }
   } catch (e) { toast(e.message, true); }
   finally { $("reload").classList.remove("busy"); }
+}
+
+// Environments whose `helmfile build` failed are left out; show why, so the rest stays usable.
+function renderEnvFailures() {
+  const box = $("env-failures");
+  const failed = S.state.failed_envs || [];
+  box.hidden = !failed.length;
+  box.replaceChildren(...(failed.length ? [
+    h("div", {}, h("strong", { class: "warn-text" }, `⚠ ${failed.length} environment(s) could not be rendered and are hidden: `),
+      failed.map((f) => f.name).join(", "), h("span", { class: "muted" }, ". Fix the Helmfile, then press Reload.")),
+    ...failed.map((f) => h("details", {}, h("summary", {}, `helmfile -e ${f.name} build`),
+      h("pre", { class: "mono small" }, f.error))),
+  ] : []));
 }
 
 // ---- cluster status (helm list) ---------------------------------------------

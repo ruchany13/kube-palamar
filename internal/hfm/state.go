@@ -112,6 +112,15 @@ type Snapshot struct {
 	Rendered     map[string][]*Rendered
 	Blocks       []RawBlock
 	Definitions  []*Definition
+	// Failed are environments whose `helmfile build` failed; they are left out of EnvNames so one broken
+	// environment does not take the others down.
+	Failed []EnvFailure
+}
+
+// EnvFailure is an environment that could not be rendered.
+type EnvFailure struct {
+	Name  string `json:"name"`
+	Error string `json:"error"`
 }
 
 func now() float64 { return float64(time.Now().UnixNano()) / 1e9 }
@@ -508,24 +517,33 @@ func (s *HelmfileState) load() (*Snapshot, error) {
 		}(i, env)
 	}
 	wg.Wait()
-	snap := &Snapshot{Path: path, LoadedAt: now(), EnvNames: names, Envs: map[string]map[string]any{},
+	snap := &Snapshot{Path: path, LoadedAt: now(), Envs: map[string]map[string]any{},
 		Repositories: map[string]string{}, Rendered: map[string][]*Rendered{}, Blocks: blocks}
 	sum := sha256.Sum256(data)
 	snap.SHA256 = hex.EncodeToString(sum[:])
+	var firstErr error
 	for i, env := range names {
 		r := results[i]
 		if r.err != nil {
-			return nil, r.err
+			if firstErr == nil {
+				firstErr = r.err
+			}
+			snap.Failed = append(snap.Failed, EnvFailure{Name: env, Error: r.err.Error()})
+			continue
 		}
 		for k, v := range r.repos {
 			snap.Repositories[k] = v
 		}
 		snap.Rendered[env] = r.releases
-		if i == 0 {
+		if len(snap.EnvNames) == 0 { // every build carries the values of all environments
 			for _, n := range names {
 				snap.Envs[n] = mergeEnvValues(r.envs[n])
 			}
 		}
+		snap.EnvNames = append(snap.EnvNames, env)
+	}
+	if len(snap.EnvNames) == 0 {
+		return nil, firstErr
 	}
 	defs, err := s.buildDefinitions(snap)
 	if err != nil {
@@ -681,7 +699,12 @@ func (s *HelmfileState) Public() (map[string]any, error) {
 		e["prod"] = s.IsProdEnv(n, snap.Envs[n])
 		envs = append(envs, e)
 	}
-	return map[string]any{"file": snap.Path, "loaded_at": snap.LoadedAt, "envs": envs, "definitions": snap.Definitions}, nil
+	failed := snap.Failed
+	if failed == nil {
+		failed = []EnvFailure{}
+	}
+	return map[string]any{"file": snap.Path, "loaded_at": snap.LoadedAt, "envs": envs, "definitions": snap.Definitions,
+		"failed_envs": failed}, nil
 }
 
 // normalize turns decoded YAML into JSON-friendly values: maps with string keys, []any, int64/float64.

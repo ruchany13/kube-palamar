@@ -110,6 +110,7 @@ type fakeCli struct {
 	chartValues map[chartRef]string
 	chartDeps   map[chartRef][]map[string]string
 	contextMap  map[string]string // rewrites kubeContext values in build output (moves releases)
+	buildFail   map[string]bool   // environments whose helmfile build fails
 }
 
 func newFakeCli() *fakeCli {
@@ -178,6 +179,9 @@ func (f *fakeCli) run(cmd []string) (int, string) {
 	defer f.mu.Unlock()
 	switch {
 	case cmd[0] == "helmfile" && has(cmd, "build"):
+		if f.buildFail[argAfter(cmd, "-e")] {
+			return 1, "Error: replace operation does not apply: doc is missing path"
+		}
 		out := buildOutput(argAfter(cmd, "-e"))
 		for from, to := range f.contextMap {
 			out = strings.ReplaceAll(out, "kubeContext: "+from+"\n", "kubeContext: "+to+"\n")
