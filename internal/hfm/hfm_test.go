@@ -769,3 +769,30 @@ func TestHelmDefaultsKubeContext(t *testing.T) {
 	eq(t, rendered[0].Context, "shared", "helmDefaults.kubeContext")
 	eq(t, rendered[1].Context, "own", "release kubeContext wins")
 }
+
+func TestLiveStatusDropsContextsNoLongerUsed(t *testing.T) {
+	e := newEnv(t)
+	e.cli.mu.Lock()
+	e.cli.helmList = map[string][]map[string]any{"c1": {}}
+	e.cli.mu.Unlock()
+	rep := e.post("/api/live/refresh", map[string]any{}).json(t)
+	if _, ok := rep["contexts"].(map[string]any)["c2"]; !ok {
+		t.Fatal("c2 should be scanned while b-prod uses it")
+	}
+
+	// b-prod moves from c2 to c1: c2 is not used by any release any more.
+	e.cli.mu.Lock()
+	e.cli.contextMap = map[string]string{"c2": "c1"}
+	e.cli.mu.Unlock()
+	if r := e.post("/api/reload", map[string]any{}); r.code != 200 {
+		t.Fatalf("reload: %d %s", r.code, r.body)
+	}
+	if _, ok := e.get("/api/live")["contexts"].(map[string]any)["c2"]; ok {
+		t.Fatal("report must not show the unused c2 after reload")
+	}
+	rep = e.post("/api/live/refresh", map[string]any{}).json(t)
+	ctxs := rep["contexts"].(map[string]any)
+	if _, ok := ctxs["c2"]; ok || len(ctxs) != 1 {
+		t.Fatalf("contexts after refresh: %v", ctxs)
+	}
+}

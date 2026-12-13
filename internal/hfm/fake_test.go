@@ -109,6 +109,7 @@ type fakeCli struct {
 	helmList    map[string][]map[string]any // nil entry: unreachable
 	chartValues map[chartRef]string
 	chartDeps   map[chartRef][]map[string]string
+	contextMap  map[string]string // rewrites kubeContext values in build output (moves releases)
 }
 
 func newFakeCli() *fakeCli {
@@ -177,7 +178,11 @@ func (f *fakeCli) run(cmd []string) (int, string) {
 	defer f.mu.Unlock()
 	switch {
 	case cmd[0] == "helmfile" && has(cmd, "build"):
-		return 0, buildOutput(argAfter(cmd, "-e"))
+		out := buildOutput(argAfter(cmd, "-e"))
+		for from, to := range f.contextMap {
+			out = strings.ReplaceAll(out, "kubeContext: "+from+"\n", "kubeContext: "+to+"\n")
+		}
+		return 0, out
 	case cmd[0] == "helmfile" && has(cmd, "list"):
 		name := ""
 		for _, p := range strings.Split(argAfter(cmd, "-l"), ",") {

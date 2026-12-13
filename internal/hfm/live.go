@@ -153,9 +153,19 @@ func (l *LiveStatus) Refresh(contexts []string) map[string]any {
 		}(i, c)
 	}
 	wg.Wait()
+	inUse := map[string]bool{}
+	for _, c := range known {
+		inUse[c] = true
+	}
 	l.mu.Lock()
 	for i, c := range wanted {
 		l.contexts[c] = results[i]
+	}
+	// Drop contexts no release uses any more (changed kubeContext, removed environment).
+	for c := range l.contexts {
+		if !inUse[c] {
+			delete(l.contexts, c)
+		}
 	}
 	l.mu.Unlock()
 	return l.Report()
@@ -169,8 +179,12 @@ func (l *LiveStatus) Report() map[string]any {
 	base := filepath.Dir(snap.Path)
 	l.mu.Lock()
 	contexts := make(map[string]*contextScan, len(l.contexts))
-	for k, v := range l.contexts {
-		contexts[k] = v
+	for _, d := range snap.Definitions {
+		for _, inst := range d.Installations {
+			if v, ok := l.contexts[inst.Context]; ok {
+				contexts[inst.Context] = v // only contexts the current Helmfile uses
+			}
+		}
 	}
 	l.mu.Unlock()
 	defs := map[int]any{}
