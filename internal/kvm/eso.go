@@ -8,52 +8,28 @@ package kvm
 //	platform--<component>--<secret-path>
 
 import (
-	"fmt"
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/ruchany13/kube-palamar/internal/core/eso"
 )
 
 var (
-	kvNameRE   = regexp.MustCompile(`^[0-9A-Za-z-]{1,127}$`)
-	appRE      = regexp.MustCompile(`^([a-z0-9]+)-([a-z0-9]+)--([a-z0-9]+(?:-[a-z0-9]+)*)--(.+)$`)
-	platformRE = regexp.MustCompile(`^platform--([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)--(.+)$`)
+	kvNameRE   = eso.NameRE
+	appRE      = eso.AppRE
 	prefixRE   = regexp.MustCompile(`^([a-z0-9]+-[a-z0-9]+)--`)
 	prodNameRE = regexp.MustCompile(`^[a-z0-9]+-prod--`)
 	nonProdRE  = regexp.MustCompile(`(?:^|-)(?:dev|test|tst)(?:-|$)`)
-	dashesRE   = regexp.MustCompile(`-{3,}`)
 )
 
 // ESOName is a parsed secret name.
-type ESOName struct {
-	Kind      string  `json:"kind"` // app | platform | other
-	Prefix    *string `json:"prefix"`
-	App       string  `json:"app,omitempty"`
-	Env       string  `json:"env,omitempty"`
-	Scope     *string `json:"scope"`
-	Path      *string `json:"path"`
-	DotnetKey *string `json:"dotnet_key"`
-	K8sSecret *string `json:"k8s_secret"`
-}
-
-func sp(s string) *string { return &s }
+type ESOName = eso.Name
 
 // ParseName classifies a Key Vault secret name by the ESO naming convention.
-func ParseName(name string) ESOName {
-	if m := appRE.FindStringSubmatch(name); m != nil && !strings.HasPrefix(name, "platform--") {
-		scope, path := m[3], m[4]
-		k8s := scope + "-secrets"
-		if scope == "common" {
-			k8s = "shared-secrets"
-		}
-		return ESOName{Kind: "app", Prefix: sp(m[1] + "-" + m[2]), App: m[1], Env: m[2], Scope: sp(scope), Path: sp(path),
-			DotnetKey: sp(strings.ReplaceAll(path, "--", "__")), K8sSecret: sp(k8s)}
-	}
-	if m := platformRE.FindStringSubmatch(name); m != nil {
-		return ESOName{Kind: "platform", Prefix: sp("platform"), Scope: sp(m[1]), Path: sp(m[2])}
-	}
-	return ESOName{Kind: "other"}
-}
+func ParseName(name string) ESOName { return eso.Parse(name) }
+
+func sp(s string) *string { return &s }
 
 // Preset is a filter chip derived from the names in a vault.
 type Preset struct {
@@ -111,21 +87,10 @@ func IsProdVault(vault string, names []string) bool {
 }
 
 // NormalizeKey turns `ConnectionStrings:Default` or `ConnectionStrings__Default` into the `--` form.
-func NormalizeKey(key string) string {
-	key = strings.TrimSpace(key)
-	key = strings.ReplaceAll(key, ":", "--")
-	key = strings.ReplaceAll(key, "__", "--")
-	return strings.Trim(dashesRE.ReplaceAllString(key, "--"), "-")
-}
+func NormalizeKey(key string) string { return eso.NormalizeKey(key) }
 
 // BuildName builds `<prefix>--<scope>--<key>`; prefix is `<app>-<env>` or `platform`.
-func BuildName(prefix, scope, key string) (string, error) {
-	name := fmt.Sprintf("%s--%s--%s", prefix, strings.TrimSpace(scope), NormalizeKey(key))
-	if !kvNameRE.MatchString(name) {
-		return "", fmt.Errorf("Invalid name: letters, digits and '-' only, at most 127 characters.")
-	}
-	return name, nil
-}
+func BuildName(prefix, scope, key string) (string, error) { return eso.Build(prefix, scope, key) }
 
 // Related shows override relationships between the common scope and service scopes.
 func Related(name string, all map[string]bool) map[string]any {

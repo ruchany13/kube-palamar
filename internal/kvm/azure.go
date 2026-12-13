@@ -15,42 +15,31 @@ import (
 	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
-	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/keyvault/armkeyvault"
-	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets"
 
+	"github.com/ruchany13/kube-palamar/internal/core/keyvault"
 	"github.com/ruchany13/kube-palamar/internal/core/run"
 	"github.com/ruchany13/kube-palamar/internal/core/server"
 )
 
-const (
-	bulkWorkers  = 8
-	azureTimeout = 60 * time.Second
+const bulkWorkers = 8
+
+// Shared Key Vault types and helpers (internal/core/keyvault).
+type (
+	SecretProps  = keyvault.SecretProps
+	DeletedProps = keyvault.DeletedProps
+	secretsAPI   = keyvault.Secrets
 )
 
-// SecretProps is secret metadata (never the value).
-type SecretProps struct {
-	Name        string            `json:"name"`
-	Version     string            `json:"version"`
-	Enabled     *bool             `json:"enabled"`
-	CreatedOn   *time.Time        `json:"created_on"`
-	UpdatedOn   *time.Time        `json:"updated_on"`
-	ExpiresOn   *time.Time        `json:"expires_on"`
-	NotBefore   *time.Time        `json:"not_before"`
-	ContentType *string           `json:"content_type"`
-	Tags        map[string]string `json:"tags"`
-	Managed     bool              `json:"managed"`
-}
+// ErrNotFound marks a missing secret (HTTP 404).
+var ErrNotFound = keyvault.ErrNotFound
 
-// DeletedProps is a soft-deleted secret.
-type DeletedProps struct {
-	Name        string     `json:"name"`
-	DeletedOn   *time.Time `json:"deleted_on"`
-	PurgeOn     *time.Time `json:"purge_on"`
-	ContentType *string    `json:"content_type"`
-	UpdatedOn   *time.Time `json:"updated_on"`
-}
+var (
+	Message   = keyvault.Message
+	HTTPError = keyvault.HTTPError
+	isStatus  = keyvault.IsStatus
+	str       = keyvault.Str
+)
 
 // Subscription is an Azure subscription from `az account list`.
 type Subscription struct {
@@ -98,22 +87,6 @@ type Backend interface {
 	Purge(vault, name string) error
 }
 
-// secretsAPI is the part of the Key Vault data plane the backend uses (one vault).
-type secretsAPI interface {
-	List(ctx context.Context) ([]SecretProps, error)
-	Versions(ctx context.Context, name string) ([]SecretProps, error)
-	Value(ctx context.Context, name, version string) (string, error)
-	Set(ctx context.Context, name, value string, contentType *string, tags map[string]string) (SecretProps, error)
-	SetEnabled(ctx context.Context, name string, enabled bool) (SecretProps, error)
-	Delete(ctx context.Context, name string) error
-	Deleted(ctx context.Context) ([]DeletedProps, error)
-	Recover(ctx context.Context, name string) error
-	Purge(ctx context.Context, name string) error
-}
-
-// ErrNotFound marks a missing secret (HTTP 404).
-var ErrNotFound = errors.New("not found")
-
 type cacheEntry struct {
 	at    float64
 	items []SecretProps
@@ -134,17 +107,11 @@ type AzureBackend struct {
 }
 
 func NewAzureBackend(r run.Runner) (*AzureBackend, error) {
-	cred, err := azidentity.NewAzureCLICredential(nil)
+	cred, err := keyvault.Credential()
 	if err != nil {
 		return nil, err
 	}
-	b := newBackend(r, func(uri string) (secretsAPI, error) {
-		c, err := azsecrets.NewClient(uri, cred, nil)
-		if err != nil {
-			return nil, err
-		}
-		return &sdkSecrets{c}, nil
-	})
+	b := newBackend(r, func(uri string) (secretsAPI, error) { return keyvault.NewClient(uri, cred) })
 	b.cred = cred
 	return b, nil
 }
@@ -154,9 +121,7 @@ func newBackend(r run.Runner, newClient func(string) (secretsAPI, error)) *Azure
 		vaults: map[string]VaultInfo{}, cache: map[string]cacheEntry{}}
 }
 
-func ctx() (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.Background(), azureTimeout)
-}
+func ctx() (context.Context, context.CancelFunc) { return keyvault.Context() }
 
 func (b *AzureBackend) ListSubscriptions() ([]Subscription, error) {
 	res := b.runner.Run([]string{"az", "account", "list", "--only-show-errors", "-o", "json"}, "", 60*time.Second)
@@ -244,7 +209,7 @@ func (b *AzureBackend) VaultInfo(vault string) VaultInfo {
 	if v, ok := b.vaults[vault]; ok && v.URI != "" {
 		return v
 	}
-	return VaultInfo{Name: vault, URI: "https://" + vault + ".vault.azure.net/", SoftDelete: true}
+	return VaultInfo{Name: vault, URI: keyvault.URI(vault), SoftDelete: true}
 }
 
 func (b *AzureBackend) client(vault string) (secretsAPI, error) {
@@ -490,244 +455,4 @@ func (b *AzureBackend) Purge(vault, name string) error {
 	cx, cancel := ctx()
 	defer cancel()
 	return c.Purge(cx, name)
-}
-
-// ---- errors -------------------------------------------------------------------
-
-func isStatus(err error, status int) bool {
-	var re *azcore.ResponseError
-	return errors.As(err, &re) && re.StatusCode == status
-}
-
-// Message is a one-line description of an Azure error.
-func Message(err error) string {
-	var re *azcore.ResponseError
-	if errors.As(err, &re) {
-		msg := re.ErrorCode
-		if m := azureMessage(re.Error()); m != "" {
-			if msg != "" {
-				msg += ": "
-			}
-			msg += m
-		}
-		if msg == "" {
-			msg = fmt.Sprintf("HTTP %d", re.StatusCode)
-		}
-		return msg
-	}
-	line := strings.TrimSpace(strings.SplitN(strings.TrimSpace(err.Error()), "\n", 2)[0])
-	if line == "" {
-		return fmt.Sprintf("%T", err)
-	}
-	return line
-}
-
-// azureMessage pulls "message" out of the JSON body azcore puts in the error text.
-func azureMessage(text string) string {
-	i := strings.Index(text, "{")
-	if i < 0 {
-		return ""
-	}
-	var body struct {
-		Error struct {
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	dec := json.NewDecoder(strings.NewReader(text[i:]))
-	if dec.Decode(&body) != nil {
-		return ""
-	}
-	return strings.SplitN(body.Error.Message, "\n", 2)[0]
-}
-
-func isAuthError(err error) bool {
-	var af *azidentity.AuthenticationFailedError
-	if errors.As(err, &af) {
-		return true
-	}
-	for e := err; e != nil; e = errors.Unwrap(e) {
-		if strings.Contains(fmt.Sprintf("%T", e), "azidentity") {
-			return true
-		}
-	}
-	msg := err.Error()
-	return strings.Contains(msg, "az login") || strings.Contains(msg, "AzureCLICredential")
-}
-
-// HTTPError maps an error to the API's status and message.
-func HTTPError(err error) error {
-	if err == nil {
-		return nil
-	}
-	var se *server.Error
-	if errors.As(err, &se) {
-		return err
-	}
-	if errors.Is(err, ErrNotFound) {
-		return server.NotFound("%s", Message(err))
-	}
-	var re *azcore.ResponseError
-	if errors.As(err, &re) {
-		status := re.StatusCode
-		if status < 400 || status >= 600 {
-			status = http.StatusBadGateway
-		}
-		return server.Errf(status, "%s", Message(err))
-	}
-	if isAuthError(err) {
-		return server.Errf(http.StatusUnauthorized, "Azure authentication failed. Run `az login`. %s", Message(err))
-	}
-	return server.Errf(http.StatusBadGateway, "%s", Message(err))
-}
-
-// ---- azsecrets ------------------------------------------------------------------
-
-type sdkSecrets struct{ c *azsecrets.Client }
-
-func tagsOf(t map[string]*string) map[string]string {
-	out := map[string]string{}
-	for k, v := range t {
-		if v != nil {
-			out[k] = *v
-		}
-	}
-	return out
-}
-
-func propsOf(id *azsecrets.ID, a *azsecrets.SecretAttributes, contentType *string, tags map[string]*string, managed *bool) SecretProps {
-	p := SecretProps{ContentType: contentType, Tags: tagsOf(tags), Managed: managed != nil && *managed}
-	if id != nil {
-		p.Name, p.Version = id.Name(), id.Version()
-	}
-	if a != nil {
-		p.Enabled, p.CreatedOn, p.UpdatedOn, p.ExpiresOn, p.NotBefore = a.Enabled, a.Created, a.Updated, a.Expires, a.NotBefore
-	}
-	return p
-}
-
-func secretProps(s azsecrets.Secret) SecretProps {
-	return propsOf(s.ID, s.Attributes, s.ContentType, s.Tags, s.Managed)
-}
-
-func (s *sdkSecrets) List(c context.Context) ([]SecretProps, error) {
-	out := []SecretProps{}
-	pager := s.c.NewListSecretPropertiesPager(nil)
-	for pager.More() {
-		page, err := pager.NextPage(c)
-		if err != nil {
-			return nil, err
-		}
-		for _, p := range page.Value {
-			out = append(out, propsOf(p.ID, p.Attributes, p.ContentType, p.Tags, p.Managed))
-		}
-	}
-	return out, nil
-}
-
-func (s *sdkSecrets) Versions(c context.Context, name string) ([]SecretProps, error) {
-	out := []SecretProps{}
-	pager := s.c.NewListSecretPropertiesVersionsPager(name, nil)
-	for pager.More() {
-		page, err := pager.NextPage(c)
-		if err != nil {
-			if isStatus(err, http.StatusNotFound) {
-				return out, nil
-			}
-			return nil, err
-		}
-		for _, p := range page.Value {
-			out = append(out, propsOf(p.ID, p.Attributes, p.ContentType, p.Tags, p.Managed))
-		}
-	}
-	return out, nil
-}
-
-func (s *sdkSecrets) Value(c context.Context, name, version string) (string, error) {
-	res, err := s.c.GetSecret(c, name, version, nil)
-	if err != nil {
-		return "", err
-	}
-	return str(res.Value), nil
-}
-
-func (s *sdkSecrets) Set(c context.Context, name, value string, contentType *string, tags map[string]string) (SecretProps, error) {
-	params := azsecrets.SetSecretParameters{Value: &value, ContentType: contentType}
-	if tags != nil {
-		params.Tags = map[string]*string{}
-		for k, v := range tags {
-			params.Tags[k] = to.Ptr(v)
-		}
-	}
-	res, err := s.c.SetSecret(c, name, params, nil)
-	if err != nil {
-		return SecretProps{}, err
-	}
-	return secretProps(res.Secret), nil
-}
-
-func (s *sdkSecrets) SetEnabled(c context.Context, name string, enabled bool) (SecretProps, error) {
-	res, err := s.c.UpdateSecretProperties(c, name, "", azsecrets.UpdateSecretPropertiesParameters{
-		SecretAttributes: &azsecrets.SecretAttributes{Enabled: &enabled}}, nil)
-	if err != nil {
-		return SecretProps{}, err
-	}
-	return secretProps(res.Secret), nil
-}
-
-// Delete soft-deletes and waits until the deletion is complete (like the SDK pollers of other languages),
-// so a recover or purge right after works.
-func (s *sdkSecrets) Delete(c context.Context, name string) error {
-	if _, err := s.c.DeleteSecret(c, name, nil); err != nil {
-		return err
-	}
-	for i := 0; i < 30; i++ {
-		if _, err := s.c.GetDeletedSecret(c, name, nil); err == nil || !isStatus(err, http.StatusNotFound) {
-			return nil
-		}
-		select {
-		case <-c.Done():
-			return nil
-		case <-time.After(time.Second):
-		}
-	}
-	return nil
-}
-
-func (s *sdkSecrets) Deleted(c context.Context) ([]DeletedProps, error) {
-	out := []DeletedProps{}
-	pager := s.c.NewListDeletedSecretPropertiesPager(nil)
-	for pager.More() {
-		page, err := pager.NextPage(c)
-		if err != nil {
-			return nil, err
-		}
-		for _, d := range page.Value {
-			item := DeletedProps{DeletedOn: d.DeletedDate, PurgeOn: d.ScheduledPurgeDate, ContentType: d.ContentType}
-			if d.ID != nil {
-				item.Name = d.ID.Name()
-			}
-			if d.Attributes != nil {
-				item.UpdatedOn = d.Attributes.Updated
-			}
-			out = append(out, item)
-		}
-	}
-	return out, nil
-}
-
-func (s *sdkSecrets) Recover(c context.Context, name string) error {
-	_, err := s.c.RecoverDeletedSecret(c, name, nil)
-	return err
-}
-
-func (s *sdkSecrets) Purge(c context.Context, name string) error {
-	_, err := s.c.PurgeDeletedSecret(c, name, nil)
-	return err
-}
-
-func str(p *string) string {
-	if p == nil {
-		return ""
-	}
-	return *p
 }
