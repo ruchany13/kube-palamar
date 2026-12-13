@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ruchany13/kube-palamar/internal/core/server"
+	"github.com/ruchany13/kube-palamar/internal/core/shared"
 )
 
 func eq(t *testing.T, got, want any, what string) {
@@ -191,5 +192,58 @@ func TestSettingsAPI(t *testing.T) {
 	ro := newClient(t, newFake(), nil, Config{})
 	if r := ro.req("PUT", "/api/settings", map[string]any{"config": imp.Config}, hd); r.code != 501 {
 		t.Fatalf("read-only: %d", r.code)
+	}
+}
+
+func TestSettingsUseSharedFile(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("OPS_CONFIG", filepath.Join(dir, "ops.yaml"))
+	if err := os.WriteFile(filepath.Join(dir, "kvm.yaml"), []byte("port: 9100\napps:\n  old:\n    test: kv-old-test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	src := NewSource(filepath.Join(dir, "kvm.yaml"), shared.NewStore(filepath.Join(dir, "palamar.yaml")))
+	eq(t, src.Get().Apps[0].Name, "old", "without the shared file kvm.yaml is used")
+
+	sharedFile := `products:
+  shop:
+    environments:
+      test: {vault: kv-shop-test-01, kube_context: shop-test, namespace: shop-test}
+      prod:
+        vault: kv-shop-prod-01
+        prod: true
+        postgres: {admin_host: pg.example.internal, app_host: pg.example.internal, app_port: 6432}
+`
+	if err := os.WriteFile(filepath.Join(dir, "palamar.yaml"), []byte(sharedFile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := src.Get()
+	eq(t, got.Port, 9100, "port still comes from kvm.yaml")
+	eq(t, got.Apps[0].Name, "shop", "apps come from the shared file")
+	eq(t, got.ProdVaults, []string{"kv-shop-prod-01"}, "prod env vaults are production")
+	eq(t, got.KubeContexts["kv-shop-test-01"], "shop-test", "env kube context")
+
+	h := NewServer(newFake(), nil, src.Get, server.AllowedHosts("KVM_TEST_HOSTS", nil), src)
+	c := &client{t: t, h: h}
+	var st struct {
+		SHA    string       `json:"sha"`
+		Shared bool         `json:"shared"`
+		File   string       `json:"file"`
+		Config settingsJSON `json:"config"`
+	}
+	c.req("GET", "/api/settings", nil, hd).json(t, &st)
+	eq(t, st.Shared, true, "shared flag")
+	eq(t, st.File, filepath.Join(dir, "palamar.yaml"), "file in use")
+	st.Config.Apps[0].Envs = append(st.Config.Apps[0].Envs, EnvVault{"stage", "kv-shop-test-01"})
+	if r := c.req("PUT", "/api/settings", map[string]any{"sha": st.SHA, "config": st.Config}, hd); r.code != 200 {
+		t.Fatalf("save: %d %s", r.code, r.body)
+	}
+	sc, _ := src.Shared.Get()
+	prod, _ := sc.Products[0].Envs.Find("prod")
+	if _, ok := sc.Products[0].Envs.Find("stage"); !ok || prod.Postgres == nil {
+		t.Fatalf("shared file after save: %+v", sc.Products)
+	}
+	kvmFile, _ := os.ReadFile(filepath.Join(dir, "kvm.yaml"))
+	if !strings.Contains(string(kvmFile), "kv-old-test") {
+		t.Fatal("kvm.yaml must stay untouched")
 	}
 }
