@@ -759,3 +759,13 @@ func TestStderrWarningsDoNotBreakBuildParsing(t *testing.T) {
 		t.Fatal("merged stderr is expected to break YAML; Run must keep it apart")
 	}
 }
+
+func TestHelmDefaultsKubeContext(t *testing.T) {
+	out := "helmDefaults:\n  kubeContext: shared\nreleases:\n  - name: a\n    namespace: x\n    chart: r/a\n  - name: b\n    namespace: x\n    chart: r/b\n    kubeContext: own\n"
+	_, _, rendered, err := ParseBuild("e", out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, rendered[0].Context, "shared", "helmDefaults.kubeContext")
+	eq(t, rendered[1].Context, "own", "release kubeContext wins")
+}

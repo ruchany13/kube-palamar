@@ -250,6 +250,7 @@ func ParseBuild(env, output string) (map[string]any, map[string]string, []*Rende
 	envs := map[string]any{}
 	repos := map[string]string{}
 	var releases []map[string]any
+	defaultContext := "" // helmDefaults.kubeContext applies to releases without their own
 	docs := 0
 	for {
 		var doc any
@@ -268,6 +269,9 @@ func ParseBuild(env, output string) (map[string]any, map[string]string, []*Rende
 			for k, v := range e {
 				envs[k] = v
 			}
+		}
+		if hd, ok := d["helmDefaults"].(map[string]any); ok && str(hd["kubeContext"]) != "" {
+			defaultContext = str(hd["kubeContext"])
 		}
 		if rs, ok := d["repositories"].([]any); ok {
 			for _, r := range rs {
@@ -295,6 +299,9 @@ func ParseBuild(env, output string) (map[string]any, map[string]string, []*Rende
 			Env: env, Index: i, Name: str(r["name"]), Namespace: str(r["namespace"]), Chart: str(r["chart"]),
 			Context: str(r["kubeContext"]), Installed: r["installed"] != false,
 			Labels: map[string]string{}, Needs: []string{}, Values: []string{},
+		}
+		if rel.Context == "" {
+			rel.Context = defaultContext
 		}
 		if v, ok := r["version"]; ok && v != nil {
 			s := str(v)
