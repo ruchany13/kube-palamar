@@ -16,6 +16,7 @@ import (
 
 	"github.com/ruchany13/kube-palamar/internal/core/config"
 	"github.com/ruchany13/kube-palamar/internal/core/server"
+	"github.com/ruchany13/kube-palamar/internal/core/shared"
 )
 
 // The Settings page edits the parts of kvm.yaml that describe vaults: apps, production guards and
@@ -110,6 +111,9 @@ const settingsHeader = `# kvm config, written by the kvm Settings page (the prev
 # Every key is optional; see examples/kvm.yaml in the kube-palamar repo for what each one does.
 `
 
+// File is the config file path.
+func (l *LiveConfig) File() string { return l.Path }
+
 // Save validates c and writes it, unless the file changed since base (its hash when the page loaded).
 func (l *LiveConfig) Save(c Config, base string) error {
 	if err := c.Validate(); err != nil {
@@ -182,12 +186,7 @@ func fileConfig(c Config) map[string]any {
 }
 
 // LegacyPath is the shared settings file of the earlier Python tools (opskit / ops-portal).
-func LegacyPath() string {
-	if p := os.Getenv("OPS_CONFIG"); p != "" {
-		return config.ExpandHome(p)
-	}
-	return config.ExpandHome("~/.config/ops/config.yaml")
-}
+func LegacyPath() string { return shared.LegacyPath() }
 
 type legacyEnv struct {
 	Vault       string `yaml:"vault"`
@@ -343,10 +342,15 @@ type SettingsStore interface {
 }
 
 func fileOf(store SettingsStore) string {
-	if l, ok := store.(*LiveConfig); ok {
-		return l.Path
+	if f, ok := store.(interface{ File() string }); ok {
+		return f.File()
 	}
 	return ""
+}
+
+func usesShared(store SettingsStore) bool {
+	s, ok := store.(*Source)
+	return ok && s.UsesShared()
 }
 
 func settingsState(store SettingsStore, legacy string) (any, error) {
@@ -356,5 +360,6 @@ func settingsState(store SettingsStore, legacy string) (any, error) {
 	}
 	_, legacyErr := os.Stat(legacy)
 	return map[string]any{"file": fileOf(store), "sha": sha, "exists": sha != "", "config": toSettingsJSON(store.Get()),
+		"shared": usesShared(store),
 		"legacy": map[string]any{"path": legacy, "found": legacyErr == nil}}, nil
 }

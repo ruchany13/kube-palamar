@@ -1,0 +1,90 @@
+package kvm
+
+import (
+	"github.com/ruchany13/kube-palamar/internal/core/shared"
+)
+
+// Source is kvm's settings: the shared palamar.yaml when it exists, otherwise kvm.yaml. Port and hosts
+// always come from kvm.yaml. The Settings page writes to whichever is in use.
+type Source struct {
+	Own    *LiveConfig
+	Shared *shared.Store // nil: kvm.yaml only
+}
+
+// NewSource reads kvm.yaml at path and the shared file (shared.Path()).
+func NewSource(path string, sh *shared.Store) *Source {
+	return &Source{Own: NewLiveConfig(path), Shared: sh}
+}
+
+// UsesShared reports whether the shared file is in use.
+func (s *Source) UsesShared() bool { return s.Shared.Active() }
+
+func fromShared(v shared.KVMView) Config {
+	c := Config{ProdVaults: v.ProdVaults, NonProdVaults: v.NonProdVaults, KubeContexts: v.KubeContexts}
+	for _, a := range v.Apps {
+		app := App{Name: a.Name}
+		for _, e := range a.Envs {
+			app.Envs = append(app.Envs, EnvVault{Env: e.Env, Vault: e.Vault})
+		}
+		c.Apps = append(c.Apps, app)
+	}
+	return c
+}
+
+func toShared(c Config) shared.KVMView {
+	v := shared.KVMView{ProdVaults: c.ProdVaults, NonProdVaults: c.NonProdVaults, KubeContexts: c.KubeContexts}
+	for _, a := range c.Apps {
+		app := shared.KVMApp{Name: a.Name}
+		for _, e := range a.Envs {
+			app.Envs = append(app.Envs, shared.AppVault{Env: e.Env, Vault: e.Vault})
+		}
+		v.Apps = append(v.Apps, app)
+	}
+	return v
+}
+
+// Get returns the settings in use.
+func (s *Source) Get() Config {
+	own := s.Own.Get()
+	if !s.UsesShared() {
+		return own
+	}
+	sc, _ := s.Shared.Get()
+	c := fromShared(sc.KVM())
+	c.Port, c.Hosts = own.Port, own.Hosts
+	return c
+}
+
+// Raw returns the file in use and its hash.
+func (s *Source) Raw() ([]byte, string, error) {
+	if s.UsesShared() {
+		return s.Shared.Raw()
+	}
+	return s.Own.Raw()
+}
+
+// Save writes kvm's settings to the file in use.
+func (s *Source) Save(c Config, base string) error {
+	if !s.UsesShared() {
+		return s.Own.Save(c, base)
+	}
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	err := s.Shared.Update(base, func(sc *shared.Config) error {
+		sc.ApplyKVM(toShared(c))
+		return nil
+	})
+	if e, ok := err.(*shared.Invalid); ok {
+		return invalid("%s", e.Msg)
+	}
+	return err
+}
+
+// File is the path of the file in use.
+func (s *Source) File() string {
+	if s.UsesShared() {
+		return s.Shared.File()
+	}
+	return s.Own.Path
+}

@@ -1,0 +1,243 @@
+package shared
+
+import (
+	"os"
+
+	"github.com/ruchany13/kube-palamar/internal/core/config"
+)
+
+// Each tool sees its part of the shared file as a view, and its Settings page writes the view back.
+
+// AppVault is one env -> vault entry of kvm's mapping.
+type AppVault struct {
+	Env   string `json:"env"`
+	Vault string `json:"vault"`
+}
+
+// KVMApp is a product as kvm sees it.
+type KVMApp struct {
+	Name string
+	Envs []AppVault
+}
+
+// KVMView is kvm's part: apps (product -> env -> vault), production guards and kube contexts.
+type KVMView struct {
+	Apps          []KVMApp
+	ProdVaults    []string
+	NonProdVaults []string
+	KubeContexts  map[string]string
+}
+
+// envContexts maps a vault to the kube context of its environments when they agree on exactly one.
+func (c Config) envContexts() map[string]string {
+	sets := map[string]map[string]bool{}
+	for _, p := range c.Products {
+		for _, e := range p.Envs {
+			if e.Vault != "" && e.KubeContext != "" {
+				if sets[e.Vault] == nil {
+					sets[e.Vault] = map[string]bool{}
+				}
+				sets[e.Vault][e.KubeContext] = true
+			}
+		}
+	}
+	out := map[string]string{}
+	for v, set := range sets {
+		if len(set) == 1 {
+			for ctx := range set {
+				out[v] = ctx
+			}
+		}
+	}
+	return out
+}
+
+func (c Config) prodEnvVaults() []string {
+	var out []string
+	for _, p := range c.Products {
+		for _, e := range p.Envs {
+			if e.Prod && e.Vault != "" && !contains(out, e.Vault) {
+				out = append(out, e.Vault)
+			}
+		}
+	}
+	return out
+}
+
+// KVM derives kvm's settings: vaults of prod environments are production vaults, and a vault whose
+// environments name one kube context gets it (a vault read from several is left to kvm's discovery).
+func (c Config) KVM() KVMView {
+	v := KVMView{ProdVaults: append([]string{}, c.Keyvault.ProdVaults...), KubeContexts: c.envContexts()}
+	for _, p := range c.Products {
+		app := KVMApp{Name: p.Name}
+		for _, e := range p.Envs {
+			if e.Vault != "" {
+				app.Envs = append(app.Envs, AppVault{Env: e.Name, Vault: e.Vault})
+			}
+		}
+		if len(app.Envs) > 0 {
+			v.Apps = append(v.Apps, app)
+		}
+	}
+	for _, vault := range c.prodEnvVaults() {
+		if !contains(v.ProdVaults, vault) {
+			v.ProdVaults = append(v.ProdVaults, vault)
+		}
+	}
+	for k, ctx := range c.Keyvault.KubeContexts {
+		v.KubeContexts[k] = ctx
+	}
+	for _, vault := range c.Keyvault.NonProdVaults {
+		if !contains(v.ProdVaults, vault) {
+			v.NonProdVaults = append(v.NonProdVaults, vault)
+		}
+	}
+	return v
+}
+
+// ApplyKVM writes kvm's settings back: env vaults are set or cleared, prod flags and kube contexts that
+// kvm's page removed are cleared on the environments, and only what the environments do not already
+// say is kept in the keyvault section. Other fields (namespace, postgres) are left alone.
+func (c *Config) ApplyKVM(v KVMView) {
+	want := map[string]map[string]string{}
+	for _, a := range v.Apps {
+		want[a.Name] = map[string]string{}
+		for _, e := range a.Envs {
+			want[a.Name][e.Env] = e.Vault
+		}
+	}
+	for i := range c.Products {
+		for j := range c.Products[i].Envs {
+			e := &c.Products[i].Envs[j]
+			if _, ok := want[c.Products[i].Name][e.Name]; !ok {
+				e.Vault = ""
+			}
+		}
+	}
+	// Products and envs in kvm's order first, the others after.
+	var ordered Products
+	for _, a := range v.Apps {
+		p := c.product(a.Name)
+		for _, e := range a.Envs {
+			p.env(e.Env).Vault = e.Vault
+		}
+		var envs Envs
+		for _, e := range a.Envs {
+			env, _ := p.Envs.Find(e.Env)
+			envs = append(envs, env)
+		}
+		for _, e := range p.Envs {
+			if _, ok := want[a.Name][e.Name]; !ok {
+				envs = append(envs, e)
+			}
+		}
+		ordered = append(ordered, Product{Name: a.Name, Envs: envs})
+	}
+	for _, p := range c.Products {
+		if _, ok := want[p.Name]; !ok {
+			ordered = append(ordered, p)
+		}
+	}
+	c.Products = ordered
+
+	derivedCtx := c.envContexts()
+	for i := range c.Products {
+		for j := range c.Products[i].Envs {
+			e := &c.Products[i].Envs[j]
+			if e.Prod && e.Vault != "" && !contains(v.ProdVaults, e.Vault) {
+				e.Prod = false
+			}
+			if ctx, ok := derivedCtx[e.Vault]; ok && e.KubeContext == ctx {
+				if _, kept := v.KubeContexts[e.Vault]; !kept {
+					e.KubeContext = ""
+				}
+			}
+		}
+	}
+	envProd := c.prodEnvVaults()
+	c.Keyvault.ProdVaults = nil
+	for _, vault := range v.ProdVaults {
+		if !contains(envProd, vault) {
+			c.Keyvault.ProdVaults = append(c.Keyvault.ProdVaults, vault)
+		}
+	}
+	c.Keyvault.NonProdVaults = append([]string(nil), v.NonProdVaults...)
+	derivedCtx = c.envContexts()
+	c.Keyvault.KubeContexts = map[string]string{}
+	for vault, ctx := range v.KubeContexts {
+		if derivedCtx[vault] != ctx {
+			c.Keyvault.KubeContexts[vault] = ctx
+		}
+	}
+	c.prune()
+}
+
+// PGPView is pgp's part: its section plus the environments of its product that have PostgreSQL settings.
+type PGPView struct {
+	PGP
+	Envs Envs `json:"environments"`
+}
+
+// PGPView returns pgp's part of the file.
+func (c Config) PGPView() PGPView {
+	v := PGPView{PGP: Clone(c).PGP}
+	v.Product = c.PGPProduct()
+	if p, ok := c.Products.Find(v.Product); ok {
+		for _, e := range p.Envs {
+			if e.Postgres != nil {
+				pg := *e.Postgres
+				e.Postgres = &pg
+				v.Envs = append(v.Envs, e)
+			}
+		}
+	}
+	return v
+}
+
+// ApplyPGP writes pgp's part back: environments left out lose their PostgreSQL settings; vault and prod
+// of the listed ones are set (they are shared with kvm).
+func (c *Config) ApplyPGP(v PGPView) error {
+	if v.Product == "" {
+		return invalid("pgp: the product (app name) is required.")
+	}
+	c.PGP = v.PGP
+	p := c.product(v.Product)
+	for i := range p.Envs {
+		if _, ok := v.Envs.Find(p.Envs[i].Name); !ok {
+			p.Envs[i].Postgres = nil
+		}
+	}
+	for _, ve := range v.Envs {
+		e := p.env(ve.Name)
+		e.Vault, e.Prod = ve.Vault, ve.Prod
+		if ve.Postgres != nil {
+			pg := *ve.Postgres
+			e.Postgres = &pg
+		} else {
+			e.Postgres = nil
+		}
+	}
+	c.prune()
+	return nil
+}
+
+// LegacyPath is the settings file of the earlier Python tools (opskit / ops-portal).
+func LegacyPath() string {
+	if p := os.Getenv("OPS_CONFIG"); p != "" {
+		return config.ExpandHome(p)
+	}
+	return config.ExpandHome("~/.config/ops/config.yaml")
+}
+
+// ImportLegacy reads the earlier tools' settings. Their layout is this file's (products -> environments
+// with vault, kube_context, namespace, prod and postgres; keyvault; helmfile; pgp.product), so it is
+// decoded as is; the page shows it for review and nothing is written until it is saved.
+func ImportLegacy(path string) (Config, bool, error) {
+	var c Config
+	found, err := config.LoadFile(path, &c)
+	if err != nil {
+		return Config{}, true, invalid("%v", err)
+	}
+	c.Port, c.Hosts = 0, nil
+	return c, found, nil
+}
