@@ -1,0 +1,52 @@
+# palamar shared settings: copy to ~/.config/palamar/palamar.yaml (or $PALAMAR_CONFIG).
+# palamar's ⚙ Shared settings page can create this file from your kvm.yaml, pgp.yaml and hfm.yaml, or from
+# the earlier ~/.config/ops/config.yaml. Once it exists, hfm, kvm and pgp read it (also when they run on
+# their own) and their Settings pages edit their part of it. Edits apply without a restart.
+# Never put secret values here: only names and addresses.
+
+# palamar's port (default 8760, or $PALAMAR_PORT) and extra host names ($PALAMAR_HOSTS).
+# port: 8760
+# hosts: [palamar.mybox.lan]
+
+# Products and their environments, entered once. The vault is what kvm opens and where pgp stores
+# credentials; prod asks for confirmation before writes; kube_context is where kvm looks up ExternalSecrets.
+# Product and environment names are lowercase letters and digits (the `<app>-<env>--` secret prefix).
+products:
+  shop:
+    environments:
+      test:
+        vault: kv-shop-test-01
+        kube_context: shop-test
+        namespace: shop-test
+        postgres:
+          admin_host: pg-shop-test.example.internal
+          app_host: shop-test-pooler.database.svc.cluster.local
+          app_port: 5432
+      prod:
+        vault: kv-shop-prod-01
+        kube_context: shop-prod
+        namespace: shop-prod
+        prod: true
+        postgres:
+          admin_host: pg-shop-prod.example.internal
+          app_host: shop-prod-pooler.database.svc.cluster.local
+          app_port: 5432
+
+# kvm extras the environments do not already say (all optional).
+# keyvault:
+#   prod_vaults: [kv-platform-prod-01]
+#   non_prod_vaults: [kv-shop-sandbox-01]
+#   kube_contexts: {kv-platform-prod-01: platform-prod}
+
+# hfm's Helmfile (before hfm.yaml's file:).
+helmfile:
+  file: ~/src/infra/helmfile/helmfile.yaml.gotmpl
+
+# pgp: which product it provisions, Key Vault on or off, and the services (see examples/pgp.yaml).
+pgp:
+  product: shop
+  key_vault: true
+  services:
+    - role: orders
+    - role: billing_api
+      kv_scope: billing

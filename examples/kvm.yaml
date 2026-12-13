@@ -1,4 +1,6 @@
 # kvm config: copy to ~/.config/palamar/kvm.yaml (or $XDG_CONFIG_HOME/palamar/kvm.yaml, or $KVM_CONFIG).
+# When the shared ~/.config/palamar/palamar.yaml exists, kvm reads its settings from there instead and
+# only port and hosts are read from this file.
 # Every key is optional: subscriptions and vaults come from `az login`. Edits apply without a restart.
 # The ⚙ Settings page in the UI edits apps, prod_vaults, non_prod_vaults and kube_contexts for you.
 

@@ -1,5 +1,6 @@
 # hfm config: copy to ~/.config/palamar/hfm.yaml (or $XDG_CONFIG_HOME/palamar/hfm.yaml).
-# Every key is optional. Precedence for the helmfile: --file/-f > $HFM_FILE > file: > ./helmfile.yaml(.gotmpl)
+# Every key is optional. Precedence for the helmfile: --file/-f > $HFM_FILE > helmfile.file in the shared
+# palamar.yaml (when it exists) > file: here > ./helmfile.yaml(.gotmpl)
 
 # Path to your helmfile (~ is expanded). Re-read on "Reload" in the UI.
 file: ~/src/infra/helmfile/helmfile.yaml.gotmpl

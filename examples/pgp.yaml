@@ -1,0 +1,62 @@
+# pgp config: copy to ~/.config/palamar/pgp.yaml (or $XDG_CONFIG_HOME/palamar/pgp.yaml, or $PGP_CONFIG).
+# The ⚙ Settings page in the UI edits everything here for you; edits apply without a restart.
+# When the shared ~/.config/palamar/palamar.yaml exists, pgp reads its settings from there instead and
+# only port and hosts are read from this file.
+# Never put passwords here: admin_secret is a Key Vault secret NAME, admin_password_env an env var NAME.
+
+# UI port (default 8767, or $PGP_PORT).
+# port: 8767
+
+# Extra host names allowed to reach the UI besides 127.0.0.1, localhost and *.internal (or $PGP_HOSTS).
+# hosts: [pgp.mybox.lan]
+
+# The <app> of the `<app>-<env>--<scope>--<key>` secret names pgp writes.
+product: shop
+
+# Off (the default): pgp needs no Azure at all. You type the admin password, and new connection strings
+# are shown once in the UI (kept in memory, cleared after 15 minutes). Existing roles are left as they are.
+# On: the admin password is read from Key Vault with your `az login` session, and the connection strings
+# are stored as secrets in each environment's vault.
+key_vault: false
+
+# libpq sslmode for the admin connection (default require).
+# sslmode: require
+
+# Maximum Pool Size in the per-cell connection strings (default 20).
+# cell_pool_size: 20
+
+# One role and one database of the same name per service. kv_scope defaults to the role with "_" as "-".
+# cells: true gives the service one role + database per cell (<role>_<cell>) instead.
+services:
+  - role: orders
+  - role: billing_api
+    kv_scope: billing
+    cells: true
+    cell_extra_scopes: [billing-socket]
+cells: [root, pool-01]
+
+# Or keep the inventory in another repository (both are re-read on every request):
+# services_file: ~/src/infra/postgres/services.yaml
+# cells_file: ~/src/infra/postgres/migration-overrides.json   # {"cells": ["root", "pool-01"]}
+
+# Environments: where the admin connects and what the apps' connection strings point at.
+environments:
+  test:
+    vault: kv-shop-test-01          # needed when key_vault is on
+    postgres:
+      admin_host: pg-shop-test.example.internal
+      # admin_port: 5432
+      # admin_user: pgadmin
+      # admin_secret: platform--postgresql--test--admin--Password   # Key Vault secret name (the default)
+      # admin_password_env: SHOP_TEST_PG_ADMIN                     # or a local env var for "Local" mode
+      app_host: shop-test-pooler.database.svc.cluster.local
+      app_port: 5432
+      # migration_host / migration_port default to admin_host / admin_port
+      # otel_name: test   # platform--otel--postgres--<otel_name>--password
+  prod:
+    vault: kv-shop-prod-01
+    prod: true                      # runs ask for the environment name to be typed
+    postgres:
+      admin_host: pg-shop-prod.example.internal
+      app_host: shop-prod-pooler.database.svc.cluster.local
+      app_port: 5432

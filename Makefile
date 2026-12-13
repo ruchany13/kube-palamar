@@ -1,4 +1,4 @@
-TOOLS   := hfm kvm
+TOOLS   := hfm kvm pgp palamar
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X github.com/ruchany13/kube-palamar/internal/core/cli.Version=$(VERSION)
 
