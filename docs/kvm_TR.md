@@ -7,7 +7,31 @@ ekipler için Azure Key Vault'a açılan bir pencere. `az login` oturumunuzla ç
 gördüğünüz subscription ve vault'ların aynısını görür. Bir secret'ın hangi uygulamaya, ortama ve servise
 ait olduğunu söyleyen isim kuralını da anlar.
 
-Bu rehber kvm ile neler yapabileceğinizi anlatıyor. Kurulum [README](../README_TR.md)'de.
+Bu rehber kvm ile neler yapabileceğinizi anlatıyor.
+
+## Kurulum
+
+kvm, `palamar`'ın içinde gelir ([README](../README_TR.md)); orada diğer araçların yanında
+http://127.0.0.1:8760/kvm/ altında çalışır. Tek başına kurmak için arşivini
+[Releases](https://github.com/ruchany13/kube-palamar/releases) sayfasından alın; bu komutlar makinenize
+uygun en son sürümü seçer:
+
+```bash
+VERSION=$(curl -fsSL https://api.github.com/repos/ruchany13/kube-palamar/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+OS=$(uname -s | tr '[:upper:]' '[:lower:]'); ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+curl -fLO "https://github.com/ruchany13/kube-palamar/releases/download/v${VERSION}/kvm_${VERSION}_${OS}_${ARCH}.tar.gz"
+tar -xzf "kvm_${VERSION}_${OS}_${ARCH}.tar.gz"
+sudo install "kvm_${VERSION}_${OS}_${ARCH}/kvm" /usr/local/bin/
+kvm version
+```
+
+Güncellemek için aynı komutlar yeterli; servis olarak çalışıyorsa ardından `kvm service restart`.
+Go ile `go install github.com/ruchany13/kube-palamar/cmd/kvm@latest` da olur.
+
+Tek başına kvm'de de palamar'daki komutlar var: `kvm [serve]`, `start | stop | restart`, `status`,
+`logs [-F]`, `service install | uninstall | restart | status` ve `version`. Portu 8765. Servis `PATH`,
+`KUBECONFIG` ve `KVM_*` değişkenlerini hatırlar; ihtiyaç duyduğu bir CLI'ı taşıdıktan sonra
+`kvm service install`'u yeniden çalıştırın.
 
 ## Başlamadan önce
 
@@ -98,8 +122,11 @@ Karşılaştırmanın her ortamın vault'unu bilmesi gerekir; Settings bunun iç
 
 ## Settings
 
-**⚙ Settings**, `~/.config/palamar/kvm.yaml`'ı düzenler. Kaydederken önceki dosya `kvm.yaml.bak` olarak
-saklanır ve kvm değişikliği hemen görür.
+**⚙ Settings**, `~/.config/palamar/kvm.yaml`'ı, ortak `palamar.yaml` varsa da onun kvm'ye ait kısmını
+düzenler (sayfa hangisi olduğunu söyler). Kaydederken önceki dosya `.bak` olarak saklanır ve kvm
+değişikliği hemen görür. Ortak dosyada bir uygulamanın ortamları ve vault'ları, palamar'ın **⚙ Shared
+settings** sayfasının ve pgp'nin de gördüğü ürün ve ortamlardır; `prod: true` bir ortamın vault'u prod
+sayılır.
 
 **Apps.** Her uygulama için bir kart: adı (secret öneki) ve vault'larıyla birlikte ortamları,
 karşılaştırma sütunlarında görmek istediğiniz sırayla. İki ortam aynı vault'u paylaşabilir, örneğin test

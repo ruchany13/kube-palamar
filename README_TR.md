@@ -6,200 +6,160 @@ Palamar, gemiyi iskeleye bağlayan kalın halattır. Bu repo da benim için ayn�
 oluşuyor: komut satırında uğraştırıcı olan günlük Kubernetes işleri için terminalin yanında açık tuttuğum
 sade web arayüzleri.
 
-Her araç tek bir binary'dir. Kendi bilgisayarınızda (`127.0.0.1`) bir web sayfası açar ve işini zaten
-kullandığınız CLI'lar ve oturumlarla yapar: `helmfile`, `helm`, `kubectl`, `az`. Cluster'a kurulacak bir
-agent, bir veritabanı ya da saklanan bir kimlik bilgisi yoktur. Komut satırında ne yapabiliyorsanız
-arayüzde de tam olarak onu yapabilirsiniz.
+Her araç kendi bilgisayarınızda (`127.0.0.1`) bir web sayfası açar ve işini zaten kullandığınız CLI'lar ve
+oturumlarla yapar: `helmfile`, `helm`, `kubectl`, `az`. Cluster'a kurulacak bir agent ya da saklanan bir
+kimlik bilgisi yoktur. Komut satırında ne yapabiliyorsanız arayüzde de tam olarak onu yapabilirsiniz.
 
-Şu an iki araç var:
+Üç araç var, **palamar** da üçünü birlikte çalıştırıyor:
 
 **hfm (Helmfile Manager).** Bir helmfile'ı gösterin, tüm ortamlardaki bütün release'leri tek sayfada
 görün. `diff` ve `apply`'ı tek bir release için ya da birden fazlası için aynı anda çalıştırıp çıktıyı
-canlı izleyebilirsiniz. Cluster'da gerçekte kurulu olanı (`helm list`) helmfile'ın istediğiyle yan yana
-gösterir, böylece drift hemen göze çarpar. Helm repolarında ve OCI registry'lerinde yeni chart versiyonu
-var mı diye bakar, iki versiyon arasında varsayılan values'un nasıl değiştiğini gösterir ve onay
-verdiğinizde yeni versiyonu helmfile'ınıza yazar.
+canlı izleyin. Cluster'da gerçekte kurulu olanı helmfile'ın istediğiyle yan yana gösterir, böylece drift
+hemen göze çarpar. Yeni chart versiyonlarını bulur ve onay verdiğinizde helmfile'ınıza yazar.
 
-**kvm (Key Vault Manager).** External Secrets Operator isim kuralına uyan Azure Key Vault secret'ları
-için daha rahat bir pencere. Arayıp filtreleyebilir; yeni versiyon oluşturabilir; enable, disable, silme,
-geri alma ve purge işlemlerini tek tek ya da toplu yapabilir; hangi secret'ın test, stage ve prod'da
-olduğunu karşılaştırabilirsiniz. Bir secret'ı okuyan ExternalSecret'ları bulup senkronize olmaya da
-zorlayabilir.
+**kvm (Key Vault Manager).** External Secrets Operator isim kuralına uyan Azure Key Vault secret'ları için
+daha rahat bir pencere. Arama, ekleme, güncelleme, disable, silme, geri alma ve purge; tek tek ya da toplu.
+Hangi secret'ın test, stage ve prod'da olduğunu karşılaştırır, bir secret'ı okuyan ExternalSecret'ları
+bulup hemen senkronize olmaya zorlar.
 
-İkisi de macOS ve Linux'ta çalışır. Birbirine bağlı değiller; yalnızca ihtiyacınız olanı kurun.
+**pgp (PG Provision Manager).** Her servisin (hücrelere bölünmüş servislerde her hücrenin) PostgreSQL
+rolünü ve veritabanını doğru yetkilerle oluşturur, bağlantı cümlelerini hazırlar. Azure Key Vault açıkken
+admin parolasını vault'tan okur ve bağlantı cümlelerini oraya yazar; kapalıyken hiç Azure gerektirmez ve
+yeni bağlantı cümlelerini sayfada bir kez gösterir.
+
+**palamar** üçünü tek bir portta, http://127.0.0.1:8760 adresinde toplar: bir giriş sayfası, araçlar
+arasında geçiş için bir üst çubuk (Alt+1, Alt+2, Alt+3) ve tek bir ayar dosyası. Ürünlerinizi ve
+ortamlarınızı vault, kube context, namespace ve PostgreSQL sunucusuyla bir kez tanımlarsınız, her araç
+bunu kullanır.
+
+Hepsi macOS ve Linux'ta çalışır.
 
 ## Kurulum
 
-En kolay yol [Releases](https://github.com/ruchany13/kube-palamar/releases) sayfasından hazır derlemeyi
-almak. Her araç için Linux ve macOS'a, Intel/AMD ve ARM işlemcilere uygun birer arşiv bulunur. Her
-arşivde binary, bu README ve örnek bir config dosyası vardır. Aşağıdaki komutlar en son sürümü ve
-makinenize uygun arşivi kendisi seçer.
-
-**hfm:**
+[Releases](https://github.com/ruchany13/kube-palamar/releases) sayfasından hazır derlemeyi alın. Her araç
+için Linux ve macOS'a, Intel/AMD ve ARM'a uygun birer arşiv var; her birinde binary, bu README ve örnek
+bir config dosyası bulunur. Aşağıdaki komutlar en son sürümü ve makinenize uygun arşivi kendisi seçer:
 
 ```bash
 VERSION=$(curl -fsSL https://api.github.com/repos/ruchany13/kube-palamar/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
 OS=$(uname -s | tr '[:upper:]' '[:lower:]'); ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
-curl -fLO "https://github.com/ruchany13/kube-palamar/releases/download/v${VERSION}/hfm_${VERSION}_${OS}_${ARCH}.tar.gz"
-tar -xzf "hfm_${VERSION}_${OS}_${ARCH}.tar.gz"
-sudo install "hfm_${VERSION}_${OS}_${ARCH}/hfm" /usr/local/bin/
-hfm version
-```
-
-**kvm** için de aynısı, `hfm` yerine `kvm` ile:
-
-```bash
-VERSION=$(curl -fsSL https://api.github.com/repos/ruchany13/kube-palamar/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
-OS=$(uname -s | tr '[:upper:]' '[:lower:]'); ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
-curl -fLO "https://github.com/ruchany13/kube-palamar/releases/download/v${VERSION}/kvm_${VERSION}_${OS}_${ARCH}.tar.gz"
-tar -xzf "kvm_${VERSION}_${OS}_${ARCH}.tar.gz"
-sudo install "kvm_${VERSION}_${OS}_${ARCH}/kvm" /usr/local/bin/
-kvm version
+curl -fLO "https://github.com/ruchany13/kube-palamar/releases/download/v${VERSION}/palamar_${VERSION}_${OS}_${ARCH}.tar.gz"
+tar -xzf "palamar_${VERSION}_${OS}_${ARCH}.tar.gz"
+sudo install "palamar_${VERSION}_${OS}_${ARCH}/palamar" /usr/local/bin/
+palamar version
 ```
 
 Komutları `~/Downloads` gibi geçici bir klasörde çalıştırın; arşivi ve açılan klasörü sonra
-silebilirsiniz. Güncellemek için de aynı komutlar yeterli. Araç servis olarak çalışıyorsa ardından
-`hfm service restart` (ya da `kvm service restart`) çalıştırın.
+silebilirsiniz. Güncellemek için aynı komutlar, ardından `palamar service restart` yeterli.
 
-İndirdiğiniz dosyayı doğrulamak isterseniz her release'te bir `checksums.txt` da var
-(`shasum -a 256 -c checksums.txt --ignore-missing`). `curl` yerine tarayıcıyla indirirseniz macOS dosyayı
-karantinaya alabilir; bir kez `xattr -d com.apple.quarantine /usr/local/bin/hfm` çalıştırmak yeterli.
+`palamar` binary'si üç aracı da içerir, diğerlerine ihtiyacınız yok. Yalnızca birini tek başına
+kullanmak isterseniz her aracın kendi arşivi var; nasıl kurulacağını kendi rehberi anlatıyor:
+[hfm](docs/hfm_TR.md), [kvm](docs/kvm_TR.md), [pgp](docs/pgp_TR.md).
 
-`hfm version` bilinmeyen komut hatası veriyorsa `PATH`'inizde aynı adlı eski bir kurulum önce
-bulunuyordur. `type -a hfm` hangisinin çalıştığını gösterir; eskisini kaldırın.
+Takılabileceğiniz birkaç nokta:
 
-Go 1.23 veya daha yenisi kuruluysa `go install` da olur:
+- İndirdiğiniz dosyayı doğrulamak isterseniz her release'te bir `checksums.txt` var
+  (`shasum -a 256 -c checksums.txt --ignore-missing`).
+- `curl` yerine tarayıcıyla indirirseniz macOS dosyayı karantinaya alabilir; bir kez
+  `xattr -d com.apple.quarantine /usr/local/bin/palamar` çalıştırmak yeterli.
+- `palamar version` hata veriyorsa `PATH`'inizde aynı adlı eski bir kurulum önce bulunuyordur.
+  `type -a palamar` hangisinin çalıştığını gösterir.
 
-```bash
-go install github.com/ruchany13/kube-palamar/cmd/hfm@latest
-go install github.com/ruchany13/kube-palamar/cmd/kvm@latest
-```
-
-Kaynaktan derlemek için `make build` yeterli; binary'ler `bin/` klasörüne çıkar.
+Go 1.25 veya daha yenisi kuruluysa `go install github.com/ruchany13/kube-palamar/cmd/palamar@latest` da
+olur; `make build` ise her şeyi kaynaktan `bin/` altına derler.
 
 ## İlk çalıştırma
 
-hfm için `helmfile`, `helm` ve `helm-diff` eklentisi gerekir. Helmfile'ınızın olduğu klasöre gidip
-başlatın:
+palamar'ı başlatıp sayfayı açın:
 
 ```bash
-cd ~/src/infra/helmfile
-hfm --open
+palamar --open
 ```
 
-Sayfa http://127.0.0.1:8766 adresinde açılır. hfm önce her ortamı render eder, sonra arka planda bütün
-release'ler için `diff` çalıştırır; bu yüzden ilk sonuçlar birkaç dakika sürebilir.
+http://127.0.0.1:8760 adresindeki giriş sayfasında her araç için bir kart var. Araçlar arka planda
+başlar, sayfa hemen açılır; hfm biraz daha uzun sürer çünkü önce helmfile'ınızın her ortamını render
+eder. Başlayamayan bir araç (helmfile'ı olmayan hfm gibi) nedenini kartında gösterir; sorunu
+düzelttikten sonra **↻ Retry**, palamar'ı yeniden başlatmadan tekrar dener.
 
-kvm için Azure CLI ile giriş yapmış olmanız yeterli. `kubectl` isteğe bağlıdır, yalnızca ExternalSecret
-özellikleri için kullanılır:
+Her aracın ihtiyacı:
 
-```bash
-az login
-kvm --open
-```
+- hfm: `helmfile`, `helm`, `helm-diff` eklentisi ve kube context'leriniz.
+- kvm: Azure CLI ve `az login`. `kubectl` isteğe bağlı.
+- pgp: PostgreSQL sunucularınıza ağ erişimi. Azure yalnızca Key Vault'u açarsanız.
 
-http://127.0.0.1:8765 adresinde açılır, subscription ve vault'larınızı kendisi bulur. Bir uygulamanın
-secret'larını ortamlar arasında karşılaştırmak ya da bir secret'ı hepsine birden eklemek için **⚙ Settings**
-sayfasında hangi vault'un hangi ortama ait olduğunu tanımlayın.
-
-Her aracın yaptığı her şeyi [hfm rehberi](docs/hfm_TR.md) ve [kvm rehberi](docs/kvm_TR.md) adım adım
-anlatıyor.
+Ardından sağ üstteki **⚙ Shared settings**'i açıp palamar'a ürünlerinizi tanıtın. Araçların her birini
+rehberleri adım adım anlatıyor: [hfm](docs/hfm_TR.md), [kvm](docs/kvm_TR.md), [pgp](docs/pgp_TR.md).
 
 ## Sürekli açık tutmak
 
-Hızlıca bakmak için bir terminalde çalıştırmak yeterli, ama terminal kapanınca araç da kapanır. Günlük
-kullanım için servis olarak kurun. Böylece oturum açtığınızda kendiliğinden başlar, çökerse yeniden
-başlar; size yalnızca bir yer imi kalır:
+Hızlıca bakmak için terminal yeterli, ama terminal kapanınca palamar da kapanır. Günlük kullanım için
+servis olarak kurun. Böylece oturum açtığınızda kendiliğinden başlar, çökerse yeniden başlar; size
+yalnızca bir yer imi kalır:
 
 ```bash
-hfm service install -f ~/src/infra/helmfile/helmfile.yaml.gotmpl
-kvm service install
+palamar service install --open
 ```
 
-Varsayılan olarak her zamanki port kullanılır (hfm 8766, kvm 8765). Başka bir port için `--port` verin:
+8760 dışında bir port için `--port` verin. macOS'ta `~/Library/LaunchAgents` altında bir launchd agent'ı,
+Linux'ta `~/.config/systemd/user` altında bir systemd kullanıcı servisi oluşturulur.
 
-```bash
-hfm service install --port 9000
-```
-
-macOS'ta `~/Library/LaunchAgents` altında bir launchd agent'ı, Linux'ta `~/.config/systemd/user`
-altında bir systemd kullanıcı servisi oluşturulur. Bilmekte fayda olan birkaç şey:
-
-- Servis, kurulum anındaki `PATH`, `KUBECONFIG` ve aracın kendi `HFM_*`/`KVM_*` değişkenlerini hatırlar;
-  çünkü launchd ve systemd programları neredeyse boş bir ortamla başlatır. İleride `helmfile` veya `az`'ı
-  başka bir yere kurarsanız `service install`'u yeniden çalıştırmanız yeterli.
-- Binary'yi güncelledikten sonra `hfm service restart` yeni sürümü devreye alır.
-- `hfm service status` çalışıp çalışmadığını söyler, `hfm logs -F` logunu takip eder.
-- `hfm service uninstall` servisi durdurup kaldırır.
+- Servis, kurulum anındaki `PATH`, `KUBECONFIG` ve `PALAMAR_*`, `HFM_*`, `KVM_*`, `PGP_*` değişkenlerini
+  hatırlar; çünkü launchd ve systemd programları neredeyse boş bir ortamla başlatır. İleride `helmfile`
+  veya `az`'ı başka bir yere kurarsanız `palamar service install`'u yeniden çalıştırın.
+- `palamar service status` çalışıp çalışmadığını söyler, `palamar logs -F` logunu takip eder,
+  `palamar service uninstall` servisi kaldırır.
 - Masaüstü oturumu olmayan bir Linux sunucuda, kullanıcı servislerinin oturum açık değilken de çalışması
   için bir kez `loginctl enable-linger $USER` çalıştırın.
 
-Sadece bir sonraki yeniden başlatmaya kadar arka planda çalışsın istiyorsanız `hfm start` / `hfm stop`
-hâlâ işinizi görür.
-
-Bütün komutlar bir arada:
+Bütün komutlar bir arada (her araçta aynıları var):
 
 ```text
-hfm [serve]                    ön planda çalıştır (varsayılan)
-hfm start | stop | restart     yeniden başlatmaya kadar arka planda çalıştır
-hfm status | logs [-F]         durumu gör, logu oku
-hfm service install [--port N] oturum açılınca servis olarak çalıştır
-hfm service uninstall | restart | status
-hfm version
+palamar [serve]                    ön planda çalıştır (varsayılan)
+palamar start | stop | restart     yeniden başlatmaya kadar arka planda çalıştır
+palamar status | logs [-F]         durumu gör, logu oku
+palamar service install [--port N] oturum açılınca servis olarak çalıştır
+palamar service uninstall | restart | status
+palamar version
 ```
 
-kvm'de de aynı komutlar var. `--open` başlattıktan sonra tarayıcıyı açar.
+## Ortak ayarlar
 
-## Yapılandırma
-
-Hiçbir şeyi ayarlamak zorunda değilsiniz. Varsayılanları değiştirmek isterseniz `~/.config/palamar/`
-altına bir config dosyası koyun (`$XDG_CONFIG_HOME` ve `$PALAMAR_CONFIG_DIR` de dikkate alınır).
-[examples](examples) klasöründe başlangıç için açıklamalı şablonlar var:
-
-```bash
-mkdir -p ~/.config/palamar
-cp examples/hfm.yaml ~/.config/palamar/hfm.yaml
-```
-
-hfm'de en işe yarayan ayar `file:`: helmfile'ınızın yolunu yazarsanız aracı her yerden başlatabilirsiniz.
-kvm'nin kendi dosyası için bir **Settings** sayfası var, bu yüzden dosyayı elle düzenlemeniz nadiren
-gerekir. Orada her uygulamanın ortamlarını vault'larıyla eşlersiniz (`apps:`), hangi vault'ların prod
-sayılacağını ve bir vault'u hangi cluster'ın okuduğunu belirlersiniz. Kaydederken önceki dosya
-`kvm.yaml.bak` olarak saklanır. Eski Python araçlarını kullandıysanız sayfa, ayarlarını
-`~/.config/ops/config.yaml`'dan içe aktarmayı önerir. kvm dosyasını her değişiklikte yeniden okur,
-yeniden başlatmaya gerek yoktur.
-
-Aynı işi gören birkaç ortam değişkeni de var: `HFM_FILE`, `HFM_PORT`, `HFM_HOSTS`, `KVM_CONFIG`,
-`KVM_PORT` ve `KVM_HOSTS`. Loglar ve pid dosyaları `~/.local/state/<araç>/` altında tutulur.
-
-### hfm hangi cluster'a bağlanır?
-
-Tam olarak helmfile'ın kullanacağına: release'in `kubeContext`'ine ya da `helmDefaults.kubeContext`'e.
-Helmfile'ınızda ikisi de yoksa her ortam o an aktif olan kube context'e gider. Birden fazla cluster
-yönetiyorsanız bu nadiren istenen şeydir. Bilinen çözüm, her release'e context'i bir ortam değerinden
-alan tek bir satır eklemek:
+palamar tek bir ayar dosyası tutar: `~/.config/palamar/palamar.yaml` (`$PALAMAR_CONFIG` başka bir yolu
+gösterebilir). Ürünlerinizi ve ortamlarını bir kez tanımlar:
 
 ```yaml
-environments:
-  prod:
-    values:
-      - cluster: prod-cluster
-
-releases:
-  - name: my-app
-    kubeContext: "{{ .Values.cluster }}"
+products:
+  shop:
+    environments:
+      test:
+        vault: kv-shop-test-01
+        kube_context: shop-test
+        namespace: shop-test
+        postgres: {admin_host: pg-shop-test.example.internal, app_host: shop-test-pooler.db.svc.cluster.local, app_port: 5432}
+      prod:
+        vault: kv-shop-prod-01
+        kube_context: shop-prod
+        prod: true
+helmfile:
+  file: ~/src/infra/helmfile/helmfile.yaml.gotmpl
 ```
 
-### Prod için emniyet kemerleri
+Bir ortam için girdiğiniz vault, kvm'nin karşılaştırıp yazdığı ve pgp'nin bağlantı cümlelerini
+sakladığı yerdir. `prod: true` ikisinin de yazmadan önce onay istemesini sağlar. Dosyayı elle
+düzenlemeniz nadiren gerekir: **⚙ Shared settings** ürünleri, ortamları ve helmfile'ı; kvm'nin Settings
+sayfası prod listelerini ve kube context'leri; pgp'nin Settings sayfası PostgreSQL sunucularını ve servis
+listesini düzenler. Hepsi aynı dosyaya yazar, öncekini `palamar.yaml.bak` olarak saklar ve arada başka
+biri dosyayı değiştirdiyse kaydetmeyi reddeder. kvm ve pgp değişikliği hemen görür, hfm ise **Reload**
+ile.
 
-İki araç da aksi söylenmedikçe her şeyi prod sayar ve önce bir onay yazmanızı ister.
+Dosya henüz yoksa Settings sayfası onu elinizdekilerden oluşturmayı önerir: araçların kendi dosyaları
+(`kvm.yaml`, `pgp.yaml`, `hfm.yaml`) ya da eski Python araçlarından kalan `~/.config/ops/config.yaml`.
+Kaydet'e basana kadar hiçbir şey yazılmaz. Açıklamalı bir örnek:
+[examples/palamar.yaml](examples/palamar.yaml).
 
-hfm'de bir ortam, values'unda `tier: test` yoksa ya da config'te `test_envs:` altında listelenmemişse prod
-sayılır. Prod'a apply için `PROD` yazmanız gerekir.
-
-kvm'de prod bir vault'a yazmak için vault adını yazmanız gerekir. Bir vault şu durumlarda prod sayılır:
-adında `prod` geçiyorsa, içinde `<app>-prod--` secret'ları varsa ya da adında `dev`, `test` veya `tst`
-geçmiyorsa. Config'teki `prod_vaults:` ve `non_prod_vaults:` her türlü şüpheyi ortadan kaldırır.
+`palamar.yaml` yokken her araç `~/.config/palamar/` altındaki kendi dosyasını kullanmaya devam eder;
+yani hfm, kvm ya da pgp'yi tek başına çalıştırmak eskisi gibi işler. Dosya oluşunca, tek başlarına
+çalışırken de onu okurlar. Loglar ve pid dosyaları `~/.local/state/<araç>/` altında tutulur.
 
 ## Güvenlik
 
@@ -210,8 +170,11 @@ Araçlar, aynı zamanda internette gezindiğiniz bir dizüstünde güvenle çal�
 - Her API çağrısı özel bir header ister ve sayfanın kendisinden gelmek zorundadır; böylece açık olan başka
   bir web sitesi araçlara istek gönderemez (CSRF ve DNS rebinding'e karşı koruma). Yanıtlar asla
   önbelleğe alınmaz ve sayfa bir frame içine gömülemez.
-- Hiçbir secret diske yazılmaz. kvm secret'ların yalnızca *adlarını ve metadata'sını* bellekte tutar; bir
-  değer ancak **Show value**'ya tıkladığınızda okunur ve 30 saniye sonra yeniden gizlenir.
+- Prod'a yazmadan önce bir onay yazmanız istenir.
+- Hiçbir secret değeri diske ya da loga yazılmaz. Ayar dosyalarında yalnızca adlar ve adresler bulunur:
+  pgp'nin admin parolasına Key Vault'taki secret'ın *adıyla* başvurulur. kvm bir değeri ancak **Show
+  value**'ya tıkladığınızda okur ve 30 saniye sonra gizler; pgp yeni bağlantı cümlelerini yalnızca
+  bellekte tutar.
 - Araçlar sizin kimlik bilgilerinizle çalışır, yani sizin yapabildiğiniz her şeyi yapabilirler. Onlara
   terminalinize davrandığınız gibi davranın.
 
@@ -224,10 +187,11 @@ make build    # binary'ler bin/ altında
 make notes    # release notlarını önizle (git-cliff gerekir)
 ```
 
-Kod düzeni sade: `cmd/<araç>` giriş noktalarını, `internal/<araç>` mantığı ve API'yi, `internal/core`
-bütün araçların paylaştığı kısımları (komut satırı, arka plan servisi, sıkılaştırılmış HTTP sunucusu,
-config), `web/` ise gömülü sayfaları içerir. Yeni bir araç `internal/core/cli`'ı kullanarak `serve`,
-`start`, `service` ve diğer komutları hazır olarak kazanır.
+`cmd/<araç>` giriş noktalarını, `internal/<araç>` her aracın mantığını ve API'sini, `internal/palamar`
+birleşik sunucuyu, `internal/core` bütün araçların paylaştığı kısımları (komut satırı, arka plan servisi,
+sıkılaştırılmış HTTP sunucusu, ayar dosyaları, Key Vault istemcisi), `web/` ise gömülü sayfaları içerir.
+Yeni bir araç `internal/core/cli`'ı kullanarak `serve`, `start`, `service` ve diğer komutları hazır olarak
+kazanır.
 
 Çalışmalar feature branch'lerinde yapılıp `dev`'e merge edilir; release için `dev` `main`'e merge edilir.
 Commit mesajları [Conventional Commits](https://www.conventionalcommits.org/) kuralına uyar (`feat:`,
@@ -237,11 +201,11 @@ Release yayınlamak için `main`'i tag'leyip tag'i push edin:
 
 ```bash
 git checkout main && git pull
-git tag v0.2.0 && git push origin v0.2.0
+git tag v0.4.0 && git push origin v0.4.0
 ```
 
-Ardından GitHub Actions testleri çalıştırır, Linux ve macOS arşivlerini derler ve release'i notlarıyla
-birlikte yayınlar. `main` üzerinde olmayan bir tag reddedilir.
+Ardından GitHub Actions testleri çalıştırır, her aracın Linux ve macOS arşivlerini derler ve release'i
+notlarıyla birlikte yayınlar. `main` üzerinde olmayan bir tag reddedilir.
 
 ## Lisans
 

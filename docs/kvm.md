@@ -7,7 +7,31 @@ kvm is a window onto Azure Key Vault for teams that feed Kubernetes from Key Vau
 sees exactly the subscriptions and vaults you can see in the portal, and it understands the naming
 convention that tells which app, environment and service a secret belongs to.
 
-This guide walks through what you can do with it. The [README](../README.md) covers installation.
+This guide walks through what you can do with it.
+
+## Installation
+
+kvm ships inside `palamar` (see the [README](../README.md)), where it runs under
+http://127.0.0.1:8760/kvm/ next to the other tools. To install it on its own, take its archive from
+the [Releases](https://github.com/ruchany13/kube-palamar/releases) page; this picks the latest one for
+your machine:
+
+```bash
+VERSION=$(curl -fsSL https://api.github.com/repos/ruchany13/kube-palamar/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+OS=$(uname -s | tr '[:upper:]' '[:lower:]'); ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+curl -fLO "https://github.com/ruchany13/kube-palamar/releases/download/v${VERSION}/kvm_${VERSION}_${OS}_${ARCH}.tar.gz"
+tar -xzf "kvm_${VERSION}_${OS}_${ARCH}.tar.gz"
+sudo install "kvm_${VERSION}_${OS}_${ARCH}/kvm" /usr/local/bin/
+kvm version
+```
+
+Upgrading is the same snippet, followed by `kvm service restart` if it runs as a service. With Go,
+`go install github.com/ruchany13/kube-palamar/cmd/kvm@latest` works too.
+
+On its own, kvm has the same commands as palamar: `kvm [serve]`, `start | stop | restart`,
+`status`, `logs [-F]`, `service install | uninstall | restart | status` and `version`. Its port is 8765.
+The service remembers your `PATH`, `KUBECONFIG` and the `KVM_*` variables; run `kvm service install` again
+after moving a CLI it needs.
 
 ## Before you start
 
@@ -97,8 +121,11 @@ The comparison needs to know each environment's vault, which is what Settings is
 
 ## Settings
 
-**⚙ Settings** edits `~/.config/palamar/kvm.yaml`. Saving keeps the previous file as `kvm.yaml.bak`, and
-kvm picks the change up immediately.
+**⚙ Settings** edits `~/.config/palamar/kvm.yaml`, or kvm's part of the shared `palamar.yaml` when that
+file exists (the page says which). Saving keeps the previous file as `.bak`, and kvm picks the change up
+immediately. With the shared file, an app's environments and vaults are the products and environments
+that palamar's **⚙ Shared settings** and pgp see too, and a vault of a `prod: true` environment counts
+as production.
 
 **Apps.** One card per app: its name (the secret prefix) and its environments with their vaults, in the
 order you want the comparison columns. Two environments may share a vault, for example test and stage.

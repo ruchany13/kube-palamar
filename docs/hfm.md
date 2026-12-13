@@ -7,7 +7,31 @@ take in the UI runs the same `helmfile` and `helm` commands you would type, with
 The page just saves you from typing selectors, scrolling through diff output and keeping track of what
 runs where.
 
-This guide walks through a normal day with hfm. The [README](../README.md) covers installation.
+This guide walks through a normal day with hfm.
+
+## Installation
+
+hfm ships inside `palamar` (see the [README](../README.md)), where it runs under
+http://127.0.0.1:8760/hfm/ next to the other tools. To install it on its own, take its archive from
+the [Releases](https://github.com/ruchany13/kube-palamar/releases) page; this picks the latest one for
+your machine:
+
+```bash
+VERSION=$(curl -fsSL https://api.github.com/repos/ruchany13/kube-palamar/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+OS=$(uname -s | tr '[:upper:]' '[:lower:]'); ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+curl -fLO "https://github.com/ruchany13/kube-palamar/releases/download/v${VERSION}/hfm_${VERSION}_${OS}_${ARCH}.tar.gz"
+tar -xzf "hfm_${VERSION}_${OS}_${ARCH}.tar.gz"
+sudo install "hfm_${VERSION}_${OS}_${ARCH}/hfm" /usr/local/bin/
+hfm version
+```
+
+Upgrading is the same snippet, followed by `hfm service restart` if it runs as a service. With Go,
+`go install github.com/ruchany13/kube-palamar/cmd/hfm@latest` works too.
+
+On its own, hfm has the same commands as palamar: `hfm [serve]`, `start | stop | restart`,
+`status`, `logs [-F]`, `service install | uninstall | restart | status` and `version`. Its port is 8766.
+The service remembers your `PATH`, `KUBECONFIG` and the `HFM_*` variables; run `hfm service install` again
+after moving a CLI it needs.
 
 ## Before you start
 
@@ -141,8 +165,9 @@ test_envs: [dev, staging]                         # never ask for PROD here
 hosts: [hfm.mybox.internal]                       # extra host names for the UI
 ```
 
-The helmfile is found in this order: `--file`, `$HFM_FILE`, `file:` in the config, then
-`helmfile.yaml(.gotmpl)` in the current directory. **Reload** reads the config's `file:` again, so you
+The helmfile is found in this order: `--file`, `$HFM_FILE`, `helmfile.file` in the shared
+`palamar.yaml` (when that file exists), `file:` in the config, then
+`helmfile.yaml(.gotmpl)` in the current directory. **Reload** reads the settings again, so you
 can switch helmfiles without restarting.
 
 ## Troubleshooting

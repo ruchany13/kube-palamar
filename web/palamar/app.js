@@ -174,7 +174,7 @@ function drawSettings() {
     h("h2", {}, "Helmfile"),
     h("div", { class: "row" }, h("input", { value: c.helmfile.file, placeholder: "~/src/infra/helmfile.yaml.gotmpl", class: "wide",
       oninput: (e) => { c.helmfile.file = e.target.value.trim(); S.dirty = true; } }),
-      h("span", { class: "muted small" }, "hfm loads it; empty uses hfm.yaml's file. A change is picked up by hfm's ↻ Reload.")),
+      h("span", { class: "muted small" }, "hfm loads it; empty uses hfm.yaml's file. A change is picked up by hfm's Reload.")),
     h("h2", {}, "Other parts"),
     summary(c),
     h("div", { class: "actions" },
@@ -196,7 +196,7 @@ async function save() {
     S.draft = normalize(S.set.config);
     S.dirty = false;
     drawSettings();
-    toast("Saved " + S.set.file + ". The tools use it from their next request; hfm on ↻ Reload.");
+    toast("Saved " + S.set.file + ". The tools use it from their next request; hfm on Reload.");
   } catch (e) { toast(e.message, true); }
 }
 
