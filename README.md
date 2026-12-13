@@ -2,164 +2,217 @@
 
 [Türkçe](README_TR.md) | English
 
-Small, local web UIs for day-to-day Kubernetes operations. Each tool is a single binary that serves a UI on
-`127.0.0.1`. It uses the CLIs and logins you already have (`helm`, `helmfile`, `kubectl`, `az`), so there
-is no agent, no database and no stored credentials.
+A *palamar* is the thick rope that ties a ship to the dock. This repo is a small set of tools that do the
+same for the clusters I look after: simple web UIs I keep open next to the terminal for the everyday
+Kubernetes chores that are tedious on the command line.
 
-A *palamar* is the mooring line that ties a ship to the dock. These tools keep your clusters tied down.
+Each tool is one binary. It starts a web page on your own machine (`127.0.0.1`) and does its work with the
+CLIs and logins you already have: `helmfile`, `helm`, `kubectl`, `az`. There is no agent to install in the
+cluster, no database and no stored credentials. What you can do on the command line is exactly what you
+can do in the UI.
 
-| Tool | What it does | Needs |
-|------|--------------|-------|
-| **hfm**: Helmfile Manager | Browse the releases of a helmfile across environments. Run `diff` and `apply` per release or in bulk with live logs, see live `helm list` status and drift, check for new chart versions (Helm repos and OCI registries), preview values changes and bump versions in the helmfile. | `helmfile`, `helm` (with the `helm-diff` plugin), kube contexts |
-| **kvm**: Key Vault Manager | Browse Azure Key Vault secrets by the ESO naming convention. Create new versions, enable, disable, delete, recover and purge (also in bulk). Compare secret names across test/stage/prod, and find and force-sync the ExternalSecrets that read a secret. | `az login`, optionally `kubectl` |
+Right now there are two tools:
 
-Linux and macOS are supported. The tools are independent, so install only the ones you need.
+**hfm, the Helmfile Manager.** Point it at a helmfile and you get every release across all environments
+on one page. You can run `diff` and `apply` for one release or many at once and watch the output live. It
+shows what is actually deployed (`helm list`) next to what the helmfile wants, so drift stands out. It also
+checks Helm repos and OCI registries for newer chart versions, shows how the default values change between
+two versions, and writes the new version into your helmfile when you are happy with it.
 
----
+**kvm, the Key Vault Manager.** A friendlier window onto Azure Key Vault secrets that follow the External
+Secrets Operator naming convention. Search and filter, create new versions, enable, disable, delete,
+recover and purge (one by one or in bulk), and compare which secrets exist in test, stage and prod. It can
+also find the ExternalSecrets that read a secret and force them to sync.
 
-## 📦 Install
+Both run on macOS and Linux. They don't depend on each other, so install just the one you need.
 
-### From GitHub Releases
+## Installation
 
-Download the archive for your OS and CPU from [Releases](https://github.com/ruchany13/kube-palamar/releases).
-Each archive holds the binary, the license, this README and an example config.
+The easiest way is to grab a build from the [Releases](https://github.com/ruchany13/kube-palamar/releases)
+page. There is an archive per tool for Linux and macOS, on both Intel/AMD and ARM. Each one contains the
+binary, this README and an example config:
 
 ```bash
-# example: hfm on Apple silicon; pick linux_amd64, linux_arm64, darwin_amd64 or darwin_arm64
-VERSION=0.1.0
+# hfm on an Apple silicon Mac; use linux_amd64, linux_arm64 or darwin_amd64 for other machines
+VERSION=0.1.1
 curl -LO "https://github.com/ruchany13/kube-palamar/releases/download/v${VERSION}/hfm_${VERSION}_darwin_arm64.tar.gz"
 tar -xzf "hfm_${VERSION}_darwin_arm64.tar.gz"
 sudo install "hfm_${VERSION}_darwin_arm64/hfm" /usr/local/bin/
+hfm version
 ```
 
-`checksums.txt` on each release holds the SHA-256 sums (`shasum -a 256 -c checksums.txt --ignore-missing`).
+Every release also has a `checksums.txt` if you want to verify the download
+(`shasum -a 256 -c checksums.txt --ignore-missing`). If you download with a browser instead of `curl`,
+macOS may quarantine the file; `xattr -d com.apple.quarantine /usr/local/bin/hfm` fixes that once.
 
-On macOS a binary downloaded with a browser may be quarantined. Run
-`xattr -d com.apple.quarantine /usr/local/bin/hfm` once.
-
-### With Go (1.23+)
+If you have Go 1.23 or newer, `go install` works as well:
 
 ```bash
 go install github.com/ruchany13/kube-palamar/cmd/hfm@latest
 go install github.com/ruchany13/kube-palamar/cmd/kvm@latest
 ```
 
-### From source
+Or build from source with `make build`, which puts the binaries in `bin/`.
+
+## Getting started
+
+hfm needs `helmfile`, `helm` and the `helm-diff` plugin. Go to the directory of your helmfile and start
+it:
 
 ```bash
-git clone https://github.com/ruchany13/kube-palamar.git
-cd kube-palamar
-make build        # -> bin/hfm, bin/kvm
+cd ~/src/infra/helmfile
+hfm --open
 ```
 
----
+The page opens at http://127.0.0.1:8766. hfm renders every environment first, then runs a `diff` for all
+releases in the background, so the first results take a moment.
 
-## 🚀 Usage
-
-Both tools share the same commands:
-
-```text
-<tool> [serve]           run in the foreground (default)
-<tool> start [--open]    run in the background
-<tool> stop | restart | status
-<tool> logs [-F]         show (or follow) the background log
-<tool> version
-flags: --port N, --open (open the browser)
-```
-
-### hfm
-
-```bash
-cd ~/src/infra/helmfile && hfm --open      # uses ./helmfile.yaml(.gotmpl)
-hfm -f ~/src/infra/helmfile/helmfile.yaml.gotmpl start --open
-```
-
-The UI runs at http://127.0.0.1:8766. On load hfm runs `helmfile build` for every environment, then scans
-all releases with `helmfile diff` in the background.
-
-### kvm
+kvm only needs an Azure CLI login. `kubectl` is optional and only used for the ExternalSecret features:
 
 ```bash
 az login
-kvm start --open
+kvm --open
 ```
 
-The UI runs at http://127.0.0.1:8765. Subscriptions and vaults are discovered from your `az` session.
+It opens at http://127.0.0.1:8765 and finds your subscriptions and vaults on its own.
 
----
+## Keeping it running
 
-## ⚙️ Configuration
+Running a tool in a terminal is fine for a quick look, but it stops when the terminal closes. For daily use
+install it as a service. It then starts when you log in, restarts if it ever crashes, and you only need a
+bookmark:
 
-Configs are optional and live in `~/.config/palamar/<tool>.yaml`. The folder can be changed with
-`$XDG_CONFIG_HOME` or `$PALAMAR_CONFIG_DIR`. Commented templates:
+```bash
+hfm service install -f ~/src/infra/helmfile/helmfile.yaml.gotmpl
+kvm service install
+```
 
-- [examples/hfm.yaml](examples/hfm.yaml): helmfile path, port, concurrency, test environments
-- [examples/kvm.yaml](examples/kvm.yaml): prod / non-prod vaults, kube contexts per vault, env comparison apps
+By default the usual port is used (hfm 8766, kvm 8765). Pick another one with `--port`:
+
+```bash
+hfm service install --port 9000
+```
+
+On macOS this creates a launchd agent in `~/Library/LaunchAgents`, and on Linux a systemd user unit in
+`~/.config/systemd/user`. A few things worth knowing:
+
+- The service remembers your current `PATH`, `KUBECONFIG` and the tool's own `HFM_*`/`KVM_*` variables,
+  because launchd and systemd start programs with an almost empty environment. If you later install
+  `helmfile` or `az` somewhere else, just run `service install` again.
+- After upgrading a binary, `hfm service restart` picks up the new version.
+- `hfm service status` tells you whether it runs, and `hfm logs -F` follows its log.
+- `hfm service uninstall` stops it and removes it.
+- On a Linux server without a desktop login, run `loginctl enable-linger $USER` once so that user services
+  run without an open session.
+
+If you only want it in the background until the next reboot, `hfm start` / `hfm stop` still work.
+
+All commands at a glance:
+
+```text
+hfm [serve]                    run in the foreground (default)
+hfm start | stop | restart     run in the background until reboot
+hfm status | logs [-F]         check it, read the log
+hfm service install [--port N] run at login as a service
+hfm service uninstall | restart | status
+hfm version
+```
+
+kvm has the same commands. `--open` opens the browser after starting.
+
+## Configuration
+
+Nothing has to be configured. When you want defaults, put a config file in `~/.config/palamar/`
+(`$XDG_CONFIG_HOME` and `$PALAMAR_CONFIG_DIR` are honored). The [examples](examples) folder has commented
+templates to start from:
 
 ```bash
 mkdir -p ~/.config/palamar
 cp examples/hfm.yaml ~/.config/palamar/hfm.yaml
 ```
 
-Environment variables: `HFM_FILE`, `HFM_PORT`, `HFM_HOSTS`, `KVM_CONFIG`, `KVM_PORT`, `KVM_HOSTS`.
-Background logs and pid files are in `~/.local/state/<tool>/` (`$XDG_STATE_HOME`).
+For hfm, the most useful setting is `file:`, the path of your helmfile, so you can start it from anywhere.
+For kvm, `apps:` lists which vault belongs to which environment of an app; the env comparison is built
+from it. Both files are optional and kvm reads its file again on every change, so no restart is needed.
 
-### Production safety
+A few environment variables do the same job: `HFM_FILE`, `HFM_PORT`, `HFM_HOSTS`, `KVM_CONFIG`,
+`KVM_PORT` and `KVM_HOSTS`. Logs and pid files are kept in `~/.local/state/<tool>/`.
 
-- **hfm**: every environment counts as production unless its helmfile values set `tier: test` or it is
-  listed under `test_envs:`. Applying to a production environment needs a typed `PROD` confirmation.
-- **kvm**: writes to a production vault need the vault name typed. A vault counts as production when its
-  name contains `prod`, it holds `<app>-prod--` secrets, or its name has no `dev`/`test`/`tst` part.
-  `prod_vaults:` and `non_prod_vaults:` override the guess.
+### Which cluster does hfm talk to?
 
----
+Exactly the one helmfile would use: the release's `kubeContext`, or `helmDefaults.kubeContext`. If your
+helmfile sets neither, every environment goes to your *current* kube context, which is rarely what you
+want when you manage several clusters. The usual fix is one line per release that takes the context from
+an environment value:
 
-## 🔒 Security notes
+```yaml
+environments:
+  prod:
+    values:
+      - cluster: prod-cluster
 
-- The servers listen on `127.0.0.1` only. Accepted `Host` names are `127.0.0.1`, `localhost`, `*.internal`
-  and the ones you add with `hosts:`.
-- Every API call needs a custom header and a same-origin request. Other web pages you visit cannot drive
-  the tools (CSRF / DNS rebinding protection). Responses are `no-store` and cannot be framed.
-- Nothing is stored. kvm caches secret *names and metadata* in memory. Values are fetched only when you
-  click **Show value**, and they are hidden again after 30 seconds.
-- The tools act with your own credentials (kube contexts, `az login`). They can do whatever you can do.
+releases:
+  - name: my-app
+    kubeContext: "{{ .Values.cluster }}"
+```
 
----
+### Guard rails for production
 
-## 🛠 Development
+Both tools assume production unless told otherwise, and ask you to type a confirmation first.
+
+In hfm every environment counts as production unless its values contain `tier: test` or it is listed under
+`test_envs:` in the config. Applying to production asks you to type `PROD`.
+
+In kvm, writing to a production vault asks you to type the vault name. A vault is treated as production
+if its name contains `prod`, if it holds `<app>-prod--` secrets, or if its name has no `dev`, `test` or
+`tst` in it. `prod_vaults:` and `non_prod_vaults:` in the config settle any doubt.
+
+## Security
+
+The tools are built to be safe on a laptop that also browses the web:
+
+- They listen only on `127.0.0.1`. The only accepted host names are `127.0.0.1`, `localhost`,
+  `*.internal` and any you add with `hosts:`.
+- Every API call needs a custom header and has to come from the page itself, so another website you have
+  open cannot send requests to them (no CSRF, no DNS rebinding). Responses are never cached and the page
+  cannot be embedded in a frame.
+- No secret is ever written to disk. kvm keeps secret *names and metadata* in memory; a value is only fetched
+  when you click **Show value**, and it is hidden again after 30 seconds.
+- They act with your credentials, so they can do whatever you can do. Treat them like your terminal.
+
+## Development
 
 ```bash
 make test     # go test -race ./...
-make lint     # go vet + gofmt check
-make build    # bin/
-make notes    # preview release notes (needs git-cliff)
+make lint     # go vet and a gofmt check
+make build    # binaries in bin/
+make notes    # preview the release notes (needs git-cliff)
 ```
 
-Layout: `cmd/<tool>` holds the entry points, `internal/<tool>` the logic and API, `internal/core` the
-shared CLI, daemon, server hardening and config code, and `web/` the embedded UIs.
+The code is laid out simply: `cmd/<tool>` holds the entry points, `internal/<tool>` the logic and API,
+`internal/core` the parts every tool shares (command line, background service, hardened HTTP server,
+config), and `web/` the embedded pages. A new tool gets `serve`, `start`, `service` and the rest for free by
+using `internal/core/cli`.
 
-### Branches and releases
+Work happens on feature branches that are merged into `dev`; `dev` is merged into `main` for a release.
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`,
+`docs:` …), because the release notes are generated from them with [git-cliff](https://git-cliff.org/).
 
-- Work on a feature branch, then open a PR to `dev`. Release by merging `dev` into `main`.
-- Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:` …). Release notes
-  are generated from them with [git-cliff](https://git-cliff.org/).
-- To release, tag `main` and push:
+To publish a release, tag `main` and push the tag:
 
-  ```bash
-  git checkout main && git pull
-  git tag v0.1.0 && git push origin v0.1.0
-  ```
+```bash
+git checkout main && git pull
+git tag v0.2.0 && git push origin v0.2.0
+```
 
-  The `release` workflow runs the tests, builds linux/darwin × amd64/arm64 archives and publishes a GitHub
-  Release with the git-cliff notes. Tags that are not on `main` are rejected.
+GitHub Actions then runs the tests, builds the archives for Linux and macOS and publishes the release
+with its notes. A tag that is not on `main` is rejected.
 
----
-
-## 📄 License
+## License
 
 [MIT](LICENSE)
 
-## 👨‍💻 Developer
+## Author
 
 **Ruchan Yalçın**
 - GitHub: [@ruchany13](https://github.com/ruchany13)

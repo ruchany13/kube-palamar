@@ -1,4 +1,5 @@
-// Package cli is the `serve | start | stop | restart | status | logs | version` command line every tool shares.
+// Package cli is the `serve | start | stop | restart | status | logs | service | version` command line every
+// tool shares.
 package cli
 
 import (
@@ -11,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -18,9 +20,15 @@ import (
 
 	"github.com/ruchany13/kube-palamar/internal/core/daemon"
 	"github.com/ruchany13/kube-palamar/internal/core/server"
+	"github.com/ruchany13/kube-palamar/internal/core/service"
 )
 
-var commands = []string{"serve", "start", "stop", "restart", "status", "logs", "version"}
+var commands = []string{"serve", "start", "stop", "restart", "status", "logs", "service", "version"}
+
+var serviceCommands = []string{"install", "uninstall", "restart", "status"}
+
+// executable is replaced in tests (a test binary lives in a go-build directory).
+var executable = os.Executable
 
 // Version is set at build time: -ldflags "-X github.com/ruchany13/kube-palamar/internal/core/cli.Version=v1.2.3".
 var Version = "dev"
@@ -36,18 +44,22 @@ type Spec struct {
 	Flags func(fs *flag.FlagSet)
 	// Build creates the HTTP handler for serve (may print progress and fail).
 	Build func() (http.Handler, error)
-	// ServeArgs are the tool flags passed to the background "serve" started by start/restart.
+	// ServeArgs are the tool flags passed to the background "serve" started by start/restart/service.
 	ServeArgs func() []string
+	// Service installs and controls the login service; nil uses service.New().
+	Service *service.Manager
 }
 
-func isCommand(s string) bool {
-	for _, c := range commands {
+func contains(list []string, s string) bool {
+	for _, c := range list {
 		if c == s {
 			return true
 		}
 	}
 	return false
 }
+
+func isCommand(s string) bool { return contains(commands, s) }
 
 // Main runs the command line and returns the exit code.
 func Main(s Spec, args []string) int {
@@ -65,7 +77,9 @@ func Main(s Spec, args []string) int {
 		fmt.Fprintf(out, "%s – %s\n\nUsage: %s [command] [flags]\n\nCommands:\n", s.Prog, s.Description, s.Prog)
 		fmt.Fprintf(out, "  serve     run in the foreground (default)\n  start     run in the background\n")
 		fmt.Fprintf(out, "  stop      stop the background server\n  restart   stop, then start\n")
-		fmt.Fprintf(out, "  status    show whether it runs\n  logs      print the log (-F to follow)\n  version   print the version\n\nFlags:\n")
+		fmt.Fprintf(out, "  status    show whether it runs\n  logs      print the log (-F to follow)\n")
+		fmt.Fprintf(out, "  service   install | uninstall | restart | status: run at login as a background service\n")
+		fmt.Fprintf(out, "  version   print the version\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
 
@@ -79,12 +93,19 @@ func Main(s Spec, args []string) int {
 		}
 		return 2
 	}
-	if fs.NArg() > 0 {
-		if command != "serve" || !isCommand(fs.Arg(0)) {
-			fmt.Fprintf(os.Stderr, "unexpected argument: %s\n", fs.Arg(0))
+	// Flags may also come before the command ("hfm --port 1 start"); "service" takes a subcommand.
+	sub := ""
+	for fs.NArg() > 0 {
+		arg := fs.Arg(0)
+		switch {
+		case command == "serve" && isCommand(arg):
+			command = arg
+		case command == "service" && sub == "" && contains(serviceCommands, arg):
+			sub = arg
+		default:
+			fmt.Fprintf(os.Stderr, "unexpected argument: %s\n", arg)
 			return 2
 		}
-		command = fs.Arg(0)
 		if err := fs.Parse(fs.Args()[1:]); err != nil {
 			return 2
 		}
@@ -93,12 +114,48 @@ func Main(s Spec, args []string) int {
 		fmt.Fprintf(os.Stderr, "unknown command: %s (one of %s)\n", command, strings.Join(commands, ", "))
 		return 2
 	}
+	if command == "service" && sub == "" {
+		fmt.Fprintf(os.Stderr, "usage: %s service %s [--port N]\n", s.Prog, strings.Join(serviceCommands, "|"))
+		return 2
+	}
+	svc := s.Service
+	if svc == nil {
+		svc = service.New()
+	}
+	portSet := false
+	fs.Visit(func(f *flag.Flag) { portSet = portSet || f.Name == "port" })
+	// An installed service owns its port; other commands talk to it unless --port says otherwise.
+	installed := svc.Installed(s.Prog)
+	if installed && !portSet && !(command == "service" && sub == "install") {
+		if p := svc.Port(s.Prog); p > 0 {
+			*port = p
+		}
+	}
 	url := fmt.Sprintf("http://127.0.0.1:%d/", *port)
 	extra := func() []string {
 		if s.ServeArgs == nil {
 			return nil
 		}
 		return s.ServeArgs()
+	}
+
+	if command == "service" {
+		return runService(s, svc, sub, *port, extra, url, *open)
+	}
+	if installed {
+		switch command {
+		case "start":
+			fmt.Printf("%s runs as a background service: %s\n", s.Prog, url)
+			if *open {
+				OpenBrowser(url)
+			}
+			return 0
+		case "stop":
+			fmt.Fprintf(os.Stderr, "%s runs as a background service and would restart; use `%s service uninstall` to remove it.\n", s.Prog, s.Prog)
+			return 1
+		case "restart", "status":
+			return runService(s, svc, command, *port, extra, url, *open)
+		}
 	}
 
 	switch command {
@@ -157,6 +214,95 @@ func serve(s Spec, port int, open bool, url string) int {
 		return 1
 	}
 	return 0
+}
+
+func runService(s Spec, svc *service.Manager, sub string, port int, extra func() []string, url string, open bool) int {
+	fail := func(err error) int {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	switch sub {
+	case "install":
+		installed := svc.Installed(s.Prog)
+		if !installed {
+			s.Daemon.Stop() // a `start`ed server would hold the port
+		}
+		// Reinstalling on the same port replaces the running service; any other listener is a conflict.
+		if daemon.PortOpen(port) && !(installed && svc.Port(s.Prog) == port) {
+			return fail(fmt.Errorf("port %d is in use by another process; stop it or pass --port", port))
+		}
+		exe, err := executable()
+		if err != nil {
+			return fail(err)
+		}
+		if real, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = real
+		}
+		if strings.Contains(exe, "go-build") {
+			return fail(fmt.Errorf("%s is a temporary `go run` binary; install %s first (go install or a release download)", exe, s.Prog))
+		}
+		home, _ := os.UserHomeDir()
+		unit := service.Unit{Name: s.Prog, Exe: exe, WorkDir: home, LogFile: s.Daemon.LogFile(),
+			Args: append([]string{"serve", "--port", fmt.Sprint(port)}, extra()...),
+			Env:  service.CaptureEnv(strings.ToUpper(s.Prog) + "_")}
+		if err := svc.Install(unit); err != nil {
+			return fail(err)
+		}
+		fmt.Printf("Installed %s (%s); it starts at login.\n", svc.Path(s.Prog), exe)
+		return waitReady(s, port, url, open)
+	case "uninstall":
+		if !svc.Installed(s.Prog) {
+			fmt.Printf("%s is not installed as a service.\n", s.Prog)
+			return 0
+		}
+		if err := svc.Uninstall(s.Prog); err != nil {
+			return fail(err)
+		}
+		fmt.Printf("%s service removed.\n", s.Prog)
+		return 0
+	case "restart":
+		if !svc.Installed(s.Prog) {
+			return fail(fmt.Errorf("%s is not installed as a service; run `%s service install`", s.Prog, s.Prog))
+		}
+		if err := svc.Restart(s.Prog); err != nil {
+			return fail(err)
+		}
+		fmt.Printf("Restarting %s…\n", s.Prog)
+		return waitReady(s, port, url, open)
+	case "status":
+		if !svc.Installed(s.Prog) {
+			fmt.Printf("%s is not installed as a service.\n", s.Prog)
+			return s.Daemon.Status(port, url)
+		}
+		switch {
+		case svc.Running(s.Prog) && daemon.PortOpen(port):
+			fmt.Printf("%s service is running: %s\nService: %s\nLog: %s\n", s.Prog, url, svc.Path(s.Prog), s.Daemon.LogFile())
+			return 0
+		case svc.Running(s.Prog):
+			fmt.Printf("%s service is starting, port %d is not open yet. Log: %s\n", s.Prog, port, s.Daemon.LogFile())
+			return 0
+		}
+		fmt.Printf("%s service is installed but not running. Last log lines:\n%s\n", s.Prog, s.Daemon.Tail(15))
+		return 3
+	}
+	return 2
+}
+
+// waitReady waits until the service listens.
+func waitReady(s Spec, port int, url string, open bool) int {
+	deadline := time.Now().Add(s.Daemon.ReadyTimeout)
+	for time.Now().Before(deadline) {
+		if daemon.PortOpen(port) {
+			fmt.Printf("%s is running: %s\nLog: %s\n", s.Prog, url, s.Daemon.LogFile())
+			if open {
+				OpenBrowser(url)
+			}
+			return 0
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	fmt.Fprintf(os.Stderr, "%s did not open port %d within %s. Last log lines:\n%s\n", s.Prog, port, s.Daemon.ReadyTimeout, s.Daemon.Tail(20))
+	return 1
 }
 
 // OpenBrowser opens url with the desktop's default browser.

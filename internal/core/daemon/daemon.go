@@ -107,7 +107,7 @@ func (d *Daemon) Start(port int, args []string, url string) int {
 		select {
 		case err := <-exited:
 			os.Remove(d.pidFile())
-			fmt.Fprintf(os.Stderr, "%s exited while starting (%v). Last log lines:\n%s\n", d.Name, err, d.tail(20))
+			fmt.Fprintf(os.Stderr, "%s exited while starting (%v). Last log lines:\n%s\n", d.Name, err, d.Tail(20))
 			return 1
 		case <-time.After(500 * time.Millisecond):
 		}
@@ -174,11 +174,12 @@ func (d *Daemon) Logs(follow bool) int {
 			_ = syscall.Exec(tail, []string{"tail", "-n", "50", "-f", d.LogFile()}, os.Environ())
 		}
 	}
-	fmt.Println(d.tail(50))
+	fmt.Println(d.Tail(50))
 	return 0
 }
 
-func (d *Daemon) tail(n int) string {
+// Tail returns the last n lines of the log file.
+func (d *Daemon) Tail(n int) string {
 	data, err := os.ReadFile(d.LogFile())
 	if err != nil {
 		return ""
