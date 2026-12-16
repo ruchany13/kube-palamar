@@ -137,11 +137,47 @@ ister, bağlanır ve hangi rollerin ve veritabanlarının var olduğunu gösteri
   *all*.
 - **Cells.** Hücreli servislerde bütün hücreler ya da seçtikleriniz.
 - **Admin parolası.** *Key Vault* `admin_secret`'ı vault'tan okur, *Type it* sizden ister, *Local* onu
-  pgp'nin kendi ortamındaki, `admin_password_env` ile adı verilen değişkenden alır.
+  pgp'nin kendi ortamındaki, `admin_password_env` ile adı verilen değişkenden alır, *Saved* ise bu
+  bilgisayarda kayıtlı olanı kullanır (aşağıya bakın). Önerilen kaynak Key Vault'tur.
 - **Rotate.** Var olsalar da yeni parola alması gereken roller.
 
 **Plan**, çalıştırmanın ne yapacağını hiçbir şeye dokunmadan hem cümlelerle hem de karşılığı olan komut
 satırıyla gösterir. **Run** başlatır. Prod bir ortamda önce ortamın adını yazarsınız.
+
+## Kayıtlı admin parolaları
+
+Admin parolasını sık yazıyorsanız yanındaki **Remember on this computer** kutusunu işaretleyin (Provision
+formunda ya da **Check database** penceresinde). pgp parolayı ancak giriş yapabildikten sonra kaydeder;
+yanlış yazılmış bir parola asla saklanmaz. Sonraki seferde admin parolası kaynağı olarak **Saved**'i seçin.
+
+Nereye gider:
+
+- **İşletim sisteminin anahtarlığı** (varsa varsayılan budur): macOS Keychain, Linux'ta GNOME Keyring ya
+  da KWallet'in Secret Service'i. Her sunucu bir kayıttır: servis `palamar-pgp`, hesap
+  `<env>/<admin kullanıcı>@<host>:<port>`. Bunları Keychain Access'te (macOS) ya da Seahorse'ta (GNOME) de
+  görüp silebilirsiniz.
+- **Şifreli bir dosya**, anahtarlığa ulaşılamayan yerlerde (örneğin masaüstü olmayan bir Linux sunucu):
+  `~/.local/state/pgp/passwords.enc` (ya da `$XDG_STATE_HOME/pgp/`), izni 0600. XChaCha20-Poly1305 ile,
+  bir master paroladan Argon2id ile türetilen anahtarla şifrelenir (rastgele salt; değiştirilmiş bir dosya
+  fark edilir ve reddedilir). İlk seferde pgp sizden bir master parola seçmenizi ister; yeniden
+  başlatmadan sonra bir kez sorar. pgp yalnızca türetilen anahtarı bellekte tutar ve 15 dakika
+  kullanılmazsa ya da **Lock now**'a basınca unutur. Master parola kurtarılamaz: unutursanız **Delete
+  all**'a basın ve parolaları yeniden kaydedin.
+
+`pgp.yaml`'daki `password_store` (ya da `$PGP_PASSWORD_STORE`) depoyu seçer: `auto` (varsayılan:
+anahtarlık, yoksa dosya), `keychain` ya da `file`.
+
+`~/.local/state/pgp/saved-keychain.json` ve `saved-file.json` neyin kayıtlı olduğunu (ortam, kullanıcı,
+host, port ve tarih) listeler, böylece Settings sayfası gösterebilir; hiçbir zaman parola içermezler.
+
+**Settings → Saved admin passwords** kayıtlı sunucuları adlarıyla listeler, birini ya da hepsini siler,
+dosyayı kilitler ya da açar. Kayıtlı bir parolayı yalnızca pgp okur; sayfaya asla geri gönderilmez.
+Anahtarlık kilitliyse ya da erişimi reddederse pgp bunu söyler; anahtarlığın kilidini açın (macOS'ta
+Keychain Access) ve yeniden deneyin.
+
+Her şeyi elle silmek için: anahtarlıktaki `palamar-pgp` kayıtlarını silin (macOS'ta
+`security delete-generic-password -s palamar-pgp`, kayıt kalmayana kadar tekrarlayarak), ardından
+`~/.local/state/pgp/passwords.enc` ve `~/.local/state/pgp/saved-*.json` dosyalarını silin.
 
 ## Çalıştırmalar
 
@@ -167,13 +203,20 @@ Parolalara ne olur:
 ## Güvenlik
 
 - pgp yalnızca `127.0.0.1` üzerinde dinler ve yalnızca kendi sayfasından gelen istekleri kabul eder.
-- Hiçbir parola diske ya da loga yazılmaz. Ayarlarda yalnızca host adları ve admin parolasının secret'ının
-  ya da ortam değişkeninin *adı* bulunur.
-- Yazdığınız admin parolası o çalıştırma ya da kontrol için kullanılır, sonra bırakılır.
+- Hiçbir parola diske düz metin olarak ya da loga yazılmaz. Ayarlarda yalnızca host adları ve admin
+  parolasının secret'ının ya da ortam değişkeninin *adı* bulunur.
+- Yazdığınız admin parolası o çalıştırma ya da kontrol için kullanılır, sonra bırakılır; **Remember**'ı
+  işaretlediyseniz işletim sisteminin anahtarlığına ya da şifreli dosyaya şifreli olarak kaydedilir
+  ([Kayıtlı admin parolaları](#kayıtlı-admin-parolaları)) ve sayfaya asla geri gönderilmez.
 - pgp sizin Azure yetkilerinizle ve PostgreSQL'de admin kullanıcının haklarıyla çalışır.
 
 ## Sorun giderme
 
+- **"the OS keychain is locked, refused access or is not available":** anahtarlığın kilidini açın (macOS:
+  Keychain Access; GNOME: Seahorse) ya da sistem sorduğunda pgp'ye izin verin. Masaüstü oturumu olmayan
+  bir Linux makinede SSH üzerinden Secret Service yoktur: `password_store: file` ayarlayın.
+- **"No admin password is saved for …":** anahtar host ve portu içerir, yani sunucu adresi değişince
+  parolanın yeniden kaydedilmesi gerekir. **Remember** işaretliyken bir kez yazın.
 - **"PostgreSQL 16 or newer is required":** pgp servis rollerini admin olarak yönetmek için
   `GRANT … WITH INHERIT TRUE, SET TRUE` kullanır; eski sunucularda bu yok.
 - **"the admin user needs CREATEDB and CREATEROLE":** sunucu admin'ini kullanın ya da iki yetkiyi verin.

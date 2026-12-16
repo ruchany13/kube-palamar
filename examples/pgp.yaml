@@ -1,7 +1,7 @@
 # pgp config: copy to ~/.config/palamar/pgp.yaml (or $XDG_CONFIG_HOME/palamar/pgp.yaml, or $PGP_CONFIG).
 # The ⚙ Settings page in the UI edits everything here for you; edits apply without a restart.
 # When the shared ~/.config/palamar/palamar.yaml exists, pgp reads its settings from there instead and
-# only port and hosts are read from this file.
+# only port, hosts and password_store are read from this file.
 # Never put passwords here: admin_secret is a Key Vault secret NAME, admin_password_env an env var NAME.
 
 # UI port (default 8767, or $PGP_PORT).
@@ -9,6 +9,10 @@
 
 # Extra host names allowed to reach the UI besides 127.0.0.1, localhost and *.internal (or $PGP_HOSTS).
 # hosts: [pgp.mybox.lan]
+
+# Where admin passwords saved with "Remember" go: auto (default: the OS keychain, else a file encrypted
+# with a master password), keychain or file (or $PGP_PASSWORD_STORE). See docs/pgp.md.
+# password_store: auto
 
 # The <app> of the `<app>-<env>--<scope>--<key>` secret names pgp writes.
 product: shop
