@@ -59,7 +59,7 @@ func probeContext(r run.Runner, context string) string {
 	if res.Code == 0 || res.Code == 127 {
 		return ""
 	}
-	out := strings.TrimSpace(res.Output())
+	out := probeError(res.Output())
 	if res.Code != 124 && !looksUnreachable(out) {
 		return ""
 	}
@@ -95,4 +95,17 @@ func probeContexts(r run.Runner, contexts []string) map[string]string {
 	}
 	wg.Wait()
 	return out
+}
+
+// probeError drops the client's own version lines that `kubectl version` prints before the error.
+func probeError(output string) string {
+	var keep []string
+	for _, line := range strings.Split(output, "\n") {
+		t := strings.TrimSpace(line)
+		if t == "" || strings.HasPrefix(t, "Client Version:") || strings.HasPrefix(t, "Kustomize Version:") {
+			continue
+		}
+		keep = append(keep, t)
+	}
+	return strings.Join(keep, "\n")
 }

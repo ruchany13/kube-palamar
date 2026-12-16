@@ -153,3 +153,10 @@ func TestProbeContext(t *testing.T) {
 	eq(t, s.cmd, []string{"kubectl", "version", "--request-timeout", "5s"}, "current context")
 	eq(t, unreachableMessage(""), "cluster unreachable: (current context)", "message")
 }
+
+func TestProbeErrorDropsClientVersion(t *testing.T) {
+	out := "Client Version: v1.33.9\nKustomize Version: v5.6.0\nUnable to connect to the server: dial tcp 10.0.0.1:6443: i/o timeout\n"
+	if got := probeError(out); got != "Unable to connect to the server: dial tcp 10.0.0.1:6443: i/o timeout" {
+		t.Fatalf("got %q", got)
+	}
+}
