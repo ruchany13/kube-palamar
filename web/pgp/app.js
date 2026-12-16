@@ -5,7 +5,8 @@ const S = {
   inv: null, invError: null, env: null, view: "status",
   status: null, stLoading: false, onlyMissing: false, stSel: new Set(), db: null,
   form: { scope: "service", services: new Set(), cells: new Set(), rotate: "", adminUser: "", pwMode: "manual",
-          adminSecret: "", q: "" },
+          adminSecret: "", q: "", remember: false },
+  saved: null, // GET /api/saved: where saved admin passwords are and their names (never the passwords)
   plan: { key: null, code: null, running: false },
   jobs: [], jobId: null, job: null, lines: [], next: 0, jobPoll: null, listPoll: null, creds: null,
   set: null,
@@ -76,7 +77,7 @@ async function setView(v) {
   for (const b of document.querySelectorAll("#views .tab")) b.classList.toggle("active", b.dataset.view === v);
   for (const name of ["status", "provision", "jobs", "settings"]) $("view-" + name).hidden = name !== v;
   $("btn-settings").classList.toggle("primary", v === "settings");
-  if (v === "settings") { openSettings(); return; }
+  if (v === "settings") { openSettings(); loadSaved(); return; }
   if (!S.inv) { showSetupNeeded(); return; }
   if (v === "status" && !S.status) loadStatus();
   if (v === "jobs") loadJobs();
@@ -209,27 +210,129 @@ async function checkDatabase() {
   const p = params();
   let password = "";
   if (p.admin_mode === "manual") {
-    password = await askPassword(`Admin password for ${p.admin_user || e.admin_user}@${e.admin_host}`);
-    if (password === null) return;
+    const r = await askPassword(`Admin password for ${p.admin_user || e.admin_user}@${e.admin_host}`);
+    if (r === null) return;
+    password = r.password;
+    p.remember = r.remember;
   }
+  if (!(await ensureUnlocked(p))) return;
   $("st-db").disabled = true;
   try {
     S.db = await api("/api/db-status", { body: { ...p, password } });
     toast("Database checked.");
+    for (const n of S.db.notes || []) toast(n, n.startsWith("WARNING"));
   } catch (err) { toast(err.message, true); }
   finally { $("st-db").disabled = false; }
+  if (p.remember) await loadSaved();
   renderStatus();
 }
 
 function askPassword(title) {
   return modal((close) => {
     const input = h("input", { type: "password", autocomplete: "off", placeholder: "password" });
-    input.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && input.value) close(input.value); });
+    const remember = S.saved ? h("input", { type: "checkbox", checked: S.form.remember }) : null;
+    const done = () => input.value && close({ password: input.value, remember: !!remember?.checked });
+    input.addEventListener("keydown", (ev) => { if (ev.key === "Enter") done(); });
     setTimeout(() => input.focus(), 0);
-    return [h("h3", {}, title), h("div", { class: "muted small" }, "Used for this check only; it is not stored."), input,
+    return [h("h3", {}, title), h("div", { class: "muted small" }, "Used for this check only, unless you tick Remember."), input,
+      remember ? h("label", { class: "check" }, remember, "Remember on this computer (saved once it logs in)") : null,
       h("div", { class: "row" }, h("div", { class: "spacer" }), h("button", { class: "btn", onclick: () => close(null) }, "Cancel"),
-        h("button", { class: "btn primary", onclick: () => input.value && close(input.value) }, "Check"))];
+        h("button", { class: "btn primary", onclick: done }, "Check"))];
   });
+}
+
+// ---- saved admin passwords ----------------------------------------------------------
+async function loadSaved() {
+  try { S.saved = await api("/api/saved"); } catch { S.saved = null; }
+  renderForm();
+  if (S.view === "settings") renderSaved();
+}
+
+const savedKey = (p) => {
+  const e = envObj();
+  return `${e.name}/${p.admin_user || e.admin_user}@${e.admin_host}:${e.admin_port}`;
+};
+const savedEntry = (p) => S.saved?.entries.find((x) => x.key === savedKey(p));
+const storeName = () => S.saved?.store === "file" ? "the encrypted file" : "the OS keychain";
+
+// ensureUnlocked asks for the master password when the encrypted file is locked and p needs it.
+async function ensureUnlocked(p) {
+  if (!S.saved || S.saved.store !== "file" || !(p.admin_mode === "saved" || p.remember)) return true;
+  await loadSaved();
+  if (!S.saved?.locked) return true;
+  return unlockSaved();
+}
+
+async function unlockSaved() {
+  const create = !S.saved.file_exists;
+  const master = await modal((close) => {
+    const a = h("input", { type: "password", autocomplete: "off", placeholder: "master password" });
+    const b = create ? h("input", { type: "password", autocomplete: "off", placeholder: "the same again" }) : null;
+    const msg = h("div", { class: "muted small" });
+    const done = () => {
+      if (!a.value) return;
+      if (create && a.value.length < 8) { msg.textContent = "At least 8 characters."; return; }
+      if (create && a.value !== b.value) { msg.textContent = "The two do not match."; return; }
+      close(a.value);
+    };
+    for (const i of [a, b].filter(Boolean)) i.addEventListener("keydown", (ev) => { if (ev.key === "Enter") done(); });
+    setTimeout(() => a.focus(), 0);
+    return [h("h3", {}, create ? "Choose a master password" : "Unlock saved passwords"),
+      h("div", { class: "muted small" }, create
+        ? "Saved admin passwords go to a file encrypted with this master password (no OS keychain is used). pgp keeps the key in memory only and forgets it after "
+          + `${S.saved.idle_minutes} minutes without use. It cannot be recovered; if you forget it, delete all saved passwords and save them again.`
+        : `The saved admin passwords are in ${S.saved.file}, encrypted with your master password. It stays unlocked until ${S.saved.idle_minutes} minutes without use.`),
+      a, b, msg,
+      h("div", { class: "row" }, h("div", { class: "spacer" }), h("button", { class: "btn", onclick: () => close(null) }, "Cancel"),
+        h("button", { class: "btn primary", onclick: done }, create ? "Create" : "Unlock"))];
+  });
+  if (master === null) return false;
+  try {
+    S.saved = await api("/api/saved/unlock", { body: { master } });
+    toast("Saved passwords unlocked.");
+    renderForm();
+    if (S.view === "settings") renderSaved();
+    return true;
+  } catch (err) { toast(err.message, true); return false; }
+}
+
+function renderSaved() {
+  const box = $("saved-section");
+  if (!box) return;
+  const st = S.saved;
+  const head = h("h3", {}, "Saved admin passwords");
+  if (!st) { fill(box, head, h("p", { class: "muted" }, "Saved passwords are not available.")); return; }
+  const del = async (q, what) => {
+    const ok = await modal((close) => [h("h3", {}, `Delete ${what}?`),
+      h("div", {}, st.store === "file" && q === "all=1" ? `The encrypted file ${st.file} is deleted, with every password in it.` : `It is removed from ${storeName()}.`),
+      h("div", { class: "row" }, h("div", { class: "spacer" }), h("button", { class: "btn", onclick: () => close(false) }, "Cancel"),
+        h("button", { class: "btn danger", onclick: () => close(true) }, "Delete"))]);
+    if (!ok) return;
+    if (st.store === "file" && st.locked && q !== "all=1" && !(await unlockSaved())) return;
+    try { S.saved = await api("/api/saved?" + q, { method: "DELETE" }); toast(`Deleted ${what}.`); }
+    catch (err) { toast(err.message, true); }
+    renderSaved(); renderForm();
+  };
+  const where = st.store === "file"
+    ? ["An encrypted file, opened with your master password: ", h("code", {}, st.file), st.file_exists ? (st.locked ? " · locked" : " · unlocked") : " · not created yet"]
+    : ["The OS keychain (macOS Keychain, or GNOME Keyring / KWallet on Linux), service ", h("code", {}, "palamar-pgp"), "."];
+  fill(box, head,
+    h("p", { class: "muted" }, "Tick Remember when you type an admin password and it is saved here once it logs in; then pick Saved as the admin password source. ",
+      "pgp reads it on the server side only: it never comes back to this page. Key Vault stays the recommended source."),
+    st.note ? h("div", { class: "note" }, st.note) : null,
+    st.error ? h("div", { class: "note err" }, st.error) : null,
+    h("div", { class: "muted small" }, ...where),
+    st.entries.length
+      ? h("table", { class: "svc-table" }, h("thead", {}, h("tr", {}, h("th", {}, "environment"), h("th", {}, "admin"), h("th", {}, "server"), h("th", {}, "saved"), h("th"))),
+          h("tbody", {}, st.entries.map((x) => h("tr", {}, h("td", {}, x.env), h("td", { class: "mono" }, x.user), h("td", { class: "mono" }, `${x.host}:${x.port}`),
+            h("td", { class: "muted small" }, new Date(x.saved).toLocaleString()),
+            h("td", {}, h("button", { class: "btn ghost sm", onclick: () => del("key=" + encodeURIComponent(x.key), `the password of ${x.key}`) }, "Delete"))))))
+      : h("p", { class: "muted small" }, "Nothing saved."),
+    h("div", { class: "row" },
+      st.store === "file" && st.file_exists ? (st.locked
+        ? h("button", { class: "btn sm", onclick: unlockSaved }, "Unlock")
+        : h("button", { class: "btn sm", onclick: async () => { S.saved = await api("/api/saved/lock", { body: {} }); renderSaved(); renderForm(); } }, "Lock now")) : null,
+      st.entries.length || st.file_exists ? h("button", { class: "btn sm danger", onclick: () => del("all=1", "all saved passwords") }, "Delete all") : null));
 }
 
 // ---- Provision form -----------------------------------------------------------
@@ -259,6 +362,7 @@ function params() {
     cells: anyCellService() ? S.inv.cells.filter((c) => f.cells.has(c)) : [],
     rotate: splitList(f.rotate), admin_user: f.adminUser.trim(), admin_mode: f.pwMode,
     admin_secret: f.pwMode === "vault" ? f.adminSecret.trim() : "",
+    remember: f.pwMode === "manual" && f.remember && !!S.saved,
   };
 }
 
@@ -268,7 +372,7 @@ function renderForm() {
   for (const b of $("f-scope").children) b.classList.toggle("active", b.dataset.v === f.scope);
   for (const b of $("f-pw-mode").children) {
     b.classList.toggle("active", b.dataset.v === f.pwMode);
-    b.hidden = b.dataset.v === "vault" && !S.inv.key_vault;
+    b.hidden = (b.dataset.v === "vault" && !S.inv.key_vault) || (b.dataset.v === "saved" && !S.saved);
   }
   $("f-scope-help").textContent = {
     service: "Only the picked services. The otel_reader role must already exist on the server.",
@@ -297,6 +401,16 @@ function renderForm() {
   $("f-admin-secret").hidden = f.pwMode !== "vault";
   $("f-password").hidden = f.pwMode !== "manual";
   $("f-local-help").hidden = f.pwMode !== "local";
+  $("f-remember-wrap").hidden = f.pwMode !== "manual" || !S.saved;
+  $("f-remember").checked = f.remember;
+  const help = $("f-saved-help");
+  help.hidden = f.pwMode !== "saved" || !S.saved;
+  if (!help.hidden && envObj()) {
+    const p = params(), x = savedEntry(p);
+    help.textContent = x
+      ? `Saved in ${storeName()} as ${x.key} (${new Date(x.saved).toLocaleDateString()}).${S.saved.store === "file" && S.saved.locked ? " Locked: you are asked for the master password." : ""}`
+      : `Nothing is saved for ${savedKey(p)}. Type it once with Remember ticked.`;
+  }
   updateRunButton();
 }
 
@@ -350,6 +464,8 @@ async function runJob() {
   const e = envObj();
   const password = $("f-password").value;
   if (p.admin_mode === "manual" && !password) { toast("Type the admin password.", true); return; }
+  if (p.admin_mode === "saved" && S.saved && !savedEntry(p)) { toast(`Nothing is saved for ${savedKey(p)}.`, true); return; }
+  if (!(await ensureUnlocked(p))) return;
   const confirm = await modal((close) => {
     const input = e.prod ? h("input", { type: "text", placeholder: e.name, autocomplete: "off" }) : null;
     const go = h("button", { class: "btn " + (e.prod ? "danger" : "primary"), disabled: e.prod,
@@ -373,6 +489,7 @@ async function runJob() {
   try {
     const job = await api("/api/jobs", { body: { ...p, password }, confirm });
     $("f-password").value = "";
+    if (p.remember) setTimeout(loadSaved, 3000);
     S.plan = { key: null, code: null, running: false };
     updateRunButton();
     S.status = null;
@@ -650,7 +767,9 @@ function renderSettings() {
         h("button", { class: "btn sm", onclick: () => { d.services.push({ role: "", kv_scope: "", cells: false, cell_extra_scopes: [] }); rerender(); } }, "+ Service"),
         h("div", { class: "set-row" }, h("label", {}, "Cells (one per line)", h("textarea", { rows: 4, spellcheck: "false",
           oninput: (e) => { d.cells = splitList(e.target.value); changed(); } }, d.cells.join("\n")))))),
+    h("section", { class: "set-section", id: "saved-section" }),
   );
+  renderSaved();
   changed();
 }
 
@@ -697,6 +816,7 @@ async function loadInventory() {
   if (S.inv) {
     if (!S.inv.envs.some((e) => e.name === S.env)) S.env = (S.inv.envs.find((e) => !e.prod) || S.inv.envs[0]).name;
     S.form.pwMode = S.inv.key_vault ? "vault" : (S.form.pwMode === "vault" ? "manual" : S.form.pwMode);
+    if (S.form.pwMode === "manual" && S.saved && savedEntry({ admin_user: S.form.adminUser.trim() })) S.form.pwMode = "saved";
     S.status = null; S.db = null;
     restoreViews();
     applyEnvDefaults();
@@ -724,6 +844,7 @@ function bindViews() {
   $("f-rotate").addEventListener("input", (e) => { S.form.rotate = e.target.value; updateRunButton(); });
   $("f-admin-user").addEventListener("input", (e) => { S.form.adminUser = e.target.value; updateRunButton(); });
   $("f-admin-secret").addEventListener("input", (e) => { S.form.adminSecret = e.target.value; updateRunButton(); });
+  $("f-remember").addEventListener("change", (e) => { S.form.remember = e.target.checked; updateRunButton(); });
   $("f-plan").addEventListener("click", runPlan);
   $("f-run").addEventListener("click", runJob);
 }
@@ -733,6 +854,7 @@ async function init() {
   for (const b of document.querySelectorAll("#views .tab")) b.addEventListener("click", () => setView(b.dataset.view));
   $("btn-settings").addEventListener("click", () => setView(S.view === "settings" ? "status" : "settings"));
   bindViews();
+  try { S.saved = await api("/api/saved"); } catch { S.saved = null; }
   await loadInventory();
   setView(S.inv ? "status" : "settings");
   loadJobs();

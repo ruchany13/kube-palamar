@@ -137,11 +137,47 @@ The **Provision** tab builds a run:
 - **Scope.** *Service* for the services you tick, *infra* for `otel_reader` only, *all* for everything.
 - **Cells.** For cell services, all cells or the ones you pick.
 - **Admin password.** *Key Vault* reads `admin_secret` from the vault, *Type it* asks for it, *Local*
-  takes it from the environment variable named by `admin_password_env` in pgp's own environment.
+  takes it from the environment variable named by `admin_password_env` in pgp's own environment, and
+  *Saved* uses the one saved on this computer (see below). Key Vault is the recommended source.
 - **Rotate.** Roles that should get a new password even though they exist.
 
 **Plan** shows what the run will do, in words and as the equivalent command line, without touching
 anything. **Run** starts it. On a production environment you type the environment's name first.
+
+## Saved admin passwords
+
+If you type the admin password often, tick **Remember on this computer** next to it (on the Provision
+form or in the **Check database** dialog). pgp saves it only after it has logged in, so a mistyped
+password is never kept. Next time pick **Saved** as the admin password source.
+
+Where it goes:
+
+- **The OS keychain** (the default when there is one): the macOS Keychain, or on Linux the Secret
+  Service of GNOME Keyring or KWallet. Each server is one item, service `palamar-pgp`, account
+  `<env>/<admin user>@<host>:<port>`. You can see and delete them in Keychain Access (macOS) or Seahorse
+  (GNOME) as well.
+- **An encrypted file**, where no keychain can be reached (for example a Linux server without a desktop):
+  `~/.local/state/pgp/passwords.enc` (or `$XDG_STATE_HOME/pgp/`), mode 0600. It is encrypted with
+  XChaCha20-Poly1305, with a key derived from a master password with Argon2id (random salt; a changed
+  file is detected and refused). The first time, pgp asks you to choose the master password; after a
+  restart it asks for it once. pgp keeps only the derived key, in memory, and forgets it after 15 minutes
+  without use or when you press **Lock now**. The master password cannot be recovered: if you forget it,
+  press **Delete all** and save the passwords again.
+
+`password_store` in `pgp.yaml` (or `$PGP_PASSWORD_STORE`) picks the store: `auto` (the default: the
+keychain, else the file), `keychain` or `file`.
+
+`~/.local/state/pgp/saved-keychain.json` and `saved-file.json` list what is saved (environment, user,
+host, port and date) so the Settings page can show it; they never hold a password.
+
+**Settings → Saved admin passwords** lists the saved servers by name, deletes one or all, and locks or
+unlocks the file. A saved password is read only by pgp itself; it never travels back to the page. If the
+keychain is locked or refuses access, pgp says so; unlock the keychain (on macOS, Keychain Access) and try
+again.
+
+To remove everything by hand: delete the `palamar-pgp` items in the keychain
+(`security delete-generic-password -s palamar-pgp` on macOS, repeated until none are left), and delete
+`~/.local/state/pgp/passwords.enc` and `~/.local/state/pgp/saved-*.json`.
 
 ## Runs
 
@@ -167,13 +203,20 @@ Run logs are kept in `~/.local/state/pgp/jobs/` and never contain a password.
 ## Security
 
 - pgp listens only on `127.0.0.1` and accepts requests only from its own page.
-- No password is written to disk or to a log. The settings hold only host names and the *name* of the
-  admin password's secret or environment variable.
-- The admin password you type is used for that run or check and then dropped.
+- No password is written to disk in plain text or to a log. The settings hold only host names and the
+  *name* of the admin password's secret or environment variable.
+- The admin password you type is used for that run or check and then dropped, unless you tick
+  **Remember**: then it is saved encrypted in the OS keychain or the encrypted file (see
+  [Saved admin passwords](#saved-admin-passwords)), and never sent back to the page.
 - pgp acts with your Azure permissions and with the admin user's rights in PostgreSQL.
 
 ## Troubleshooting
 
+- **"the OS keychain is locked, refused access or is not available":** unlock the keychain (macOS:
+  Keychain Access; GNOME: Seahorse) or allow pgp when the system asks. Over SSH on a Linux machine
+  without a desktop session there is no Secret Service: set `password_store: file`.
+- **"No admin password is saved for …":** the key holds the host and port, so a changed server address
+  needs the password saved again. Type it once with **Remember** ticked.
 - **"PostgreSQL 16 or newer is required":** pgp uses `GRANT … WITH INHERIT TRUE, SET TRUE` to manage the
   service roles as the admin; older servers don't have it.
 - **"the admin user needs CREATEDB and CREATEROLE":** use the server admin, or grant both.

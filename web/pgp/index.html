@@ -78,10 +78,14 @@
             <button data-v="vault">Key Vault</button>
             <button data-v="manual" class="active">Type it</button>
             <button data-v="local">Local</button>
+            <button data-v="saved" title="The admin password saved on this computer (OS keychain or encrypted file)">Saved</button>
           </div>
         </div>
         <input type="text" id="f-admin-secret" class="mono" autocomplete="off" placeholder="Key Vault secret name">
         <input type="password" id="f-password" autocomplete="new-password" placeholder="Admin password (kept in memory for this run only)">
+        <label class="check" id="f-remember-wrap" title="Saved encrypted in the OS keychain (or pgp's encrypted file) once it has logged in; never sent back to the browser">
+          <input type="checkbox" id="f-remember"> Remember on this computer</label>
+        <div class="muted small" id="f-saved-help" hidden></div>
         <div class="muted small" id="f-local-help" hidden></div>
       </div>
       <div class="row actions">
