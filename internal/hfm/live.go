@@ -18,7 +18,7 @@ import (
 var chartVersionRE = regexp.MustCompile(`^(.+?)-(v?\d[0-9A-Za-z.+_-]*)$`)
 
 // Worst first: the definition summary takes the first state present among its installations.
-var liveSeverity = []string{"error", "missing", "failed", "drift", "pending", "unknown", "ok"}
+var liveSeverity = []string{"error", "unreachable", "missing", "failed", "drift", "pending", "unknown", "ok"}
 
 // SplitChart splits a helm list "chart" column (name-version).
 func SplitChart(chart, expected string) (string, string) {
@@ -57,9 +57,10 @@ func localChartMeta(base, chart string) (string, string) {
 }
 
 type contextScan struct {
-	At       float64
-	Error    *string
-	Releases map[[2]string]map[string]any
+	At          float64
+	Error       *string
+	Unreachable bool // the API server did not answer (as opposed to helm failing on a reachable cluster)
+	Releases    map[[2]string]map[string]any
 }
 
 // LiveStatus is the read-only cluster status: deployed chart version per installation (helm list).
@@ -95,6 +96,13 @@ func (l *LiveStatus) AllContexts() []string {
 }
 
 func (l *LiveStatus) fetch(context string) *contextScan {
+	fail := func(msg string, unreachable bool) *contextScan {
+		return &contextScan{At: now(), Error: &msg, Unreachable: unreachable, Releases: map[[2]string]map[string]any{}}
+	}
+	// helm list has no request timeout of its own and hangs for a minute on a cluster that is down.
+	if why := probeContext(l.runner, context); why != "" {
+		return fail(unreachableMessage(context)+": "+firstLine(why), true)
+	}
 	cmd := []string{"helm", "list", "-A"}
 	if context != "" {
 		cmd = append(cmd, "--kube-context", context)
@@ -102,20 +110,17 @@ func (l *LiveStatus) fetch(context string) *contextScan {
 	cmd = append(cmd, "--max", "5000", "-o", "json")
 	res := l.runner.Run(cmd, "", 60*time.Second)
 	code, out := res.Code, res.Stdout
-	fail := func(msg string) *contextScan {
-		return &contextScan{At: now(), Error: &msg, Releases: map[[2]string]map[string]any{}}
-	}
 	if code != 0 {
 		msg := tailStr(strings.TrimSpace(res.Output()), 500)
 		if msg == "" {
 			msg = "helm list failed."
 		}
-		return fail(msg)
+		return fail(msg, code == 124 || looksUnreachable(msg))
 	}
 	var items []map[string]any
 	if i := strings.Index(out, "["); i >= 0 {
 		if err := json.Unmarshal([]byte(out[i:]), &items); err != nil {
-			return fail("Could not parse helm list output.")
+			return fail("Could not parse helm list output.", false)
 		}
 	}
 	scan := &contextScan{At: now(), Releases: map[[2]string]map[string]any{}}
@@ -214,7 +219,7 @@ func (l *LiveStatus) Report() map[string]any {
 	}
 	ctxOut := map[string]any{}
 	for c, v := range contexts {
-		ctxOut[c] = map[string]any{"at": v.At, "error": v.Error}
+		ctxOut[c] = map[string]any{"at": v.At, "error": v.Error, "unreachable": v.Unreachable}
 	}
 	return map[string]any{"contexts": ctxOut, "definitions": defs}
 }
@@ -258,6 +263,9 @@ func installationRow(d *Definition, inst *Installation, ctx *contextScan, base s
 	}
 	if ctx.Error != nil {
 		row["state"], row["error"] = "error", *ctx.Error
+		if ctx.Unreachable {
+			row["state"] = "unreachable"
+		}
 		return row
 	}
 	item := ctx.Releases[[2]string{inst.Namespace, inst.Name}]

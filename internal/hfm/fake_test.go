@@ -111,10 +111,13 @@ type fakeCli struct {
 	chartDeps   map[chartRef][]map[string]string
 	contextMap  map[string]string // rewrites kubeContext values in build output (moves releases)
 	buildFail   map[string]bool   // environments whose helmfile build fails
+	down        map[string]bool   // kube contexts whose API server does not answer
 }
 
+const dialTimeout = "Unable to connect to the server: dial tcp 10.0.0.2:6443: i/o timeout"
+
 func newFakeCli() *fakeCli {
-	return &fakeCli{diffByEnv: map[string][]string{}, helmList: map[string][]map[string]any{},
+	return &fakeCli{diffByEnv: map[string][]string{}, helmList: map[string][]map[string]any{}, down: map[string]bool{},
 		chartValues: map[chartRef]string{}, chartDeps: map[chartRef][]map[string]string{}}
 }
 
@@ -199,7 +202,15 @@ func (f *fakeCli) run(cmd []string) (int, string) {
 			ns = "monitoring"
 		}
 		return 0, jsonText([]map[string]any{{"name": name, "namespace": ns, "installed": true}})
+	case prefix(cmd, "kubectl") && has(cmd, "version"):
+		if f.down[argAfter(cmd, "--context")] {
+			return 1, dialTimeout
+		}
+		return 0, "Server Version: v1.30.0"
 	case prefix(cmd, "helm", "list"):
+		if f.down[argAfter(cmd, "--kube-context")] {
+			return 1, "Kubernetes cluster unreachable: " + dialTimeout
+		}
 		items, ok := f.helmList[argAfter(cmd, "--kube-context")]
 		if !ok || items == nil {
 			return 1, "Kubernetes cluster unreachable"
@@ -239,6 +250,13 @@ func (f *fakeCli) run(cmd []string) (int, string) {
 
 func (f *fakeCli) Stream(cmd []string, cwd string, onLine func(string), onStart func(run.Process)) int {
 	f.record(cmd)
+	f.mu.Lock()
+	down := f.down[testEnvs[argAfter(cmd, "-e")][0]]
+	f.mu.Unlock()
+	if down { // the real helmfile would hang here for up to a minute
+		onLine("Error: " + dialTimeout)
+		return 1
+	}
 	if has(cmd, "apply") {
 		onLine("UPDATED RELEASES:")
 		f.mu.Lock()

@@ -350,7 +350,7 @@ func TestLiveStatusShowsClusterDrift(t *testing.T) {
 		t.Fatal("c2 error expected")
 	}
 	defs := defsOf(t, rep2)
-	eq(t, defs["1"]["state"], "error", "c2 unreachable")
+	eq(t, defs["1"]["state"], "unreachable", "c2 unreachable")
 	eq(t, defs["0"]["state"], "drift", "c1 cache kept")
 }
 

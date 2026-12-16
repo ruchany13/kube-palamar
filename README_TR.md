@@ -83,7 +83,8 @@ düzelttikten sonra **↻ Retry**, palamar'ı yeniden başlatmadan tekrar dener.
 
 Her aracın ihtiyacı:
 
-- hfm: `helmfile`, `helm`, `helm-diff` eklentisi ve kube context'leriniz.
+- hfm: `helmfile`, `helm`, `helm-diff` eklentisi ve kube context'leriniz. `kubectl` isteğe bağlı;
+  varsa hfm cevap vermeyen cluster'ları zaman aşımını beklemeden atlar.
 - kvm: Azure CLI ve `az login`. `kubectl` isteğe bağlı.
 - pgp: PostgreSQL sunucularınıza ağ erişimi. Azure yalnızca Key Vault'u açarsanız.
 

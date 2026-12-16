@@ -540,6 +540,55 @@ func (m *JobManager) prepare(job *Job) error {
 	return PrepareRepos(m.runner, repos, snap.Repositories, m.logf(job))
 }
 
+// prepareAndProbe prepares repos while checking each kube context of the job once; runs on unreachable
+// contexts are marked as errors right away, so they never wait for the long helmfile timeout. The result is
+// kept for this job only: a cluster that comes back is used by the next job.
+func (m *JobManager) prepareAndProbe(job *Job) error {
+	m.mu.Lock()
+	contexts := make([]string, len(job.Runs))
+	for i, r := range job.Runs {
+		contexts[i] = r.Context
+	}
+	m.mu.Unlock()
+	probed := make(chan map[string]string, 1)
+	go func() { probed <- probeContexts(m.runner, contexts) }()
+	err := m.prepare(job)
+	unreachable := <-probed
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	down := map[string]bool{}
+	for c := range unreachable {
+		down[c] = true
+	}
+	var names []string
+	for _, c := range sortedKeys(down) {
+		job.Log = append(job.Log, unreachableMessage(c)+": "+firstLine(unreachable[c]))
+		names = append(names, contextName(c))
+	}
+	if len(names) > 0 {
+		job.setError(fmt.Sprintf("Cluster unreachable: %s. Its targets were not run.", strings.Join(names, ", ")))
+	}
+	for _, r := range job.Runs {
+		why, ok := unreachable[r.Context]
+		if !ok || r.Status != "pending" {
+			continue
+		}
+		r.Status = "error"
+		r.Command = run.CommandText(probeCommand(r.Context))
+		r.Started, r.Finished = fptr(now()), fptr(now())
+		r.output = append([]string{"Error: " + unreachableMessage(r.Context)}, strings.Split(why, "\n")...)
+	}
+	return nil
+}
+
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(s, "\n")
+	return strings.TrimSpace(line)
+}
+
 func (m *JobManager) execute(job *Job, r *Run, args []string) int {
 	cmd := m.state.Helmfile(r.Env, append([]string{"-l", r.Selector}, args...)...)
 	m.mu.Lock()
@@ -589,7 +638,7 @@ func (m *JobManager) diff(job *Job) {
 	m.mu.Lock()
 	job.Status = "running"
 	m.mu.Unlock()
-	if err := m.prepare(job); err != nil {
+	if err := m.prepareAndProbe(job); err != nil {
 		m.mu.Lock()
 		job.setError(err.Error())
 		m.mu.Unlock()
@@ -597,6 +646,12 @@ func (m *JobManager) diff(job *Job) {
 		return
 	}
 	one := func(r *Run) {
+		m.mu.Lock()
+		done := r.Status != "pending" // cluster unreachable
+		m.mu.Unlock()
+		if done {
+			return
+		}
 		if m.cancelled(job) {
 			m.mu.Lock()
 			r.Status = "cancelled"
@@ -669,11 +724,26 @@ func (m *JobManager) apply(job *Job) {
 		m.mu.Unlock()
 		m.finish(job, "error")
 	}
-	if err := m.prepare(job); err != nil {
+	if err := m.prepareAndProbe(job); err != nil {
 		fail(err)
 		return
 	}
+	// An unreachable cluster only fails its own installations; the others still run in order.
+	m.mu.Lock()
+	var unreachable []string
 	for _, r := range job.Runs {
+		if r.Status == "error" {
+			unreachable = append(unreachable, r.Env+"/"+r.Name)
+		}
+	}
+	m.mu.Unlock()
+	for _, r := range job.Runs {
+		m.mu.Lock()
+		done := r.Status != "pending"
+		m.mu.Unlock()
+		if done {
+			continue
+		}
 		if m.cancelled(job) {
 			m.mu.Lock()
 			r.Status = "skipped"
@@ -706,6 +776,13 @@ func (m *JobManager) apply(job *Job) {
 		r.Status = "error"
 		job.setError(fmt.Sprintf("%s/%s failed; remaining installations were skipped.", r.Env, r.Name))
 		m.skipPending(job)
+		m.mu.Unlock()
+		m.finish(job, "error")
+		return
+	}
+	if len(unreachable) > 0 {
+		m.mu.Lock()
+		job.setError(fmt.Sprintf("Cluster unreachable, not applied: %s.", strings.Join(unreachable, ", ")))
 		m.mu.Unlock()
 		m.finish(job, "error")
 		return

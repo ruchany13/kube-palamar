@@ -82,7 +82,8 @@ tries again once you have fixed it, without restarting palamar.
 
 What each tool needs:
 
-- hfm: `helmfile`, `helm`, the `helm-diff` plugin and your kube contexts.
+- hfm: `helmfile`, `helm`, the `helm-diff` plugin and your kube contexts. `kubectl` is optional; with it,
+  hfm skips clusters that do not answer instead of waiting for them to time out.
 - kvm: the Azure CLI and `az login`. `kubectl` is optional.
 - pgp: network access to your PostgreSQL servers. Azure only if you turn Key Vault on.
 

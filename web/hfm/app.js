@@ -105,7 +105,8 @@ function renderEnvFailures() {
 // ---- cluster status (helm list) ---------------------------------------------
 const LIVE = {
   ok: ["in sync", "ok", "✓"], unknown: ["installed", "ok", "✓"], drift: ["out of sync", "warn", "⚠"],
-  missing: ["missing on cluster", "err", "✗"], failed: ["helm failed", "err", "✗"], error: ["unreachable", "err", "?"],
+  missing: ["missing on cluster", "err", "✗"], failed: ["helm failed", "err", "✗"], unreachable: ["unreachable", "err", "?"],
+  error: ["status error", "err", "?"],
   pending: ["not scanned", "", "…"],
 };
 const OUT_OF_SYNC = new Set(["drift", "missing", "failed"]);
@@ -183,7 +184,10 @@ async function loadLive(refresh = false, contexts = null) {
   try {
     S.live = refresh ? await api("/api/live/refresh", { body: { contexts } }) : await api("/api/live");
     const errs = Object.entries(S.live.contexts).filter(([, c]) => c.error);
-    if (refresh && errs.length) toast(`Unreachable cluster: ${errs.map(([c]) => c).join(", ")}`, true);
+    const names = (list) => list.map(([c]) => c || "(current context)").join(", ");
+    const down = errs.filter(([, c]) => c.unreachable), failed = errs.filter(([, c]) => !c.unreachable);
+    if (refresh && down.length) toast(`Unreachable cluster: ${names(down)}`, true);
+    if (refresh && failed.length) toast(`helm list failed on: ${names(failed)}`, true);
     if (refresh && S.live.scan_error) toast(`Sync scan not started: ${S.live.scan_error}`, true);
     if (wasScanning && !S.live.scan_job && !refresh) {
       const n = S.state.definitions.filter((d) => isOutOfSync(d.index)).length;
@@ -364,7 +368,7 @@ function renderDrawer() {
         h("tr", { class: "muted" }, h("td", {}, "Env"), h("td", {}, "Cluster / namespace"),
           perRowDesired ? h("td", {}, "Helmfile") : null, h("td", {}, "On cluster"), h("td", {})),
         rows.map(({ i, l: li }) => {
-          const bad = li && (OUT_OF_SYNC.has(li.state) || li.state === "error");
+          const bad = li && (OUT_OF_SYNC.has(li.state) || li.state === "error" || li.state === "unreachable");
           return h("tr", { title: [syncLine(i), li ? instLine(li) : ""].filter(Boolean).join("\n") },
             h("td", {}, i.envs.map(envChip)),
             h("td", { class: "mono" }, i.context, h("span", { class: "muted" }, ` / ${i.namespace || "-"}`),
@@ -574,7 +578,7 @@ async function confirmApply(job, selected) {
     const go = h("button", { class: "btn primary" + (prod ? " danger-fill" : ""), disabled: prod, onclick: () => close(true) }, `Apply (${count})`);
     input.addEventListener("input", () => { go.disabled = input.value !== "PROD"; });
     return [h("h3", {}, "Confirm apply"),
-      h("p", { class: "muted" }, `${count} installation(s) will be applied sequentially (envs sharing the same diff run once per installation). On error, the rest are skipped.`),
+      h("p", { class: "muted" }, `${count} installation(s) will be applied sequentially (envs sharing the same diff run once per installation). On error, the rest are skipped; installations on an unreachable cluster fail first and the others still run.`),
       h("div", { class: "list-box" }, selected.map((g) => h("div", {}, `${g.label} [${g.envs.join(", ")}] ${summaryText(g.summary)} → ${g.targets.join(" · ")}`,
         g.prod ? " · PROD" : ""))),
       prod ? h("div", { class: "note err" }, "Includes PROD installations. Type PROD to confirm.") : null,
@@ -593,7 +597,7 @@ async function confirmApply(job, selected) {
 function clusterVersions(c) {
   const l = liveOf(c.index);
   if (!l) return h("span", { class: "muted" }, S.liveBusy ? "scanning…" : "—");
-  const bad = l.installations.filter((i) => OUT_OF_SYNC.has(i.state) || i.state === "error");
+  const bad = l.installations.filter((i) => OUT_OF_SYNC.has(i.state) || i.state === "error" || i.state === "unreachable");
   const stale = versionStaleTargets(c.index);
   return h("div", { title: l.installations.map(instLine).join("\n") }, liveBadge(OUT_OF_SYNC.has(l.state) ? "drift" : l.state),
     bad.map((i) => h("div", { class: "mono small" }, h("span", { class: "warn-text" }, i.deployed || LIVE[i.state][0]),
