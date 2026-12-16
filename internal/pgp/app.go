@@ -10,6 +10,7 @@ import (
 	"github.com/ruchany13/kube-palamar/internal/core/config"
 	"github.com/ruchany13/kube-palamar/internal/core/server"
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
+	"github.com/ruchany13/kube-palamar/internal/pgp/saved"
 )
 
 // DefaultPort is pgp's port when neither pgp.yaml nor PGP_PORT sets one.
@@ -53,5 +54,15 @@ func (t Tool) Build(hosts []string) (http.Handler, error) {
 		fmt.Printf("pgp: product %s, %d environments, %d services, Key Vault %s\n", inv.Product, len(inv.Envs), len(inv.Services), kv)
 	}
 	jobs := NewManager(PGX{}, NewAzureVault(), filepath.Join(config.StateDir("pgp"), "jobs"))
+	mode := t.Source.OwnConfig().PasswordStore
+	if m := os.Getenv("PGP_PASSWORD_STORE"); m != "" {
+		mode = m
+	}
+	st, err := saved.New(saved.Options{Mode: mode, Dir: config.StateDir("pgp")})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "pgp: saved passwords are off: %v\n", err)
+	} else {
+		jobs.Saved = st
+	}
 	return NewServer(t.Source, jobs, hosts), nil
 }

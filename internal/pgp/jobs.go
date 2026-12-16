@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ruchany13/kube-palamar/internal/core/keyvault"
+	"github.com/ruchany13/kube-palamar/internal/pgp/saved"
 )
 
 // A run provisions its steps one after another in the server process. Stopping takes effect between
@@ -168,7 +169,8 @@ func (j *Job) Done() <-chan struct{} { return j.done }
 // Manager runs one job at a time and keeps the last ones.
 type Manager struct {
 	Dialer Dialer
-	Vault  Vault // nil: Key Vault is not available
+	Vault  Vault        // nil: Key Vault is not available
+	Saved  *saved.Store // nil: passwords cannot be saved on this computer
 	Dir    string
 	TTL    time.Duration
 	mu     sync.Mutex
@@ -394,6 +396,7 @@ func (r *runner) main(password string) int {
 	}
 	r.admin = admin
 	defer admin.Close()
+	r.remember(func(format string, a ...any) { j.line(format, a...) })
 	if p.Scope == "service" {
 		ctx, cancel := context.WithTimeout(context.Background(), stepTime)
 		ok, err := admin.RoleExists(ctx, otelRole)

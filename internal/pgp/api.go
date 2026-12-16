@@ -3,14 +3,17 @@ package pgp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ruchany13/kube-palamar/internal/core/keyvault"
 	"github.com/ruchany13/kube-palamar/internal/core/server"
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
+	"github.com/ruchany13/kube-palamar/internal/pgp/saved"
 	"github.com/ruchany13/kube-palamar/web"
 )
 
@@ -150,6 +153,8 @@ func NewServer(src *Source, jobs *Manager, hosts []string) *Server {
 			return nil, server.Errf(http.StatusBadGateway, "Could not connect as %s: %v", pl.Params.AdminUser, err)
 		}
 		defer admin.Close()
+		var notes []string
+		rr.remember(func(format string, a ...any) { notes = append(notes, fmt.Sprintf(format, a...)) })
 		out := map[string]map[string]bool{}
 		check := func(role string, db bool) error {
 			if _, ok := out[role]; ok {
@@ -173,7 +178,7 @@ func NewServer(src *Source, jobs *Manager, hosts []string) *Server {
 				return nil, server.Errf(http.StatusBadGateway, "%v", err)
 			}
 		}
-		return map[string]any{"env": pl.Env.Name, "roles": out}, nil
+		return map[string]any{"env": pl.Env.Name, "roles": out, "notes": notes}, nil
 	})
 
 	h("POST /api/plan", http.StatusBadRequest, func(r *http.Request) (any, error) {
@@ -290,6 +295,69 @@ func NewServer(src *Source, jobs *Manager, hosts []string) *Server {
 		return map[string]any{"path": legacy, "config": v}, nil
 	})
 
+	// ---- saved admin passwords: names only; a saved password never goes back to the browser ----
+	store := func() (*saved.Store, error) {
+		if jobs.Saved == nil {
+			return nil, server.Errf(http.StatusNotImplemented, "Saved passwords are not available.")
+		}
+		return jobs.Saved, nil
+	}
+	h("GET /api/saved", http.StatusInternalServerError, func(*http.Request) (any, error) {
+		st, err := store()
+		if err != nil {
+			return nil, err
+		}
+		return st.Status(), nil
+	})
+	h("POST /api/saved/unlock", http.StatusInternalServerError, func(r *http.Request) (any, error) {
+		st, err := store()
+		if err != nil {
+			return nil, err
+		}
+		var body struct {
+			Master string `json:"master"`
+		}
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		err = st.Unlock(body.Master)
+		body.Master = ""
+		if err != nil {
+			return nil, invalid("%s", sentence(err))
+		}
+		return st.Status(), nil
+	})
+	h("POST /api/saved/lock", http.StatusInternalServerError, func(*http.Request) (any, error) {
+		st, err := store()
+		if err != nil {
+			return nil, err
+		}
+		st.Lock()
+		return st.Status(), nil
+	})
+	h("DELETE /api/saved", http.StatusInternalServerError, func(r *http.Request) (any, error) {
+		st, err := store()
+		if err != nil {
+			return nil, err
+		}
+		q := r.URL.Query()
+		switch {
+		case q.Get("all") == "1" || q.Get("all") == "true":
+			err = st.DeleteAll()
+		case saved.ValidKey(q.Get("key")):
+			err = st.Delete(q.Get("key"))
+		default:
+			return nil, server.BadRequest("Give key=<env>/<user>@<host>:<port> or all=1.")
+		}
+		if errors.Is(err, saved.ErrLocked) {
+			return nil, server.Conflict("%s", sentence(err))
+		}
+		if err != nil {
+			return nil, server.Errf(http.StatusBadGateway, "%s", sentence(err))
+		}
+		return st.Status(), nil
+	})
+
 	ui := web.Sub("pgp")
 	mux.Handle("GET /static/", http.StripPrefix("/static/", server.Static(ui)))
 	mux.Handle("GET /kit/", http.StripPrefix("/kit/", server.Static(web.Sub("kit"))))
@@ -319,6 +387,21 @@ func (r *runner) adminPassword(typed string) (string, error) {
 			return "", errors.New("Type the admin password.")
 		}
 		return typed, nil
+	case ModeSaved:
+		if r.m.Saved == nil {
+			return "", errors.New("Saved passwords are not available.")
+		}
+		key := r.plan.SavedKey()
+		v, err := r.m.Saved.Get(key)
+		switch {
+		case errors.Is(err, saved.ErrNotFound):
+			return "", errors.New("No admin password is saved for " + key + ". Type it once with Remember ticked.")
+		case errors.Is(err, saved.ErrLocked):
+			return "", errors.New("The saved passwords are locked: unlock them with the master password (Settings, Saved passwords).")
+		case err != nil:
+			return "", errors.New("Could not read the saved admin password: " + sentence(err))
+		}
+		return v, nil
 	}
 	if e.AdminPasswordEnv != "" {
 		if v := os.Getenv(e.AdminPasswordEnv); v != "" {
@@ -327,4 +410,39 @@ func (r *runner) adminPassword(typed string) (string, error) {
 		return "", errors.New("$" + e.AdminPasswordEnv + " is empty in the environment pgp runs in.")
 	}
 	return "", nil
+}
+
+// remember saves a typed admin password that has just logged in, when the form asked for it. A failure
+// is reported through note and does not stop the run.
+func (r *runner) remember(note func(format string, a ...any)) {
+	p := r.plan.Params
+	if p.AdminMode != ModeManual || !p.Remember || r.pw == "" {
+		return
+	}
+	if r.m.Saved == nil {
+		note("WARNING: the admin password was not saved: saved passwords are not available.")
+		return
+	}
+	if err := r.m.Saved.Put(r.plan.SavedEntry(), r.pw); err != nil {
+		note("WARNING: the admin password was not saved: %s", sentence(err))
+		return
+	}
+	where := "the OS keychain"
+	if r.m.Saved.Kind() == saved.KindFile {
+		where = "the encrypted file"
+	}
+	note("Admin password saved in %s as %s.", where, r.plan.SavedKey())
+}
+
+// sentence starts err's message with a capital letter and ends it with a full stop.
+func sentence(err error) string {
+	s := err.Error()
+	if s == "" {
+		return s
+	}
+	s = strings.ToUpper(s[:1]) + s[1:]
+	if !strings.HasSuffix(s, ".") {
+		s += "."
+	}
+	return s
 }

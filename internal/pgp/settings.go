@@ -10,12 +10,15 @@ import (
 )
 
 // FileConfig is ~/.config/palamar/pgp.yaml. Without the shared palamar.yaml it holds everything; with
-// it, only port and hosts are read from here.
+// it, only port, hosts and password_store are read from here.
 type FileConfig struct {
-	Port         int      `yaml:"port,omitempty"`
-	Hosts        []string `yaml:"hosts,omitempty"`
-	shared.PGP   `yaml:",inline"`
-	Environments shared.Envs `yaml:"environments,omitempty"`
+	Port  int      `yaml:"port,omitempty"`
+	Hosts []string `yaml:"hosts,omitempty"`
+	// PasswordStore is where saved admin passwords go: auto (the OS keychain, else the encrypted
+	// file), keychain or file. $PGP_PASSWORD_STORE overrides it.
+	PasswordStore string `yaml:"password_store,omitempty"`
+	shared.PGP    `yaml:",inline"`
+	Environments  shared.Envs `yaml:"environments,omitempty"`
 }
 
 // Source is pgp's settings: the shared file when it exists, otherwise pgp.yaml.
@@ -107,7 +110,7 @@ func (s *Source) Save(v shared.PGPView, base string) error {
 		return s.Shared.Update(base, func(c *shared.Config) error { return c.ApplyPGP(v) })
 	}
 	cur := s.OwnConfig()
-	out := FileConfig{Port: cur.Port, Hosts: cur.Hosts, PGP: v.PGP, Environments: v.Envs}
+	out := FileConfig{Port: cur.Port, Hosts: cur.Hosts, PasswordStore: cur.PasswordStore, PGP: v.PGP, Environments: v.Envs}
 	err := config.SaveYAML(s.Own.Path, settingsHeader, out, base)
 	if errors.Is(err, config.ErrChanged) {
 		return &shared.Invalid{Msg: s.Own.Path + " changed since the page was loaded; reload the Settings page and try again."}

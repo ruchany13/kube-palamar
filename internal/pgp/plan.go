@@ -7,6 +7,7 @@ import (
 
 	"github.com/ruchany13/kube-palamar/internal/core/eso"
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
+	"github.com/ruchany13/kube-palamar/internal/pgp/saved"
 )
 
 // Admin password sources.
@@ -14,6 +15,7 @@ const (
 	ModeVault  = "vault"  // read from Key Vault (admin_secret)
 	ModeManual = "manual" // typed in; lives only in memory for the run
 	ModeLocal  = "local"  // the env var named by admin_password_env, else PGPASSWORD or ~/.pgpass
+	ModeSaved  = "saved"  // saved on this computer (OS keychain or the encrypted file), see package saved
 )
 
 var scopes = []string{"all", "infra", "service"}
@@ -28,6 +30,8 @@ type Params struct {
 	AdminUser   string   `json:"admin_user"`
 	AdminMode   string   `json:"admin_mode"`
 	AdminSecret string   `json:"admin_secret"`
+	// Remember saves a typed (manual) admin password on this computer once it has logged in.
+	Remember bool `json:"remember"`
 }
 
 // Step is one unit of work: otel_reader, <role> (one database) or <role>@<cell>.
@@ -95,9 +99,12 @@ func (p Params) Validate(inv *Inventory) (*Plan, error) {
 		if inv.KeyVault {
 			p.AdminMode = ModeVault
 		}
-	case ModeVault, ModeManual, ModeLocal:
+	case ModeVault, ModeManual, ModeLocal, ModeSaved:
 	default:
-		return nil, errf("Admin password source must be vault, manual or local.")
+		return nil, errf("Admin password source must be vault, manual, local or saved.")
+	}
+	if p.AdminMode != ModeManual {
+		p.Remember = false
 	}
 	if p.AdminMode == ModeVault {
 		if !inv.KeyVault {
@@ -192,6 +199,18 @@ func (p Params) Validate(inv *Inventory) (*Plan, error) {
 	return plan, nil
 }
 
+// SavedKey is the name the admin password is saved under on this computer.
+func (pl *Plan) SavedKey() string {
+	e := pl.Env
+	return saved.Key(e.Name, pl.Params.AdminUser, e.AdminHost, e.AdminPort)
+}
+
+// SavedEntry describes the admin password to save (no password in it).
+func (pl *Plan) SavedEntry() saved.Entry {
+	e := pl.Env
+	return saved.Entry{Env: e.Name, User: pl.Params.AdminUser, Host: e.AdminHost, Port: e.AdminPort}
+}
+
 // Rotates reports whether st gets a new password: its own role or, for a cell step, its service role.
 func (pl *Plan) Rotates(st Step) bool {
 	return has(pl.Params.Rotate, st.Role) || has(pl.Params.Rotate, st.Base)
@@ -229,6 +248,9 @@ func (pl *Plan) Summary() string {
 		parts = append(parts, "--rotate-role", strings.Join(p.Rotate, ","))
 	}
 	parts = append(parts, "--admin-user", p.AdminUser, "--admin-password", p.AdminMode)
+	if p.Remember {
+		parts = append(parts, "--remember")
+	}
 	if p.AdminSecret != "" {
 		parts = append(parts, "--admin-secret", p.AdminSecret)
 	}
@@ -279,7 +301,13 @@ func (pl *Plan) Text(inv *Inventory) string {
 	case ModeVault:
 		line("Admin password", "Key Vault (%s)", p.AdminSecret)
 	case ModeManual:
-		line("Admin password", "typed in for this run only")
+		if p.Remember {
+			line("Admin password", "typed in; saved on this computer once it logs in")
+		} else {
+			line("Admin password", "typed in for this run only")
+		}
+	case ModeSaved:
+		line("Admin password", "saved on this computer (%s)", pl.SavedKey())
 	case ModeLocal:
 		if e.AdminPasswordEnv != "" {
 			line("Admin password", "$%s", e.AdminPasswordEnv)
