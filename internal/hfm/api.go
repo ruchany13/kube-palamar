@@ -36,7 +36,7 @@ func NewServer(state *HelmfileState, r run.Runner, o Options) http.Handler {
 		o.Registry = HTTPRegistry{}
 	}
 	if o.Concurrency == 0 {
-		o.Concurrency = 4
+		o.Concurrency = DefaultConcurrency
 	}
 	jobs := NewJobManager(state, r, o.Concurrency)
 	versions := NewVersionManager(state, r, o.Registry)

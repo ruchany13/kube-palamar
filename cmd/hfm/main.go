@@ -26,7 +26,7 @@ func main() {
 		Flags: func(fs *flag.FlagSet) {
 			fs.StringVar(&tool.File, "file", "", "helmfile.yaml(.gotmpl) (default: HFM_FILE, settings file, working directory)")
 			fs.StringVar(&tool.File, "f", "", "short for --file")
-			fs.IntVar(&tool.Concurrency, "concurrency", tool.Concurrency, "parallel diffs")
+			fs.IntVar(&tool.Concurrency, "concurrency", tool.Concurrency, "parallel helmfile diffs (applies run one at a time)")
 		},
 		ServeArgs: func() []string {
 			args := []string{"--concurrency", strconv.Itoa(tool.Concurrency)}

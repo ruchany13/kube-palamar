@@ -97,7 +97,8 @@ The status column tells you how each installation compares with the helmfile:
 | ⚠ out of sync | the diff found changes: someone changed the cluster, or the helmfile moved on |
 | ✗ missing on cluster | helm doesn't know this release on that cluster |
 | ✗ helm failed | the last helm operation on the release failed |
-| ? unreachable | the cluster couldn't be reached with that context |
+| ? unreachable | the cluster didn't answer with that context within 5 seconds |
+| ? status error | the cluster answered, but `helm list` failed there (for example, no permission) |
 
 **Rescan clusters** runs a read-only diff for every installation and refreshes the deployed versions.
 Use **Out of sync only** to see just what needs attention, and the search box to filter by release,
@@ -123,7 +124,12 @@ A few things hfm does for you:
 
 - If two environments produce *different* diffs for the same installation, you have to pick one; it
   won't apply both to the same release.
-- Releases run in dependency order (`needs`), up to four at a time (`concurrency:` in the config).
+- Diffs run up to eight at a time (`concurrency:` in the config). Applies run one at a time, in
+  dependency order (`needs`).
+- Before a job starts, hfm asks each kube context once (`kubectl version`, 5 s timeout). Installations
+  on a cluster that does not answer fail at once with "cluster unreachable" instead of waiting a minute
+  for helmfile to time out; the rest of the job still runs. The cluster status shows them as
+  *unreachable*.
 - **Stop remaining** in a running job lets the current release finish and skips the rest.
 
 ## Updates: new chart versions
@@ -160,7 +166,7 @@ Everything is optional. `~/.config/palamar/hfm.yaml`:
 ```yaml
 file: ~/src/infra/helmfile/helmfile.yaml.gotmpl   # so hfm can start from anywhere
 port: 8766
-concurrency: 4                                    # parallel diff/apply runs
+concurrency: 8                                    # parallel diff runs
 test_envs: [dev, staging]                         # never ask for PROD here
 hosts: [hfm.mybox.internal]                       # extra host names for the UI
 ```
@@ -174,8 +180,10 @@ can switch helmfiles without restarting.
 
 - **The page doesn't load and the log keeps repeating an error:** run `hfm logs`. If no environment
   renders at all, hfm cannot start; run `helmfile -e <env> build` in a terminal to see the full error.
-- **"Unreachable cluster":** the release's kube context doesn't exist on this machine, or you aren't
-  logged in to it. `kubectl --context <name> get ns` tells you which.
+- **"cluster unreachable: <context>":** the cluster's API server didn't answer within 5 seconds: a VPN
+  is off, the cluster is stopped, or the address in your kubeconfig is wrong. `kubectl --context <name>
+  get ns` shows the error. A context that doesn't exist on this machine, or that you aren't logged in
+  to, fails with helmfile's own error instead.
 - **Every diff fails at once:** helmfile checks `needs` across all releases, so one wrong `needs` entry
   (often after renaming a release or changing its context) breaks every diff. The error names the
   missing release.

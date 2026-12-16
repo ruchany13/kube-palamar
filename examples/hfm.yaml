@@ -8,8 +8,8 @@ file: ~/src/infra/helmfile/helmfile.yaml.gotmpl
 # UI port (default 8766, or $HFM_PORT).
 # port: 8766
 
-# Parallel helmfile diff/apply runs (default 4).
-# concurrency: 4
+# Parallel helmfile diff runs (default 8). Applies run one at a time, in order.
+# concurrency: 8
 
 # Extra host names allowed to reach the UI besides 127.0.0.1, localhost and *.internal (or $HFM_HOSTS).
 # hosts: [hfm.mybox.lan]

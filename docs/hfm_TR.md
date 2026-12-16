@@ -97,7 +97,8 @@ Durum sütunu her kurulumun helmfile ile karşılaştırmasını gösterir:
 | ⚠ out of sync | diff değişiklik buldu: biri cluster'da bir şey değiştirmiş ya da helmfile ilerlemiş |
 | ✗ missing on cluster | helm o cluster'da bu release'i tanımıyor |
 | ✗ helm failed | release üzerindeki son helm işlemi başarısız olmuş |
-| ? unreachable | o context ile cluster'a ulaşılamadı |
+| ? unreachable | o context ile cluster 5 saniye içinde cevap vermedi |
+| ? status error | cluster cevap verdi ama `helm list` orada başarısız oldu (örneğin yetki yok) |
 
 **Rescan clusters** her kurulum için salt okunur bir diff çalıştırır ve kurulu versiyonları tazeler.
 Yalnızca ilgilenmeniz gerekenleri görmek için **Out of sync only**'yi, release, chart, namespace veya
@@ -122,8 +123,12 @@ hfm'in sizin yerinize yaptığı birkaç şey:
 
 - İki ortam aynı kurulum için *farklı* diff üretirse birini seçmeniz gerekir; ikisini birden aynı
   release'e uygulamaz.
-- Release'ler bağımlılık sırasıyla (`needs`) ve aynı anda en fazla dört tane (config'teki
-  `concurrency:`) çalışır.
+- Diff'ler aynı anda en fazla sekiz tane (config'teki `concurrency:`) çalışır. Apply'lar bağımlılık
+  sırasıyla (`needs`) tek tek çalışır.
+- hfm bir job başlamadan önce her kube context'ine bir kez sorar (`kubectl version`, 5 sn zaman aşımı).
+  Cevap vermeyen bir cluster'daki kurulumlar, helmfile'ın bir dakikalık zaman aşımını beklemeden
+  "cluster unreachable" hatasıyla hemen düşer; job'ın geri kalanı yine çalışır. Cluster durumu bunları
+  *unreachable* olarak gösterir.
 - Çalışan bir job'da **Stop remaining**, o anki release'in bitmesini bekler ve kalanları atlar.
 
 ## Updates: yeni chart versiyonları
@@ -159,7 +164,7 @@ Hepsi isteğe bağlı. `~/.config/palamar/hfm.yaml`:
 ```yaml
 file: ~/src/infra/helmfile/helmfile.yaml.gotmpl   # hfm her yerden başlatılabilsin
 port: 8766
-concurrency: 4                                    # paralel diff/apply sayısı
+concurrency: 8                                    # paralel diff sayısı
 test_envs: [dev, staging]                         # bunlarda PROD onayı istenmez
 hosts: [hfm.mybox.internal]                       # arayüz için ek host adları
 ```
@@ -173,8 +178,10 @@ helmfile değiştirebilirsiniz.
 
 - **Sayfa açılmıyor, log aynı hatayı tekrarlıyor:** `hfm logs` çalıştırın. Hiçbir ortam render
   edilemiyorsa hfm başlayamaz; tam hatayı görmek için terminalde `helmfile -e <ortam> build` çalıştırın.
-- **"Unreachable cluster":** release'in kube context'i bu bilgisayarda yok ya da ona giriş yapılmamış.
-  `kubectl --context <ad> get ns` hangisi olduğunu söyler.
+- **"cluster unreachable: <context>":** cluster'ın API sunucusu 5 saniye içinde cevap vermedi: VPN
+  kapalı, cluster durmuş ya da kubeconfig'teki adres yanlış. `kubectl --context <ad> get ns` hatayı
+  gösterir. Bu bilgisayarda olmayan ya da giriş yapılmamış bir context ise helmfile'ın kendi hatasıyla
+  düşer.
 - **Bütün diff'ler birden hata veriyor:** helmfile `needs`'i tüm release'ler genelinde kontrol eder; tek
   bir yanlış `needs` kaydı (genelde bir release'in adı ya da context'i değiştikten sonra) bütün diff'leri
   bozar. Hata mesajı eksik release'in adını verir.

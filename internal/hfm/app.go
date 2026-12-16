@@ -25,6 +25,9 @@ type Config struct {
 // DefaultPort is hfm's port when neither hfm.yaml nor HFM_PORT sets one.
 const DefaultPort = 8766
 
+// DefaultConcurrency is how many helmfile diffs run at once; applies always run one at a time.
+const DefaultConcurrency = 8
+
 var candidates = []string{"helmfile.yaml.gotmpl", "helmfile.yaml", "helmfile.yml", "helmfile.yaml.tmpl"}
 
 // LoadConfig reads hfm.yaml; a broken file is a warning and gives the defaults.
@@ -49,7 +52,7 @@ type Tool struct {
 // Setup reads hfm.yaml and the environment.
 func Setup(sh *shared.Store) *Tool {
 	cfg := LoadConfig()
-	t := &Tool{Shared: sh, Port: DefaultPort, Concurrency: 4, Hosts: server.AllowedHosts("HFM_HOSTS", cfg.Hosts)}
+	t := &Tool{Shared: sh, Port: DefaultPort, Concurrency: DefaultConcurrency, Hosts: server.AllowedHosts("HFM_HOSTS", cfg.Hosts)}
 	if cfg.Port != 0 {
 		t.Port = cfg.Port
 	}
