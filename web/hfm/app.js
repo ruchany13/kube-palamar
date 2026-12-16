@@ -453,15 +453,34 @@ async function fetchOutput(runId) {
   cache.lines.push(...data.lines); cache.offset = data.offset; cache.status = data.status;
 }
 
+// Log panes are rebuilt on every poll; logPane keeps each one's scroll position across rebuilds. A pane
+// follows new lines (stays at the bottom) while its run is active, until the user scrolls up; scrolling
+// back to the bottom follows again. restoreLogPanes runs after the new panes are in the document.
+S.logView = {};
+S.prepOpen = {};
+const atBottom = (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+function logPane(key, active, pre) {
+  const view = S.logView[key] ||= { follow: active, top: 0 };
+  pre.dataset.log = key;
+  pre.addEventListener("scroll", () => { view.follow = atBottom(pre); view.top = pre.scrollTop; });
+  return pre;
+}
+function restoreLogPanes(root) {
+  root.querySelectorAll("pre[data-log]").forEach((pre) => {
+    const view = S.logView[pre.dataset.log];
+    pre.scrollTop = view.follow ? pre.scrollHeight : view.top;
+  });
+}
+
 function outputBox(runId) {
   const cache = S.outputs[runId];
-  if (!cache) return h("div", { class: "muted" }, "loading…");
-  const pre = h("pre", { class: "diff" }, cache.lines.map((l) => {
+  if (!cache?.status) return h("div", { class: "muted" }, "loading…");
+  const pre = logPane(`run:${S.jobId}:${runId}`, ["pending", "running"].includes(cache.status), h("pre", { class: "diff" }, cache.lines.map((l) => {
     const cls = l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : / has (changed|been added|been removed)/.test(l) ? "hdr"
       : /^(Comparing|Building|Listing|Upgrading|Release ".*" has been upgraded|UPDATED RELEASES|Affected releases)/.test(l) ? "info"
       : /error|Error|ERROR|failed/.test(l) ? "errl" : "";
     return h("div", { class: cls }, l || " ");
-  }));
+  })));
   return pre;
 }
 
@@ -489,10 +508,17 @@ function renderJob() {
     } }, job.kind === "apply" ? "Stop remaining" : "Cancel") : null);
   const parts = [head];
   if (job.error) parts.push(h("div", { class: "note err" }, job.error));
-  if (job.log.length) parts.push(h("details", { class: "prep" }, h("summary", { class: "muted" }, "Repo preparation"),
-    h("pre", { class: "diff" }, job.log.join("\n"))));
+  if (job.log.length) {
+    const prep = h("details", { class: "prep", open: !!S.prepOpen[job.id] }, h("summary", { class: "muted" }, "Preparation"),
+      logPane(`prep:${job.id}`, running, h("pre", { class: "diff" }, job.log.join("\n"))));
+    prep.addEventListener("toggle", () => { S.prepOpen[job.id] = prep.open; if (prep.open) restoreLogPanes(prep); });
+    parts.push(prep);
+  }
   if (job.kind === "diff") parts.push(...renderDiffJob(job, running)); else parts.push(...renderApplyJob(job));
+  const top = box.scrollTop;
   box.replaceChildren(...parts);
+  box.scrollTop = top;
+  restoreLogPanes(box);
 }
 
 // Apply selection is per distinct diff (group). One installation can receive only one diff.
