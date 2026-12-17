@@ -116,6 +116,12 @@ the `installed:` expression from the file, `needs`, and each installation's stat
 
 A few things hfm does for you:
 
+- Diff and rescan use cached Helm repository indexes, adding missing repositories and refreshing only
+  when a requested chart or version is absent. Apply does not refresh them; if a repo or chart is
+  missing, run the diff again. Version checks refresh repositories. Unpinned versions and version
+  ranges can resolve to cached versions until a refresh; pin versions for reproducible diffs.
+- Jobs use `--skip-deps`: local chart dependencies must already be built. OCI charts do not use Helm
+  repository indexes. A locally configured repository with a different URL is rejected.
 - If two environments produce *different* diffs for the same installation, you have to pick one; it
   won't apply both to the same release.
 - Diffs run up to eight at a time (`concurrency:` in the config). Applies run one at a time, in

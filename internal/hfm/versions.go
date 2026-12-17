@@ -103,7 +103,7 @@ func (v *VersionManager) Check(indexes []int) ([]*VersionResult, error) {
 		}
 	}
 	repoLock.Lock()
-	err = PrepareRepos(v.runner, repos, snap.Repositories, func(string) {})
+	err = PrepareRepos(v.runner, repos, snap.Repositories, func(string) {}, true, true)
 	repoLock.Unlock()
 	if err != nil {
 		return nil, err
