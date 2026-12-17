@@ -49,6 +49,7 @@ var (
 	LooseRE     = regexp.MustCompile(`^[A-Za-z0-9_-]{1,63}$`)
 	RoleRE      = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
 	CellRE      = regexp.MustCompile(`^[a-z][a-z0-9-]{0,40}$`)
+	ToolRE      = regexp.MustCompile(`^[a-z][a-z0-9]{0,31}$`)
 	SSLModes    = []string{"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}
 )
 
@@ -212,8 +213,10 @@ type PGP struct {
 
 // Config is palamar.yaml. Port and hosts are the palamar binary's own.
 type Config struct {
-	Port     int      `yaml:"port,omitempty" json:"-"`
-	Hosts    []string `yaml:"hosts,omitempty" json:"-"`
+	Port  int      `yaml:"port,omitempty" json:"-"`
+	Hosts []string `yaml:"hosts,omitempty" json:"-"`
+	// Tools are the tools palamar shows (hfm, kvm, pgp); none listed means all of them.
+	Tools    []string `yaml:"tools,omitempty" json:"tools"`
 	Products Products `yaml:"products,omitempty" json:"products"`
 	Keyvault Keyvault `yaml:"keyvault,omitempty" json:"keyvault"`
 	Helmfile Helmfile `yaml:"helmfile,omitempty" json:"helmfile"`
@@ -363,6 +366,16 @@ func ValidatePGP(p PGP) error {
 
 // Validate checks the whole file.
 func (c Config) Validate() error {
+	tools := map[string]bool{}
+	for _, t := range c.Tools {
+		if !ToolRE.MatchString(t) {
+			return invalid("Tool %q: lowercase letters and digits only.", t)
+		}
+		if tools[t] {
+			return invalid("Tool %q is listed twice.", t)
+		}
+		tools[t] = true
+	}
 	seen := map[string]bool{}
 	for _, p := range c.Products {
 		if !eso.PartRE.MatchString(p.Name) {
@@ -410,6 +423,9 @@ func (c Config) Validate() error {
 	}
 	return nil
 }
+
+// ToolOn reports whether palamar shows the tool called name: tools lists it, or tools is empty.
+func (c Config) ToolOn(name string) bool { return len(c.Tools) == 0 || contains(c.Tools, name) }
 
 // PGPProduct is pgp.product, else the first product with a PostgreSQL environment.
 func (c Config) PGPProduct() string {
@@ -496,6 +512,7 @@ func (s *Store) Update(base string, f func(*Config) error) error {
 func Clone(c Config) Config {
 	out := c
 	out.Hosts = append([]string(nil), c.Hosts...)
+	out.Tools = append([]string(nil), c.Tools...)
 	out.Products = nil
 	for _, p := range c.Products {
 		np := Product{Name: p.Name}

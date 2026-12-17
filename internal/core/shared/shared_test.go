@@ -257,3 +257,21 @@ func TestMissingFileInactive(t *testing.T) {
 		t.Fatal("not found")
 	}
 }
+
+func TestTools(t *testing.T) {
+	if !(Config{}).ToolOn("hfm") {
+		t.Fatal("no tools listed means all are on")
+	}
+	c := Config{Tools: []string{"pgp"}}
+	if c.ToolOn("hfm") || !c.ToolOn("pgp") {
+		t.Fatal("ToolOn")
+	}
+	for _, tools := range [][]string{{"pgp", "pgp"}, {"Hfm"}, {""}} {
+		if err := (Config{Tools: tools}).Validate(); err == nil {
+			t.Fatalf("%v passed", tools)
+		}
+	}
+	if got := Clone(c); &got.Tools[0] == &c.Tools[0] {
+		t.Fatal("Clone shares tools")
+	}
+}
