@@ -21,21 +21,15 @@ This guide walks through both.
 ## Installation
 
 pgp ships inside `palamar` (see the [README](../README.md)), where it runs under
-http://127.0.0.1:8760/pgp/ next to the other tools. To install it on its own, take its archive from
-the [Releases](https://github.com/ruchany13/kube-palamar/releases) page; this picks the latest one for
-your machine:
+http://127.0.0.1:8760/pgp/ next to the other tools.
+Releases carry only palamar. To run pgp on its own, build it with Go 1.25 or newer:
 
 ```bash
-VERSION=$(curl -fsSL https://api.github.com/repos/ruchany13/kube-palamar/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
-OS=$(uname -s | tr '[:upper:]' '[:lower:]'); ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
-curl -fLO "https://github.com/ruchany13/kube-palamar/releases/download/v${VERSION}/pgp_${VERSION}_${OS}_${ARCH}.tar.gz"
-tar -xzf "pgp_${VERSION}_${OS}_${ARCH}.tar.gz"
-sudo install "pgp_${VERSION}_${OS}_${ARCH}/pgp" /usr/local/bin/
+go install github.com/ruchany13/kube-palamar/cmd/pgp@latest
 pgp version
 ```
 
-Upgrading is the same snippet, followed by `pgp service restart` if it runs as a service. With Go,
-`go install github.com/ruchany13/kube-palamar/cmd/pgp@latest` works too.
+Upgrading is the same command, followed by `pgp service restart` if it runs as a service.
 
 On its own, pgp has the same commands as palamar: `pgp [serve]`, `start | stop | restart`, `status`,
 `logs [-F]`, `service install | uninstall | restart | status` and `version`. Its port is 8767. The

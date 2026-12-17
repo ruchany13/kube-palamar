@@ -35,9 +35,10 @@ Everything runs on macOS and Linux.
 
 ## Installation
 
-Grab a build from the [Releases](https://github.com/ruchany13/kube-palamar/releases) page. There is an
-archive per tool for Linux and macOS, on Intel/AMD and ARM, each with the binary, this README and an
-example config. The snippet below picks the latest release and the right archive for your machine:
+Grab a build from the [Releases](https://github.com/ruchany13/kube-palamar/releases) page. There is a
+palamar archive for Linux and macOS, on Intel/AMD and ARM, each with the binary, this README, an example
+config and the tools' guides. The snippet below picks the latest release and the right archive for your
+machine:
 
 ```bash
 VERSION=$(curl -fsSL https://api.github.com/repos/ruchany13/kube-palamar/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
@@ -51,8 +52,8 @@ palamar version
 Run it from a scratch directory such as `~/Downloads`; the archive and the unpacked folder can be deleted
 afterwards. Upgrading is the same snippet followed by `palamar service restart`.
 
-The `palamar` binary contains all three tools, so you don't need the others. If you only want one of
-them on its own, each tool has its own archive; its guide shows how to install it:
+The `palamar` binary contains all three tools; the setup page on the first run lets you pick the ones
+you use. Releases carry only palamar. To run one tool on its own, build it with Go, as its guide shows:
 [hfm](docs/hfm.md), [kvm](docs/kvm.md), [pgp](docs/pgp.md).
 
 A few things that can trip you up:
@@ -214,7 +215,7 @@ git checkout main && git pull
 git tag v0.4.0 && git push origin v0.4.0
 ```
 
-GitHub Actions then runs the tests, builds the archives of every tool for Linux and macOS and publishes
+GitHub Actions then runs the tests, builds the palamar archives for Linux and macOS and publishes
 the release with its notes. A tag that is not on `main` is rejected.
 
 ## License

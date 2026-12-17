@@ -1,26 +1,25 @@
 #!/usr/bin/env bash
-# Builds release archives: dist/<tool>_<version>_<os>_<arch>.tar.gz plus dist/checksums.txt.
+# Builds the release archives: dist/palamar_<version>_<os>_<arch>.tar.gz plus dist/checksums.txt. palamar holds
+# hfm, kvm and pgp, so it is the only one released; each archive has the binary, LICENSE, README.md,
+# palamar.yaml and the tools' guides under docs/ (where README.md links them).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 VERSION="${VERSION:-$(git describe --tags --always --dirty)}"
-TOOLS="${TOOLS:-hfm kvm pgp palamar}"
 PLATFORMS="${PLATFORMS:-linux/amd64 linux/arm64 darwin/amd64 darwin/arm64}"
 LDFLAGS="-s -w -X github.com/ruchany13/kube-palamar/internal/core/cli.Version=${VERSION}"
 
 rm -rf ./dist
 mkdir -p ./dist
-for tool in $TOOLS; do
-  for platform in $PLATFORMS; do
-    os="${platform%/*}"
-    arch="${platform#*/}"
-    name="${tool}_${VERSION#v}_${os}_${arch}"
-    mkdir -p "./dist/${name:?}"
-    CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags "$LDFLAGS" -o "./dist/${name}/${tool}" "./cmd/${tool}"
-    cp LICENSE README.md "examples/${tool}.yaml" "./dist/${name}/"
-    if [ -f "docs/${tool}.md" ]; then cp "docs/${tool}.md" "./dist/${name}/"; fi
-    tar -C ./dist -czf "./dist/${name}.tar.gz" "${name}"
-    rm -r "./dist/${name:?}"
-  done
+for platform in $PLATFORMS; do
+  os="${platform%/*}"
+  arch="${platform#*/}"
+  name="palamar_${VERSION#v}_${os}_${arch}"
+  mkdir -p "./dist/${name:?}/docs"
+  CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags "$LDFLAGS" -o "./dist/${name}/palamar" ./cmd/palamar
+  cp LICENSE README.md examples/palamar.yaml "./dist/${name}/"
+  cp docs/hfm.md docs/kvm.md docs/pgp.md "./dist/${name}/docs/"
+  tar -C ./dist -czf "./dist/${name}.tar.gz" "${name}"
+  rm -r "./dist/${name:?}"
 done
 (cd ./dist && shasum -a 256 -- *.tar.gz > checksums.txt)
 ls -1 ./dist

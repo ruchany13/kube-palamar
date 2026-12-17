@@ -36,9 +36,10 @@ Hepsi macOS ve Linux'ta çalışır.
 
 ## Kurulum
 
-[Releases](https://github.com/ruchany13/kube-palamar/releases) sayfasından hazır derlemeyi alın. Her araç
-için Linux ve macOS'a, Intel/AMD ve ARM'a uygun birer arşiv var; her birinde binary, bu README ve örnek
-bir config dosyası bulunur. Aşağıdaki komutlar en son sürümü ve makinenize uygun arşivi kendisi seçer:
+[Releases](https://github.com/ruchany13/kube-palamar/releases) sayfasından hazır derlemeyi alın. Linux ve
+macOS'a, Intel/AMD ve ARM'a uygun birer palamar arşivi var; her birinde binary, README, örnek bir config
+dosyası ve araçların rehberleri bulunur. Aşağıdaki komutlar en son sürümü ve makinenize uygun arşivi
+kendisi seçer:
 
 ```bash
 VERSION=$(curl -fsSL https://api.github.com/repos/ruchany13/kube-palamar/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
@@ -52,9 +53,9 @@ palamar version
 Komutları `~/Downloads` gibi geçici bir klasörde çalıştırın; arşivi ve açılan klasörü sonra
 silebilirsiniz. Güncellemek için aynı komutlar, ardından `palamar service restart` yeterli.
 
-`palamar` binary'si üç aracı da içerir, diğerlerine ihtiyacınız yok. Yalnızca birini tek başına
-kullanmak isterseniz her aracın kendi arşivi var; nasıl kurulacağını kendi rehberi anlatıyor:
-[hfm](docs/hfm_TR.md), [kvm](docs/kvm_TR.md), [pgp](docs/pgp_TR.md).
+`palamar` binary'si üç aracı da içerir; ilk çalıştırmadaki kurulum ekranından kullandıklarınızı
+seçersiniz. Release'lerde yalnızca palamar var. Bir aracı tek başına çalıştırmak isterseniz, rehberinde
+anlatıldığı gibi Go ile derleyin: [hfm](docs/hfm_TR.md), [kvm](docs/kvm_TR.md), [pgp](docs/pgp_TR.md).
 
 Takılabileceğiniz birkaç nokta:
 
@@ -219,7 +220,7 @@ git checkout main && git pull
 git tag v0.4.0 && git push origin v0.4.0
 ```
 
-Ardından GitHub Actions testleri çalıştırır, her aracın Linux ve macOS arşivlerini derler ve release'i
+Ardından GitHub Actions testleri çalıştırır, Linux ve macOS için palamar arşivlerini derler ve release'i
 notlarıyla birlikte yayınlar. `main` üzerinde olmayan bir tag reddedilir.
 
 ## Lisans
