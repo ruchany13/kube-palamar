@@ -172,6 +172,18 @@ func TestDiffDedupAndTestApply(t *testing.T) {
 	}
 }
 
+func TestHelmJobsReuseRepoIndex(t *testing.T) {
+	e := newEnv(t)
+	diff := e.startDiff([]Target{{0, "a-tst"}}, "")
+	eq(t, diff["status"], "done", "diff")
+	r := e.post("/api/jobs/apply", map[string]any{"diff_job": diff["id"], "runs": []any{maps(diff["runs"])[0]["id"]}})
+	eq(t, r.code, 200, string(r.body))
+	eq(t, e.wait(r.json(t)["id"].(string))["status"], "done", "apply")
+	e.cli.helmList = map[string][]map[string]any{"c1": {}, "c2": {}}
+	e.scan(map[string]any{})
+	eq(t, len(e.cli.Calls(func(c []string) bool { return prefix(c, "helm", "repo", "update") })), 0, "jobs reuse index")
+}
+
 func groupsWithLabel(job map[string]any, label string, want bool) []map[string]any {
 	var out []map[string]any
 	for _, g := range maps(job["groups"]) {
@@ -285,6 +297,7 @@ func TestVersionCheckAndWrite(t *testing.T) {
 	eq(t, idx, []int{0, 1, 3}, "candidates (kustomize excluded, OCI included)")
 	eq(t, e.post("/api/versions/apply", change(0, "1.0.0", "1.1.0")).code, 400, "not checked yet")
 	res := e.post("/api/versions/check", map[string]any{"indexes": []int{0}}).list(t)
+	eq(t, len(e.cli.Calls(func(c []string) bool { return prefix(c, "helm", "repo", "update") })), 1, "version check refreshes repo")
 	row := res[0].(map[string]any)
 	eq(t, row["status"], "update", "status")
 	eq(t, row["latest"], "2.1.0", "latest")

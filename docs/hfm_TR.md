@@ -116,6 +116,13 @@ Bir satıra tıklayınca sağda ayrıntılar açılır: chart, versiyon, release
 
 hfm'in sizin yerinize yaptığı birkaç şey:
 
+- Diff ve rescan önbellekteki Helm repo index'lerini kullanır; eksik repoları ekler, yalnızca istenen
+  chart veya versiyon bulunamazsa ilgili repoyu günceller. Apply güncelleme yapmaz; repo veya chart
+  eksikse diff'i yeniden çalıştırın. Versiyon kontrolü repoları günceller. Sabitlenmemiş versiyonlar
+  ve versiyon aralıkları güncellemeye kadar önbellekteki sürüme çözülebilir; tekrarlanabilir diff
+  için versiyonları sabitleyin.
+- Job'lar `--skip-deps` kullanır: yerel chart bağımlılıkları önceden derlenmiş olmalıdır. OCI chart'lar
+  Helm repo index'i kullanmaz. Yerelde farklı URL ile tanımlı repo hata verir.
 - İki ortam aynı kurulum için *farklı* diff üretirse birini seçmeniz gerekir; ikisini birden aynı
   release'e uygulamaz.
 - Diff'ler aynı anda en fazla sekiz tane (config'teki `concurrency:`) çalışır. Apply'lar bağımlılık

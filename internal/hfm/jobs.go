@@ -525,6 +525,7 @@ func (m *JobManager) prepare(job *Job) error {
 		return err
 	}
 	var repos []string
+	var charts []repoChart
 	m.mu.Lock()
 	for _, r := range job.Runs {
 		chart := snap.Rendered[r.Env][r.Index].Chart
@@ -532,12 +533,17 @@ func (m *JobManager) prepare(job *Job) error {
 		if _, ok := snap.Repositories[repo]; ok && strings.Contains(chart, "/") &&
 			!strings.HasPrefix(chart, "oci://") && !strings.HasPrefix(chart, ".") && !strings.HasPrefix(chart, "/") {
 			repos = append(repos, repo)
+			charts = append(charts, repoChart{chart: chart, version: deref(snap.Rendered[r.Env][r.Index].Version)})
 		}
 	}
 	m.mu.Unlock()
 	repoLock.Lock()
 	defer repoLock.Unlock()
-	return PrepareRepos(m.runner, repos, snap.Repositories, m.logf(job))
+	allowUpdate := job.Kind != "apply"
+	if err := PrepareRepos(m.runner, repos, snap.Repositories, m.logf(job), false, allowUpdate); err != nil {
+		return err
+	}
+	return ensureRepoCharts(m.runner, charts, m.logf(job), allowUpdate)
 }
 
 // prepareAndProbe prepares repos while checking each kube context of the job once; runs on unreachable
