@@ -76,6 +76,14 @@ palamar'ı başlatıp sayfayı açın:
 palamar --open
 ```
 
+İlk çalıştırmada sayfa **Set up palamar** ekranıyla açılır. Kullandığınız araçları işaretleyin.
+palamar her birinin yanında, çalıştırdığı komutların (`helmfile`, `az` …) `PATH`'te olup olmadığını
+gösterir. Ardından ayarların neyle başlayacağını seçin: daha önce kullandıysanız araçların kendi
+dosyaları, eski ops config'i ya da hiçbir şey. Kurulum `~/.config/palamar/palamar.yaml` dosyasını yazar ve
+palamar yalnızca seçtiğiniz araçları gösterir. Araçları sonradan **⚙ Shared settings** sayfasındaki
+**Tools** bölümünden, yeniden başlatmadan açıp kapatabilirsiniz. **Skip for now** üç aracı da açık ve
+kendi dosyalarıyla bırakır.
+
 http://127.0.0.1:8760 adresindeki giriş sayfasında her araç için bir kart var. Araçlar arka planda
 başlar, sayfa hemen açılır; hfm biraz daha uzun sürer çünkü önce helmfile'ınızın her ortamını render
 eder. Başlayamayan bir araç (helmfile'ı olmayan hfm gibi) nedenini kartında gösterir; sorunu
@@ -88,7 +96,8 @@ Her aracın ihtiyacı:
 - kvm: Azure CLI ve `az login`. `kubectl` isteğe bağlı.
 - pgp: PostgreSQL sunucularınıza ağ erişimi. Azure yalnızca Key Vault'u açarsanız.
 
-Ardından sağ üstteki **⚙ Shared settings**'i açıp palamar'a ürünlerinizi tanıtın. Araçların her birini
+Kurulum ürünlerinizi eski dosyalarınızdan getirmediyse, sağ üstteki **⚙ Shared settings**'i açıp
+palamar'a ürünlerinizi tanıtın. Araçların her birini
 rehberleri adım adım anlatıyor: [hfm](docs/hfm_TR.md), [kvm](docs/kvm_TR.md), [pgp](docs/pgp_TR.md).
 
 ## Sürekli açık tutmak
@@ -153,7 +162,10 @@ listesini düzenler. Hepsi aynı dosyaya yazar, öncekini `palamar.yaml.bak` ola
 biri dosyayı değiştirdiyse kaydetmeyi reddeder. kvm ve pgp değişikliği hemen görür, hfm ise **Reload**
 ile.
 
-Dosya henüz yoksa Settings sayfası onu elinizdekilerden oluşturmayı önerir: araçların kendi dosyaları
+`tools:` palamar'ın gösterdiği araçları listeler; yoksa hepsi açıktır. Kapalı bir araç başlatılmaz,
+giriş sayfasından ve üst çubuktan kalkar, ayarları ise dosyada kalır.
+
+Dosya henüz yoksa kurulum ekranı ve Settings sayfası onu elinizdekilerden oluşturmayı önerir: araçların kendi dosyaları
 (`kvm.yaml`, `pgp.yaml`, `hfm.yaml`) ya da eski Python araçlarından kalan `~/.config/ops/config.yaml`.
 Kaydet'e basana kadar hiçbir şey yazılmaz. Açıklamalı bir örnek:
 [examples/palamar.yaml](examples/palamar.yaml).
@@ -192,7 +204,9 @@ make notes    # release notlarını önizle (git-cliff gerekir)
 birleşik sunucuyu, `internal/core` bütün araçların paylaştığı kısımları (komut satırı, arka plan servisi,
 sıkılaştırılmış HTTP sunucusu, ayar dosyaları, Key Vault istemcisi), `web/` ise gömülü sayfaları içerir.
 Yeni bir araç `internal/core/cli`'ı kullanarak `serve`, `start`, `service` ve diğer komutları hazır olarak
-kazanır.
+kazanır. palamar'a eklemek için `cmd/palamar/main.go` içindeki araç listesine adı, başlığı, tek satırlık
+açıklaması ve ihtiyaç duyduğu komutlarla bir kayıt eklemek yeterli. Giriş sayfası, üst çubuk, Alt+N,
+kurulum ekranı ve Tools listesi bu listeden oluşur.
 
 Çalışmalar feature branch'lerinde yapılıp `dev`'e merge edilir; release için `dev` `main`'e merge edilir.
 Commit mesajları [Conventional Commits](https://www.conventionalcommits.org/) kuralına uyar (`feat:`,

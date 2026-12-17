@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/ruchany13/kube-palamar/internal/core/config"
 	"github.com/ruchany13/kube-palamar/internal/core/server"
@@ -40,7 +41,17 @@ func (set Settings) state() (any, error) {
 	return settingsState{File: set.Store.File(), Exists: exists, SHA: sha, Config: c, LegacyPath: legacy, LegacyExists: lerr == nil}, nil
 }
 
-func (set Settings) routes(mux *http.ServeMux) {
+// checkTools rejects tool names palamar does not have; known is palamar's tools in order.
+func checkTools(tools, known []string) error {
+	for _, t := range tools {
+		if !slices.Contains(known, t) {
+			return server.BadRequest("There is no tool called %q; palamar has %s.", t, strings.Join(known, ", "))
+		}
+	}
+	return nil
+}
+
+func (set Settings) routes(mux *http.ServeMux, known []string) {
 	mux.Handle("GET /_palamar/api/settings", server.Handler(500, func(*http.Request) (any, error) { return set.state() }))
 	mux.Handle("PUT /_palamar/api/settings", server.Handler(500, func(r *http.Request) (any, error) {
 		var body struct {
@@ -48,6 +59,9 @@ func (set Settings) routes(mux *http.ServeMux) {
 			Config shared.Config `json:"config"`
 		}
 		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		if err := checkTools(body.Config.Tools, known); err != nil {
 			return nil, err
 		}
 		if err := set.Store.Save(body.Config, body.SHA); err != nil {

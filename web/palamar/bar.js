@@ -16,6 +16,7 @@
   tools.style.display = "contents";
   bar.append(tools, Object.assign(document.createElement("span"), { className: "sp" }), link("/#settings", "⚙ Shared settings"));
   let list = [];
+  let timer = 0;
 
   function draw() {
     tools.replaceChildren(...list.map((t, i) => {
@@ -29,12 +30,15 @@
   }
 
   async function poll() {
+    clearTimeout(timer);
     try {
       const res = await fetch("/_palamar/api/health", { headers: { "X-Palamar": "1" } });
       if (res.ok) { list = await res.json(); draw(); }
     } catch { /* palamar is restarting */ }
-    setTimeout(poll, list.some((t) => t.state === "loading") ? 2000 : 15000);
+    timer = setTimeout(poll, list.some((t) => t.state === "loading") ? 2000 : 15000);
   }
+  // The portal fires this after setup or Settings changed which tools are on.
+  window.addEventListener("palamar:tools", poll);
 
   document.addEventListener("keydown", (e) => {
     if (!e.altKey || e.ctrlKey || e.metaKey) return;

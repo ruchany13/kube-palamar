@@ -38,3 +38,11 @@ input:focus { border-color: var(--accent); }
 .toast.err { border-color: var(--danger); }
 code { font-family: var(--mono); font-size: 12px; }
 .mt { margin-top: 8px; } input.wide { width: 520px; }
+.card.pick { cursor: pointer; } .card.pick.on { border-color: var(--accent); }
+.card.pick .t input { margin: 0; }
+.needs { list-style: none; padding: 0; margin: 10px 0 0; font-size: 12px; display: grid; gap: 3px; }
+.needs .ok { color: var(--ok); } .needs .bad { color: var(--danger); } .needs .muted { color: var(--muted); }
+.choice { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line);
+  border-radius: 6px; margin: 6px 0; background: var(--panel); cursor: pointer; }
+.choice.dis { opacity: .55; cursor: default; } .choice input { margin-top: 3px; }
+label.check { display: inline-flex; gap: 6px; align-items: center; }

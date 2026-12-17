@@ -75,6 +75,13 @@ Start palamar and open the page:
 palamar --open
 ```
 
+On the first run the page opens **Set up palamar**. Tick the tools you use; next to each one palamar
+shows whether the commands it runs (`helmfile`, `az` …) are on your `PATH`. Then pick what the settings
+start from: the tools' own files if you used them before, the earlier ops config, or nothing. Setup
+writes `~/.config/palamar/palamar.yaml`, and palamar shows only the tools you picked. You can turn tools on
+and off later under **Tools** on the **⚙ Shared settings** page, without a restart. **Skip for now**
+keeps all three on, each with its own file.
+
 The portal at http://127.0.0.1:8760 shows a card per tool. Each tool starts in the background, so the
 page is there at once; hfm takes a little longer because it renders every environment of your helmfile
 first. A tool that cannot start (hfm without a helmfile, say) shows why on its card, and **↻ Retry**
@@ -87,7 +94,8 @@ What each tool needs:
 - kvm: the Azure CLI and `az login`. `kubectl` is optional.
 - pgp: network access to your PostgreSQL servers. Azure only if you turn Key Vault on.
 
-Then open **⚙ Shared settings** (top right) and tell palamar about your products. The guides walk
+Then open **⚙ Shared settings** (top right) and tell palamar about your products, unless setup already
+brought them over from your earlier files. The guides walk
 through each tool: [hfm](docs/hfm.md), [kvm](docs/kvm.md), [pgp](docs/pgp.md).
 
 ## Keeping it running
@@ -151,7 +159,10 @@ the service list. All of them write the same file, keep the previous one as `pal
 refuse to save if someone else changed it in the meantime. kvm and pgp pick changes up right away, hfm on
 **Reload**.
 
-When the file doesn't exist yet, the Settings page offers to build it from what you already have: the
+`tools:` lists the tools palamar shows; without it all of them are on. A tool that is off is not started
+and leaves the portal and the top bar, and its settings stay in the file.
+
+When the file doesn't exist yet, setup and the Settings page offer to build it from what you already have: the
 tools' own files (`kvm.yaml`, `pgp.yaml`, `hfm.yaml`) or `~/.config/ops/config.yaml` from the earlier
 Python tools. Nothing is written until you press save. [examples/palamar.yaml](examples/palamar.yaml)
 is a commented example.
@@ -187,7 +198,10 @@ make notes    # preview the release notes (needs git-cliff)
 `cmd/<tool>` holds the entry points, `internal/<tool>` the logic and API of each tool, `internal/palamar`
 the combined server, `internal/core` the parts every tool shares (command line, background service,
 hardened HTTP server, settings files, Key Vault client) and `web/` the embedded pages. A new tool gets
-`serve`, `start`, `service` and the rest for free by using `internal/core/cli`.
+`serve`, `start`, `service` and the rest for free by using `internal/core/cli`. To add it to palamar,
+add one entry to the tool list in `cmd/palamar/main.go` with its name, title, a one-line description
+and the commands it needs. The portal, the top bar, Alt+N, setup and the Tools list are built from that
+list.
 
 Work happens on feature branches that are merged into `dev`; `dev` is merged into `main` for a release.
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`,

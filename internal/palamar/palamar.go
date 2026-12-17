@@ -1,6 +1,6 @@
 // Package palamar runs hfm, kvm and pgp in one process on one port: each tool under its own path
-// (/hfm/, /kvm/, /pgp/), a portal page at /, a shared top bar, and a Settings page for the shared
-// palamar.yaml.
+// (/hfm/, /kvm/, /pgp/), a portal page at /, a shared top bar, a Settings page for the shared
+// palamar.yaml, and a setup page that creates it on the first run and picks the tools to show.
 package palamar
 
 import (
@@ -9,6 +9,7 @@ import (
 	"html"
 	"net/http"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,21 +26,31 @@ const DefaultPort = 8760
 // APIHeader is required on palamar's own API (/_palamar/api/).
 const APIHeader = "X-Palamar"
 
-// Tool is one tool palamar mounts.
+// Tool is one tool palamar mounts. A new tool is one more entry in the list given to New: the portal, the
+// top bar, Alt+N, the setup page and the Settings page's tool list all come from that list.
 type Tool struct {
 	Name  string // path segment: hfm, kvm, pgp
 	Title string
 	Icon  string
+	About string // one line for the portal and the setup page
+	Needs []Need // the command-line tools it runs, checked on the setup page
 	// Build creates the tool's handler for the given Host allow-list. It runs in the background, so a
 	// slow tool (hfm renders every environment) does not hold up the others.
 	Build func(hosts []string) (http.Handler, error)
+}
+
+// Need is a command a tool runs; Optional ones are needed only for some of its features (Why says which).
+type Need struct {
+	Cmd      string `json:"cmd"`
+	Why      string `json:"why,omitempty"`
+	Optional bool   `json:"optional,omitempty"`
 }
 
 // mount is a tool and its build state.
 type mount struct {
 	Tool
 	mu      sync.RWMutex
-	state   string // loading, ready, error
+	state   string // off (turned off in palamar.yaml, not built yet), loading, ready, error
 	err     string
 	handler http.Handler
 	since   time.Time
@@ -62,6 +73,17 @@ func (m *mount) build(hosts []string) {
 	}
 	m.state, m.handler = "ready", h
 	fmt.Printf("%s is ready: /%s/\n", m.Name, m.Name)
+}
+
+// start builds a tool that was turned off at startup and has been turned on since.
+func (m *mount) start(hosts []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.state != "off" {
+		return
+	}
+	m.state, m.since = "loading", time.Now()
+	go m.build(hosts)
 }
 
 // retry builds a tool that failed again (after its settings were fixed).
@@ -89,17 +111,23 @@ type Settings struct {
 type Server struct {
 	http.Handler
 	mounts []*mount
+	store  *shared.Store
+	hosts  []string
 }
 
-// New mounts the tools and starts building them; hosts is palamar's Host allow-list.
+// New mounts the tools and starts building those palamar.yaml turns on (all of them when it lists none);
+// hosts is palamar's Host allow-list. A tool turned on later is built when it is first asked for.
 func New(tools []Tool, set Settings, hosts []string) *Server {
-	s := &Server{}
+	s := &Server{store: set.Store, hosts: hosts}
 	mux := http.NewServeMux()
 	ui := web.Sub("palamar")
+	cfg := s.config()
 	for _, t := range tools {
-		m := &mount{Tool: t, state: "loading", since: time.Now()}
+		m := &mount{Tool: t, state: "off", since: time.Now()}
 		s.mounts = append(s.mounts, m)
-		go m.build(hosts)
+		if cfg.ToolOn(t.Name) {
+			m.start(hosts)
+		}
 		prefix := "/" + t.Name
 		mux.Handle("GET "+prefix, http.RedirectHandler(prefix+"/", http.StatusMovedPermanently))
 		mux.Handle(prefix+"/", http.StripPrefix(prefix, s.serveTool(m)))
@@ -108,7 +136,9 @@ func New(tools []Tool, set Settings, hosts []string) *Server {
 	mux.Handle("GET /_palamar/kit/", http.StripPrefix("/_palamar/kit/", server.Static(web.Sub("kit"))))
 	mux.Handle("GET /{$}", server.File(ui, "index.html"))
 	mux.Handle("GET /settings", http.RedirectHandler("/#settings", http.StatusFound))
+	mux.Handle("GET /setup", http.RedirectHandler("/#setup", http.StatusFound))
 	mux.Handle("GET /_palamar/api/health", server.Handler(500, func(*http.Request) (any, error) { return s.health(), nil }))
+	mux.Handle("GET /_palamar/api/tools", server.Handler(500, func(*http.Request) (any, error) { return s.toolList(), nil }))
 	mux.Handle("POST /_palamar/api/tools/{name}/retry", server.Handler(500, func(r *http.Request) (any, error) {
 		for _, m := range s.mounts {
 			if m.Name == r.PathValue("name") {
@@ -120,10 +150,38 @@ func New(tools []Tool, set Settings, hosts []string) *Server {
 		}
 		return nil, server.NotFound("No tool called %s.", r.PathValue("name"))
 	}))
-	set.routes(mux)
+	set.routes(mux, s.names())
+	s.setupRoutes(mux, set)
 	mux.Handle("/_palamar/api/", server.Handler(404, func(*http.Request) (any, error) { return nil, server.NotFound("Not found") }))
 	s.Handler = server.Secure(mux, server.Options{APIHeader: APIHeader, Hosts: hosts, APIPrefix: "/_palamar/api/"})
 	return s
+}
+
+// config is the current palamar.yaml (empty, so every tool is on, when there is none).
+func (s *Server) config() shared.Config {
+	if s.store == nil {
+		return shared.Config{}
+	}
+	c, _ := s.store.Get()
+	return c
+}
+
+// names are the tools' names in their order.
+func (s *Server) names() []string {
+	var out []string
+	for _, m := range s.mounts {
+		out = append(out, m.Name)
+	}
+	return out
+}
+
+// on reports whether m is turned on, and builds it if it was turned on since startup.
+func (s *Server) on(m *mount, cfg shared.Config) bool {
+	if !cfg.ToolOn(m.Name) {
+		return false
+	}
+	m.start(s.hosts)
+	return true
 }
 
 // ToolHealth is one tool on the portal and in the top bar.
@@ -131,15 +189,51 @@ type ToolHealth struct {
 	Name  string `json:"name"`
 	Title string `json:"title"`
 	Icon  string `json:"icon"`
+	About string `json:"about,omitempty"`
 	State string `json:"state"`
 	Error string `json:"error,omitempty"`
 }
 
+// health lists the tools that are turned on.
 func (s *Server) health() []ToolHealth {
 	out := []ToolHealth{}
+	cfg := s.config()
 	for _, m := range s.mounts {
+		if !s.on(m, cfg) {
+			continue
+		}
 		state, err, _ := m.get()
-		out = append(out, ToolHealth{Name: m.Name, Title: m.Title, Icon: m.Icon, State: state, Error: err})
+		out = append(out, ToolHealth{Name: m.Name, Title: m.Title, Icon: m.Icon, About: m.About, State: state, Error: err})
+	}
+	return out
+}
+
+// ToolInfo is one tool on the setup page and the Settings page, turned on or not.
+type ToolInfo struct {
+	Name  string  `json:"name"`
+	Title string  `json:"title"`
+	Icon  string  `json:"icon"`
+	About string  `json:"about,omitempty"`
+	On    bool    `json:"on"`
+	Needs []Check `json:"needs"`
+}
+
+// Check is a Need and where it was found on PATH ("" when it was not).
+type Check struct {
+	Need
+	Path string `json:"path"`
+}
+
+func (s *Server) toolList() []ToolInfo {
+	out := []ToolInfo{}
+	cfg := s.config()
+	for _, m := range s.mounts {
+		ti := ToolInfo{Name: m.Name, Title: m.Title, Icon: m.Icon, About: m.About, On: cfg.ToolOn(m.Name), Needs: []Check{}}
+		for _, n := range m.Needs {
+			path, _ := exec.LookPath(n.Cmd)
+			ti.Needs = append(ti.Needs, Check{Need: n, Path: path})
+		}
+		out = append(out, ti)
 	}
 	return out
 }
@@ -180,6 +274,10 @@ const barTags = `<link rel="stylesheet" href="/_palamar/static/bar.css"><script 
 
 func (s *Server) serveTool(m *mount) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.on(m, s.config()) {
+			s.notReady(w, r, m, "off", "")
+			return
+		}
 		state, msg, h := m.get()
 		if h == nil {
 			s.notReady(w, r, m, state, msg)
@@ -207,11 +305,14 @@ func (s *Server) serveTool(m *mount) http.Handler {
 // notReady answers for a tool that is still loading or failed to start.
 func (s *Server) notReady(w http.ResponseWriter, r *http.Request, m *mount, state, msg string) {
 	if strings.HasPrefix(r.URL.Path, "/api/") {
-		detail := m.Title + " is still starting."
-		if state == "error" {
+		code, detail := http.StatusServiceUnavailable, m.Title+" is still starting."
+		switch state {
+		case "error":
 			detail = m.Title + " could not start: " + msg
+		case "off":
+			code, detail = http.StatusNotFound, m.Title+" is turned off in palamar's settings."
 		}
-		server.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": detail})
+		server.WriteJSON(w, code, map[string]string{"detail": detail})
 		return
 	}
 	if r.URL.Path != "/" {
@@ -227,9 +328,16 @@ func (s *Server) notReady(w http.ResponseWriter, r *http.Request, m *mount, stat
 		b.WriteString(`<meta http-equiv="refresh" content="2">`)
 	}
 	b.WriteString(barTags + `</head><body><main class="portal"><h1>` + title + `</h1>`)
-	if state == "loading" {
+	switch state {
+	case "off":
+		b.WriteString(`<p>It is turned off. Turn it on under Tools on the <a href="/#settings">⚙ Shared settings</a> page.</p>`)
+		b.WriteString(`</main></body></html>`)
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(b.String()))
+		return
+	case "loading":
 		fmt.Fprintf(&b, `<p class="muted">Starting… (%ds). This page reloads by itself.</p>`, int(time.Since(m.since).Seconds()))
-	} else {
+	default:
 		b.WriteString(`<p>It could not start:</p><pre class="err">` + html.EscapeString(msg) + `</pre>`)
 		b.WriteString(`<p class="muted">Fix the settings (<a href="/#settings">⚙ Settings</a>) or the tool's own file, then press Retry on the <a href="/">portal</a>.</p>`)
 	}

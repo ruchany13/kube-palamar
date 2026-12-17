@@ -32,10 +32,19 @@ func main() {
 	h := hfm.Setup(store)
 	k := kvm.Setup(store)
 	p := pgp.Setup(store)
+	// A new tool is one more entry here: the portal, the top bar, Alt+N, setup and Settings follow.
 	tools := []palamar.Tool{
-		{Name: "hfm", Title: "Helmfile Manager", Icon: "⎈", Build: h.Build},
-		{Name: "kvm", Title: "KV Manager", Icon: "🔐", Build: k.Build},
-		{Name: "pgp", Title: "PG Provision Manager", Icon: "🐘", Build: p.Build},
+		{Name: "hfm", Title: "Helmfile Manager", Icon: "⎈", Build: h.Build,
+			About: "Diff and apply Helmfile releases per environment, and bump chart versions.",
+			Needs: []palamar.Need{{Cmd: "helmfile"}, {Cmd: "helm", Why: "diff needs the helm-diff plugin"},
+				{Cmd: "kubectl", Why: "deployed state and cluster reachability"}}},
+		{Name: "kvm", Title: "KV Manager", Icon: "🔐", Build: k.Build,
+			About: "Browse, compare and edit Azure Key Vault secrets with your az login session.",
+			Needs: []palamar.Need{{Cmd: "az", Why: "run az login once"},
+				{Cmd: "kubectl", Why: "finding and syncing ExternalSecrets", Optional: true}}},
+		{Name: "pgp", Title: "PG Provision Manager", Icon: "🐘", Build: p.Build,
+			About: "Create PostgreSQL roles and databases per service, with or without Key Vault.",
+			Needs: []palamar.Need{{Cmd: "az", Why: "only with Key Vault turned on", Optional: true}}},
 	}
 	set := palamar.Settings{Store: store, Seed: func() (shared.Config, error) {
 		return palamar.Seed(k.Source.OwnView(), p.Source.OwnView(), hfm.LoadConfig().File)
