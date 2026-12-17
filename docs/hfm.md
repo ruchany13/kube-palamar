@@ -173,8 +173,10 @@ hosts: [hfm.mybox.internal]                       # extra host names for the UI
 
 The helmfile is found in this order: `--file`, `$HFM_FILE`, `helmfile.file` in the shared
 `palamar.yaml` (when that file exists), `file:` in the config, then
-`helmfile.yaml(.gotmpl)` in the current directory. **Reload** reads the settings again, so you
-can switch helmfiles without restarting.
+`helmfile.yaml.gotmpl`, `helmfile.yaml`, `helmfile.yml`, then `helmfile.yaml.tmpl` in the current
+directory. **Reload** re-resolves a path from settings, so you can switch helmfiles without restarting.
+A path passed with
+`--file`, `$HFM_FILE`, or discovered in the working directory remains fixed; restart hfm to change it.
 
 ## Troubleshooting
 

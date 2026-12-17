@@ -156,7 +156,8 @@ has to read it again, usually after a restart.
 
 ## Security
 
-- kvm only listens on `127.0.0.1` and accepts requests only from its own page.
+- kvm only listens on `127.0.0.1` and protects browser API requests against cross-site access; other
+  local processes can still call the API.
 - Secret values are never cached or written to disk; a shown value is hidden after 30 seconds.
 - kvm acts with your Azure permissions. A vault you cannot read in the portal stays unreadable here.
 
