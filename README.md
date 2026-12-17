@@ -7,8 +7,8 @@ same for the clusters I look after: simple web UIs I keep open next to the termi
 Kubernetes chores that are tedious on the command line.
 
 Every tool starts a web page on your own machine (`127.0.0.1`) and does its work with the CLIs and logins
-you already have: `helmfile`, `helm`, `kubectl`, `az`. There is no agent to install in the cluster and no
-stored credentials. What you can do on the command line is exactly what you can do in the UI.
+you already have: `helmfile`, `helm`, `kubectl`, `az`. There is no agent to install in the cluster.
+The tools use your existing access; pgp can optionally save an admin password on this computer.
 
 There are three tools, and **palamar** runs them together:
 
@@ -36,8 +36,8 @@ Everything runs on macOS and Linux.
 ## Installation
 
 Grab a build from the [Releases](https://github.com/ruchany13/kube-palamar/releases) page. There is a
-palamar archive for Linux and macOS, on Intel/AMD and ARM, each with the binary, this README, an example
-config and the tools' guides. The snippet below picks the latest release and the right archive for your
+palamar archive for Linux and macOS, on Intel/AMD and ARM, each with the binary, this English README,
+`palamar.yaml` and the English tool guides. The snippet below picks the latest release and the right archive for your
 machine:
 
 ```bash
@@ -58,8 +58,8 @@ you use. Releases carry only palamar. To run one tool on its own, build it with 
 
 A few things that can trip you up:
 
-- Every release has a `checksums.txt` if you want to verify the download
-  (`shasum -a 256 -c checksums.txt --ignore-missing`).
+- To verify the download, also download `checksums.txt` from the same release into the same directory,
+  then run `shasum -a 256 -c checksums.txt --ignore-missing`.
 - If you download with a browser instead of `curl`, macOS may quarantine the file;
   `xattr -d com.apple.quarantine /usr/local/bin/palamar` fixes that once.
 - If `palamar version` prints an error, an older install of the same name comes first in your `PATH`.
@@ -132,7 +132,8 @@ palamar version
 
 ## Shared settings
 
-palamar keeps one settings file, `~/.config/palamar/palamar.yaml` (`$PALAMAR_CONFIG` points elsewhere).
+palamar keeps one settings file, `~/.config/palamar/palamar.yaml` (`$PALAMAR_CONFIG` points elsewhere;
+`$PALAMAR_CONFIG_DIR` or `$XDG_CONFIG_HOME` can change the default directory).
 It describes your products and their environments once:
 
 ```yaml
@@ -165,12 +166,12 @@ and leaves the portal and the top bar, and its settings stay in the file.
 
 When the file doesn't exist yet, setup and the Settings page offer to build it from what you already have: the
 tools' own files (`kvm.yaml`, `pgp.yaml`, `hfm.yaml`) or `~/.config/ops/config.yaml` from the earlier
-Python tools. Nothing is written until you press save. [examples/palamar.yaml](examples/palamar.yaml)
-is a commented example.
+Python tools. Nothing is written until you press save. [examples/palamar.yaml](examples/palamar.yaml) is a commented example (named `palamar.yaml` at the
+root of the release archive).
 
 Without `palamar.yaml` every tool keeps using its own file in `~/.config/palamar/`, so running hfm, kvm or
 pgp on their own works as before. Once it exists, they read it too, also when they run on their own.
-Logs and pid files are kept in `~/.local/state/<tool>/`.
+Logs and pid files are kept in `~/.local/state/<tool>/` (or `$XDG_STATE_HOME/<tool>/`).
 
 ## Security
 
@@ -178,13 +179,14 @@ The tools are built to be safe on a laptop that also browses the web:
 
 - They listen only on `127.0.0.1`. The only accepted host names are `127.0.0.1`, `localhost`,
   `*.internal` and any you add with `hosts:`.
-- Every API call needs a custom header and has to come from the page itself, so another website you have
-  open cannot send requests to them (no CSRF, no DNS rebinding). Responses are never cached and the page
-  cannot be embedded in a frame.
+- API requests require a custom header and reject a foreign browser Origin, helping protect against
+  cross-site requests; the host allow-list also limits DNS rebinding. These are not authentication:
+  other local processes can call the API. Responses are not cached and the page cannot be embedded.
 - Writes to production ask you to type a confirmation first.
-- No secret value is written to disk or to a log. Settings files hold only names and addresses: pgp's
-  admin password is referred to by its Key Vault secret *name*. kvm reads a value only when you click
-  **Show value** and hides it again after 30 seconds; pgp keeps new connection strings in memory only.
+- Settings hold names and addresses, not secret values. kvm reads a value when you click **Show value**
+  and hides it after 30 seconds; pgp keeps generated connection strings in memory only. If you choose
+  **Remember**, pgp saves the admin password in the OS keychain or an encrypted file; see the
+  [pgp guide](docs/pgp.md#saved-admin-passwords).
 - They act with your credentials, so they can do whatever you can do. Treat them like your terminal.
 
 ## Development
@@ -208,15 +210,16 @@ Work happens on feature branches that are merged into `dev`; `dev` is merged int
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`,
 `docs:` …), because the release notes are generated from them with [git-cliff](https://git-cliff.org/).
 
-To publish a release, tag `main` and push the tag:
+To publish a release, replace `vX.Y.Z` with a new version, then tag `main` and push the tag:
 
 ```bash
 git checkout main && git pull
-git tag v0.4.0 && git push origin v0.4.0
+git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
 GitHub Actions then runs the tests, builds the palamar archives for Linux and macOS and publishes
-the release with its notes. A tag that is not on `main` is rejected.
+the release with its notes. Stable tags must be on `main`; `vX.Y.Z-dev.N` tags on `dev` publish
+pre-releases that are not marked as latest.
 
 ## License
 

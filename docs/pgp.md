@@ -3,10 +3,12 @@
 [Türkçe](pgp_TR.md) | English
 
 pgp sets up PostgreSQL for services that each own a database. For every service it makes sure there is a
-login role and a database of the same name, owned by that role and closed to everyone else, and it builds
-the connection strings the service needs. Services split into *cells* get one role and database per
-cell. Running it again is safe: what already exists is left as it is, and only what is missing is
-created.
+login role and a database of the same name, and it builds the connection strings the service needs.
+New databases are owned by the service role; existing database ownership and explicit grants are not
+replaced. Services split into *cells* get one role and database per
+cell. A rerun creates missing objects and reapplies role attributes, schema ownership and grants;
+existing passwords are kept unless rotation is selected. Review the effects before running it on
+existing databases.
 
 It can work in two ways:
 
@@ -69,7 +71,7 @@ kept as `.bak`.
 | `app_host`, `app_port` | what the services connect to, usually a connection pooler in the cluster |
 | `migration_host`, `migration_port` | what cell migrations connect to (the admin host by default) |
 | `otel_name` | the name in `platform--otel--postgres--<otel_name>--password` (the environment by default) |
-| `prod` | runs ask you to type the environment's name first |
+| `prod` | runs ask you to type the environment's name first; an environment named `prod` is always treated as production |
 
 **Services.** A role name per service (`orders`, `billing_api`: lowercase, digits and `_`). The
 *scope* is the service's part of the secret names; it defaults to the role with `_` turned into `-`.
@@ -80,24 +82,30 @@ companion services that read the same database.
 **Cells.** The list of cell names (`root`, `pool-01`).
 
 Instead of listing services and cells on the page, you can point pgp at files kept in another
-repository: `services_file` (a YAML with a `services:` list in the same shape, and optionally `cells:`) and `cells_file` (a JSON
-with `{"cells": [...]}`). pgp reads them again on every request.
+repository: `services_file` (a YAML with a `services:` list in the same shape, and optionally `cells:`)
+and `cells_file` (a JSON like `{"cells": ["billing_api"]}` listing service roles or scopes to mark as
+cell services, not cell names). `services_file` replaces the configured services and cell list; cell
+names still come from its `cells:` list when it is used. pgp reads the files again on every request.
 
 ## What pgp creates
 
 For each service in an environment:
 
-- A role with `LOGIN` and nothing else (no `CREATEDB`, no `CREATEROLE`) and a new password.
-- A database of the same name, owned by the role, with all access revoked from `PUBLIC`. The `public`
-  schema belongs to the role, and nobody else may create objects in it.
+- A role with `LOGIN` and without `CREATEDB` or `CREATEROLE`. New roles receive a new password;
+  pgp does not remove other existing privileges or memberships.
+- A new database of the same name, owned by the role, with all access revoked from `PUBLIC`. For an
+  existing database pgp does not change its owner, but reapplies database grants. It changes the
+  `public` schema owner to the role and revokes `PUBLIC`'s create privilege; explicit grants to other
+  roles are not removed.
 - `CONNECT` on the database for `otel_reader`, so the OpenTelemetry collector can read statistics.
 
 Once per environment (scope *infra* or *all*) pgp also creates `otel_reader`, a monitoring role with
 `pg_monitor` and short statement timeouts. Run that first: a *service* run checks that `otel_reader`
 exists before it starts.
 
-Passwords are 64 random hex characters. pgp hashes them as SCRAM-SHA-256 on your machine before sending
-them, so the plain password never travels to the server or lands in its logs.
+Generated passwords are 64 random hex characters. pgp creates a SCRAM-SHA-256 verifier locally before
+sending role-management SQL, so that SQL does not contain the plaintext password. Database login and
+transport security still depend on the PostgreSQL server and the configured `sslmode`.
 
 ## Secret names
 
@@ -131,12 +139,18 @@ The **Provision** tab builds a run:
 - **Scope.** *Service* for the services you tick, *infra* for `otel_reader` only, *all* for everything.
 - **Cells.** For cell services, all cells or the ones you pick.
 - **Admin password.** *Key Vault* reads `admin_secret` from the vault, *Type it* asks for it, *Local*
-  takes it from the environment variable named by `admin_password_env` in pgp's own environment, and
+  takes it from the environment variable named by `admin_password_env` in pgp's own environment (or
+  `PGPASSWORD` / `~/.pgpass` if no variable is configured), and
   *Saved* uses the one saved on this computer (see below). Key Vault is the recommended source.
 - **Rotate.** Roles that should get a new password even though they exist.
 
-**Plan** shows what the run will do, in words and as the equivalent command line, without touching
-anything. **Run** starts it. On a production environment you type the environment's name first.
+**Plan** shows what the run will do without changing anything. Its command-line-style summary describes
+the selection; it is not a runnable pgp command. **Run** starts it. On a production environment you type
+the environment's name first.
+
+The login service captures `PGP_*` variables, `PATH` and selected configuration variables at installation.
+If `admin_password_env` names another variable (including `PGPASSWORD`), configure it in the service's
+environment; installing the service does not capture it automatically.
 
 ## Saved admin passwords
 
@@ -154,8 +168,8 @@ Where it goes:
   `~/.local/state/pgp/passwords.enc` (or `$XDG_STATE_HOME/pgp/`), mode 0600. It is encrypted with
   XChaCha20-Poly1305, with a key derived from a master password with Argon2id (random salt; a changed
   file is detected and refused). The first time, pgp asks you to choose the master password; after a
-  restart it asks for it once. pgp keeps only the derived key, in memory, and forgets it after 15 minutes
-  without use or when you press **Lock now**. The master password cannot be recovered: if you forget it,
+  restart it asks for it once. The derived key and decrypted passwords stay in memory until 15 minutes
+  without use or **Lock now**. The master password cannot be recovered: if you forget it,
   press **Delete all** and save the passwords again.
 
 `password_store` in `pgp.yaml` (or `$PGP_PASSWORD_STORE`) picks the store: `auto` (the default: the
@@ -177,16 +191,16 @@ To remove everything by hand: delete the `palamar-pgp` items in the keychain
 
 The **Runs** tab follows a run step by step with its log. Each service or cell is one step. A failing
 step is marked with its error and the run stops there, so nothing after it happens on top of a problem.
-**Stop** ends the run after the current step, so a role is never left half made. Starting the same run
-again skips what is done and finishes what is missing.
+**Stop** requests a stop after the current step; a failed step can still leave partial changes. Starting
+the same run again reapplies the selected steps and creates what is missing.
 
 What happens to passwords:
 
 - **Key Vault on.** A new role gets a new password, stored in the vault. For an existing role pgp reads
   its connection string from the vault and checks that it still logs in. If the secret is missing or the
   password is wrong, the step fails and says so; tick the role under **Rotate** to give it a new one.
-  If writing to the vault fails after a password was changed, the new connection strings are shown in
-  the page instead, so they are never lost.
+  If a vault write fails after a new password was set, pgp shows the remaining connection strings in
+  the page. Other failures during a step can leave partial changes, so inspect the run before retrying.
 - **Key Vault off.** A new role gets a new password, and its connection strings appear in the run's
   **Credentials** box: **Show**, **Copy**, then **Clear** when you have stored them. They live only in
   pgp's memory and are cleared by themselves 15 minutes after the run. An existing role keeps its
@@ -196,7 +210,8 @@ Run logs are kept in `~/.local/state/pgp/jobs/` and never contain a password.
 
 ## Security
 
-- pgp listens only on `127.0.0.1` and accepts requests only from its own page.
+- pgp listens only on `127.0.0.1` and protects browser API requests against cross-site access; other
+  local processes can still call the API.
 - No password is written to disk in plain text or to a log. The settings hold only host names and the
   *name* of the admin password's secret or environment variable.
 - The admin password you type is used for that run or check and then dropped, unless you tick

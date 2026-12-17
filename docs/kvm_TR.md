@@ -158,7 +158,8 @@ değere daha erken kavuşur. Uygulamanızın değeri yine de yeniden okuması ge
 
 ## Güvenlik
 
-- kvm yalnızca `127.0.0.1` üzerinde dinler ve yalnızca kendi sayfasından gelen istekleri kabul eder.
+- kvm yalnızca `127.0.0.1` üzerinde dinler ve tarayıcı API isteklerini siteler arası erişime karşı
+  korur; diğer yerel süreçler yine de API'yi çağırabilir.
 - Secret değerleri asla önbelleğe alınmaz ya da diske yazılmaz; gösterilen bir değer 30 saniye sonra
   gizlenir.
 - kvm sizin Azure yetkilerinizle çalışır. Portalda okuyamadığınız bir vault burada da okunamaz.

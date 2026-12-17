@@ -7,8 +7,8 @@ oluşuyor: komut satırında uğraştırıcı olan günlük Kubernetes işleri i
 sade web arayüzleri.
 
 Her araç kendi bilgisayarınızda (`127.0.0.1`) bir web sayfası açar ve işini zaten kullandığınız CLI'lar ve
-oturumlarla yapar: `helmfile`, `helm`, `kubectl`, `az`. Cluster'a kurulacak bir agent ya da saklanan bir
-kimlik bilgisi yoktur. Komut satırında ne yapabiliyorsanız arayüzde de tam olarak onu yapabilirsiniz.
+oturumlarla yapar: `helmfile`, `helm`, `kubectl`, `az`. Cluster'a kurulacak bir agent yoktur.
+Araçlar mevcut erişiminizi kullanır; pgp isteğe bağlı olarak admin parolasını bu bilgisayara kaydedebilir.
 
 Üç araç var, **palamar** da üçünü birlikte çalıştırıyor:
 
@@ -37,8 +37,8 @@ Hepsi macOS ve Linux'ta çalışır.
 ## Kurulum
 
 [Releases](https://github.com/ruchany13/kube-palamar/releases) sayfasından hazır derlemeyi alın. Linux ve
-macOS'a, Intel/AMD ve ARM'a uygun birer palamar arşivi var; her birinde binary, README, örnek bir config
-dosyası ve araçların rehberleri bulunur. Aşağıdaki komutlar en son sürümü ve makinenize uygun arşivi
+macOS'a, Intel/AMD ve ARM'a uygun birer palamar arşivi var; her birinde binary, İngilizce README,
+`palamar.yaml` ve araçların İngilizce rehberleri bulunur. Aşağıdaki komutlar en son sürümü ve makinenize uygun arşivi
 kendisi seçer:
 
 ```bash
@@ -59,8 +59,8 @@ anlatıldığı gibi Go ile derleyin: [hfm](docs/hfm_TR.md), [kvm](docs/kvm_TR.m
 
 Takılabileceğiniz birkaç nokta:
 
-- İndirdiğiniz dosyayı doğrulamak isterseniz her release'te bir `checksums.txt` var
-  (`shasum -a 256 -c checksums.txt --ignore-missing`).
+- İndirmeyi doğrulamak için aynı release'teki `checksums.txt` dosyasını da aynı klasöre indirin ve
+  `shasum -a 256 -c checksums.txt --ignore-missing` çalıştırın.
 - `curl` yerine tarayıcıyla indirirseniz macOS dosyayı karantinaya alabilir; bir kez
   `xattr -d com.apple.quarantine /usr/local/bin/palamar` çalıştırmak yeterli.
 - `palamar version` hata veriyorsa `PATH`'inizde aynı adlı eski bir kurulum önce bulunuyordur.
@@ -136,7 +136,8 @@ palamar version
 ## Ortak ayarlar
 
 palamar tek bir ayar dosyası tutar: `~/.config/palamar/palamar.yaml` (`$PALAMAR_CONFIG` başka bir yolu
-gösterebilir). Ürünlerinizi ve ortamlarını bir kez tanımlar:
+gösterebilir; `$PALAMAR_CONFIG_DIR` veya `$XDG_CONFIG_HOME` varsayılan klasörü değiştirebilir).
+Ürünlerinizi ve ortamlarını bir kez tanımlar:
 
 ```yaml
 products:
@@ -169,11 +170,12 @@ giriş sayfasından ve üst çubuktan kalkar, ayarları ise dosyada kalır.
 Dosya henüz yoksa kurulum ekranı ve Settings sayfası onu elinizdekilerden oluşturmayı önerir: araçların kendi dosyaları
 (`kvm.yaml`, `pgp.yaml`, `hfm.yaml`) ya da eski Python araçlarından kalan `~/.config/ops/config.yaml`.
 Kaydet'e basana kadar hiçbir şey yazılmaz. Açıklamalı bir örnek:
-[examples/palamar.yaml](examples/palamar.yaml).
+[examples/palamar.yaml](examples/palamar.yaml) (release arşivinin kökünde `palamar.yaml` adındadır).
 
 `palamar.yaml` yokken her araç `~/.config/palamar/` altındaki kendi dosyasını kullanmaya devam eder;
 yani hfm, kvm ya da pgp'yi tek başına çalıştırmak eskisi gibi işler. Dosya oluşunca, tek başlarına
-çalışırken de onu okurlar. Loglar ve pid dosyaları `~/.local/state/<araç>/` altında tutulur.
+çalışırken de onu okurlar. Loglar ve pid dosyaları `~/.local/state/<araç>/` (veya
+`$XDG_STATE_HOME/<araç>/`) altında tutulur.
 
 ## Güvenlik
 
@@ -181,14 +183,15 @@ Araçlar, aynı zamanda internette gezindiğiniz bir dizüstünde güvenle çal�
 
 - Yalnızca `127.0.0.1` üzerinde dinlerler. Kabul edilen host adları `127.0.0.1`, `localhost`,
   `*.internal` ve `hosts:` ile eklediklerinizdir.
-- Her API çağrısı özel bir header ister ve sayfanın kendisinden gelmek zorundadır; böylece açık olan başka
-  bir web sitesi araçlara istek gönderemez (CSRF ve DNS rebinding'e karşı koruma). Yanıtlar asla
-  önbelleğe alınmaz ve sayfa bir frame içine gömülemez.
+- API istekleri özel bir header ister ve farklı bir tarayıcı Origin'ini reddeder; bu, siteler arası
+  isteklere karşı korumaya yardımcı olur. Host izin listesi DNS rebinding'i de sınırlar. Bunlar kimlik
+  doğrulama değildir: diğer yerel süreçler API'yi çağırabilir. Yanıtlar önbelleğe alınmaz, sayfa frame'e
+  gömülemez.
 - Prod'a yazmadan önce bir onay yazmanız istenir.
-- Hiçbir secret değeri diske ya da loga yazılmaz. Ayar dosyalarında yalnızca adlar ve adresler bulunur:
-  pgp'nin admin parolasına Key Vault'taki secret'ın *adıyla* başvurulur. kvm bir değeri ancak **Show
-  value**'ya tıkladığınızda okur ve 30 saniye sonra gizler; pgp yeni bağlantı cümlelerini yalnızca
-  bellekte tutar.
+- Ayarlarda secret değerleri değil, adlar ve adresler bulunur. kvm **Show value** ile bir değeri okur
+  ve 30 saniye sonra gizler; pgp oluşturulan bağlantı cümlelerini yalnızca bellekte tutar. **Remember**
+  seçilirse pgp admin parolasını işletim sistemi anahtarlığına veya şifreli bir dosyaya kaydeder;
+  [pgp rehberine](docs/pgp_TR.md#kayıtlı-admin-parolaları) bakın.
 - Araçlar sizin kimlik bilgilerinizle çalışır, yani sizin yapabildiğiniz her şeyi yapabilirler. Onlara
   terminalinize davrandığınız gibi davranın.
 
@@ -213,15 +216,16 @@ kurulum ekranı ve Tools listesi bu listeden oluşur.
 Commit mesajları [Conventional Commits](https://www.conventionalcommits.org/) kuralına uyar (`feat:`,
 `fix:`, `docs:` …), çünkü release notları bunlardan [git-cliff](https://git-cliff.org/) ile üretilir.
 
-Release yayınlamak için `main`'i tag'leyip tag'i push edin:
+Release yayınlamak için `vX.Y.Z` yerine yeni bir sürüm yazın, `main`'i tag'leyip tag'i push edin:
 
 ```bash
 git checkout main && git pull
-git tag v0.4.0 && git push origin v0.4.0
+git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
 Ardından GitHub Actions testleri çalıştırır, Linux ve macOS için palamar arşivlerini derler ve release'i
-notlarıyla birlikte yayınlar. `main` üzerinde olmayan bir tag reddedilir.
+notlarıyla birlikte yayınlar. Kararlı sürüm tag'leri `main` üzerinde olmalı; `dev` üzerindeki
+`vX.Y.Z-dev.N` tag'leri ise en son sürüm olarak işaretlenmeyen ön sürümler yayınlar.
 
 ## Lisans
 

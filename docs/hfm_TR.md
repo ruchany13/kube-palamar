@@ -172,9 +172,10 @@ hosts: [hfm.mybox.internal]                       # arayüz için ek host adlar�
 ```
 
 Helmfile şu sırayla aranır: `--file`, `$HFM_FILE`, ortak `palamar.yaml`'daki `helmfile.file` (dosya
-varsa), config'teki `file:`, sonra mevcut klasördeki
-`helmfile.yaml(.gotmpl)`. **Reload** ayarları yeniden okur, böylece yeniden başlatmadan
-helmfile değiştirebilirsiniz.
+varsa), config'teki `file:`, sonra mevcut klasörde sırasıyla
+`helmfile.yaml.gotmpl`, `helmfile.yaml`, `helmfile.yml` ve `helmfile.yaml.tmpl`. **Reload** ayarlardan
+gelen yolu yeniden okur; böylece yeniden başlatmadan helmfile değiştirebilirsiniz. `--file`, `$HFM_FILE` veya
+çalışma klasöründen bulunan yol sabit kalır; değiştirmek için hfm'yi yeniden başlatın.
 
 ## Sorun giderme
 

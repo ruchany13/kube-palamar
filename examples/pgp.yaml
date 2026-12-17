@@ -18,7 +18,8 @@
 product: shop
 
 # Off (the default): pgp needs no Azure at all. You type the admin password, and new connection strings
-# are shown once in the UI (kept in memory, cleared after 15 minutes). Existing roles are left as they are.
+# are shown once in the UI (kept in memory, cleared after 15 minutes). Existing passwords are kept unless
+# rotated, but role attributes and grants are reapplied.
 # On: the admin password is read from Key Vault with your `az login` session, and the connection strings
 # are stored as secrets in each environment's vault.
 key_vault: false
@@ -41,7 +42,7 @@ cells: [root, pool-01]
 
 # Or keep the inventory in another repository (both are re-read on every request):
 # services_file: ~/src/infra/postgres/services.yaml
-# cells_file: ~/src/infra/postgres/migration-overrides.json   # {"cells": ["root", "pool-01"]}
+# cells_file: ~/src/infra/postgres/migration-overrides.json   # {"cells": ["billing_api"]}: service roles/scopes
 
 # Environments: where the admin connects and what the apps' connection strings point at.
 environments:
