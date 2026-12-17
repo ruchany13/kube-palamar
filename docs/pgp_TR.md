@@ -3,10 +3,12 @@
 Türkçe | [English](pgp.md)
 
 pgp, her biri kendi veritabanına sahip servisler için PostgreSQL'i hazırlar. Her servis için aynı adda bir
-login rolü ve o role ait, başka herkese kapalı bir veritabanı olmasını sağlar ve servisin ihtiyaç duyduğu
-bağlantı cümlelerini oluşturur. *Hücrelere* (cell) bölünmüş servislerde her hücre için ayrı bir rol ve
-veritabanı açılır. Tekrar çalıştırmak güvenlidir: var olan olduğu gibi kalır, yalnızca eksik olan
-oluşturulur.
+login rolü ve bir veritabanı olmasını sağlar ve servisin ihtiyaç duyduğu bağlantı cümlelerini oluşturur.
+Yeni veritabanları servis rolüne aittir; mevcut veritabanının sahibi ve diğer rollere açıkça verilmiş
+yetkiler değiştirilmez. *Hücrelere* (cell) bölünmüş servislerde her hücre için ayrı bir rol ve
+veritabanı açılır. Tekrar çalıştırıldığında eksik nesneler oluşturulur; rol özellikleri, şema sahipliği
+ve yetkiler yeniden uygulanır. Rotate seçilmedikçe mevcut parolalar korunur. Var olan veritabanlarında
+çalıştırmadan önce etkilerini gözden geçirin.
 
 İki şekilde çalışabilir:
 
@@ -69,7 +71,7 @@ okur. **Save**'e basana kadar hiçbir şey yazılmaz; önceki dosya `.bak` olara
 | `app_host`, `app_port` | servislerin bağlandığı yer, genelde cluster içindeki bir connection pooler |
 | `migration_host`, `migration_port` | hücre migration'larının bağlandığı yer (varsayılan admin host'u) |
 | `otel_name` | `platform--otel--postgres--<otel_name>--password` içindeki ad (varsayılan ortamın adı) |
-| `prod` | çalıştırmadan önce ortamın adını yazmanız istenir |
+| `prod` | çalıştırmadan önce ortamın adını yazmanız istenir; adı `prod` olan ortam her zaman prod sayılır |
 
 **Services.** Her servis için bir rol adı (`orders`, `billing_api`: küçük harf, rakam ve `_`). *Scope*,
 servisin secret adlarındaki kısmıdır; varsayılanı `_`'ları `-` yapılmış rol adıdır. Her hücre için ayrı
@@ -81,24 +83,29 @@ servisler için başka scope'lara da yazar.
 
 Servisleri ve hücreleri sayfada listelemek yerine pgp'yi başka bir repoda tutulan dosyalara
 yönlendirebilirsiniz: `services_file` (aynı biçimde bir `services:` listesi, isteğe bağlı `cells:` olan
-bir YAML) ve `cells_file` (`{"cells": [...]}` biçiminde bir JSON). pgp bunları her istekte yeniden okur.
+bir YAML) ve `cells_file` (örneğin `{"cells": ["billing_api"]}` biçiminde, hücreli olarak işaretlenecek
+servis rollerini veya scope'larını içeren bir JSON; hücre adları değil). `services_file`, ayarlardaki
+servis ve hücre listesinin yerini alır; kullanıldığında hücre adları onun `cells:` listesinden gelir.
+pgp dosyaları her istekte yeniden okur.
 
 ## pgp neleri oluşturur
 
 Bir ortamdaki her servis için:
 
-- `LOGIN` dışında hiçbir yetkisi olmayan (`CREATEDB` yok, `CREATEROLE` yok) ve yeni bir parolası olan bir
-  rol.
-- Aynı adda, o role ait ve `PUBLIC`'ten bütün erişimi alınmış bir veritabanı. `public` şeması rolündür ve
-  başka kimse içinde nesne oluşturamaz.
+- `LOGIN` olan, `CREATEDB` ve `CREATEROLE` olmayan bir rol. Yeni rollere yeni parola verilir; mevcut
+  diğer yetkiler ve rol üyelikleri kaldırılmaz.
+- Aynı adda, o role ait ve `PUBLIC`'ten bütün erişimi alınmış yeni bir veritabanı. Mevcut veritabanının
+  sahibi değiştirilmez, ancak veritabanı yetkileri yeniden uygulanır. `public` şemasının sahibi role
+  çevrilir ve `PUBLIC`'in oluşturma yetkisi kaldırılır; diğer rollere açıkça verilmiş yetkiler kaldırılmaz.
 - OpenTelemetry collector'ın istatistik okuyabilmesi için `otel_reader`'a veritabanında `CONNECT`.
 
 Ortam başına bir kez (*infra* ya da *all* scope'u) pgp ayrıca `otel_reader`'ı oluşturur: `pg_monitor`
 yetkisi ve kısa statement timeout'ları olan bir izleme rolü. Önce bunu çalıştırın: bir *service*
 çalıştırması başlamadan `otel_reader`'ın var olup olmadığına bakar.
 
-Parolalar 64 rastgele hex karakterdir. pgp onları göndermeden önce makinenizde SCRAM-SHA-256 olarak
-hash'ler; böylece düz parola sunucuya gitmez ve loglarına düşmez.
+Oluşturulan parolalar 64 rastgele hex karakterdir. pgp rol yönetimi SQL'ini göndermeden önce yerelde
+SCRAM-SHA-256 verifier üretir; böylece SQL düz parola içermez. Veritabanına giriş ve aktarım güvenliği
+PostgreSQL sunucusuna ve ayarlanan `sslmode` değerine bağlıdır.
 
 ## Secret adları
 
@@ -132,12 +139,18 @@ ister, bağlanır ve hangi rollerin ve veritabanlarının var olduğunu gösteri
   *all*.
 - **Cells.** Hücreli servislerde bütün hücreler ya da seçtikleriniz.
 - **Admin parolası.** *Key Vault* `admin_secret`'ı vault'tan okur, *Type it* sizden ister, *Local* onu
-  pgp'nin kendi ortamındaki, `admin_password_env` ile adı verilen değişkenden alır, *Saved* ise bu
+  pgp'nin kendi ortamındaki, `admin_password_env` ile adı verilen değişkenden alır (değişken
+  tanımlanmamışsa `PGPASSWORD` veya `~/.pgpass` kullanır), *Saved* ise bu
   bilgisayarda kayıtlı olanı kullanır (aşağıya bakın). Önerilen kaynak Key Vault'tur.
 - **Rotate.** Var olsalar da yeni parola alması gereken roller.
 
-**Plan**, çalıştırmanın ne yapacağını hiçbir şeye dokunmadan hem cümlelerle hem de karşılığı olan komut
-satırıyla gösterir. **Run** başlatır. Prod bir ortamda önce ortamın adını yazarsınız.
+**Plan**, çalıştırmanın ne yapacağını hiçbir şeyi değiştirmeden gösterir. Komut satırına benzeyen özet
+seçimi anlatır; çalıştırılabilir bir pgp komutu değildir. **Run** başlatır. Prod bir ortamda önce
+ortamın adını yazarsınız.
+
+Oturum servisi kurulum sırasında `PGP_*` değişkenlerini, `PATH`'i ve belirli yapılandırma değişkenlerini
+alır. `admin_password_env` başka bir değişkeni (örneğin `PGPASSWORD`) gösteriyorsa onu servisin ortamında
+ayarlayın; servis kurulumu bu değişkeni otomatik olarak almaz.
 
 ## Kayıtlı admin parolaları
 
@@ -155,8 +168,8 @@ Nereye gider:
   `~/.local/state/pgp/passwords.enc` (ya da `$XDG_STATE_HOME/pgp/`), izni 0600. XChaCha20-Poly1305 ile,
   bir master paroladan Argon2id ile türetilen anahtarla şifrelenir (rastgele salt; değiştirilmiş bir dosya
   fark edilir ve reddedilir). İlk seferde pgp sizden bir master parola seçmenizi ister; yeniden
-  başlatmadan sonra bir kez sorar. pgp yalnızca türetilen anahtarı bellekte tutar ve 15 dakika
-  kullanılmazsa ya da **Lock now**'a basınca unutur. Master parola kurtarılamaz: unutursanız **Delete
+  başlatmadan sonra bir kez sorar. Türetilen anahtar ve çözülmüş parolalar 15 dakika kullanılmayana
+  ya da **Lock now**'a basılana kadar bellekte kalır. Master parola kurtarılamaz: unutursanız **Delete
   all**'a basın ve parolaları yeniden kaydedin.
 
 `pgp.yaml`'daki `password_store` (ya da `$PGP_PASSWORD_STORE`) depoyu seçer: `auto` (varsayılan:
@@ -178,16 +191,17 @@ Her şeyi elle silmek için: anahtarlıktaki `palamar-pgp` kayıtlarını silin 
 
 **Runs** sekmesi bir çalıştırmayı adım adım, loguyla izler. Her servis ya da hücre bir adımdır. Hata
 veren adım hatasıyla işaretlenir ve çalıştırma orada durur, böylece bir sorunun üstüne başka bir şey
-yapılmaz. **Stop** çalıştırmayı o anki adımdan sonra bitirir; bir rol asla yarım kalmaz. Aynı
-çalıştırmayı yeniden başlatmak biteni atlar, eksik olanı tamamlar.
+yapılmaz. **Stop** o anki adımdan sonra durdurma ister; başarısız bir adım yine de kısmi değişiklikler
+bırakabilir. Aynı çalıştırma yeniden başlatıldığında seçili adımlar yeniden uygulanır ve eksikler
+oluşturulur.
 
 Parolalara ne olur:
 
 - **Key Vault açık.** Yeni bir rol yeni bir parola alır ve vault'a yazılır. Var olan bir rol için pgp
   bağlantı cümlesini vault'tan okur ve hâlâ giriş yapabildiğini kontrol eder. Secret yoksa ya da parola
   yanlışsa adım hata verir ve nedenini söyler; yeni parola vermek için rolü **Rotate** altında işaretleyin.
-  Parola değiştikten sonra vault'a yazmak başarısız olursa yeni bağlantı cümleleri sayfada gösterilir,
-  böylece asla kaybolmazlar.
+  Yeni parola ayarlandıktan sonra vault'a yazma başarısız olursa pgp kalan bağlantı cümlelerini sayfada
+  gösterir. Adım içindeki başka hatalar kısmi değişiklik bırakabilir; tekrar denemeden çalıştırmayı inceleyin.
 - **Key Vault kapalı.** Yeni bir rol yeni bir parola alır; bağlantı cümleleri çalıştırmanın
   **Credentials** kutusunda görünür: **Show**, **Copy**, sakladıktan sonra da **Clear**. Yalnızca pgp'nin
   belleğinde dururlar ve çalıştırmadan 15 dakika sonra kendiliğinden silinirler. Var olan bir rol
@@ -197,7 +211,8 @@ Parolalara ne olur:
 
 ## Güvenlik
 
-- pgp yalnızca `127.0.0.1` üzerinde dinler ve yalnızca kendi sayfasından gelen istekleri kabul eder.
+- pgp yalnızca `127.0.0.1` üzerinde dinler ve tarayıcı API isteklerini siteler arası erişime karşı
+  korur; diğer yerel süreçler yine de API'yi çağırabilir.
 - Hiçbir parola diske düz metin olarak ya da loga yazılmaz. Ayarlarda yalnızca host adları ve admin
   parolasının secret'ının ya da ortam değişkeninin *adı* bulunur.
 - Yazdığınız admin parolası o çalıştırma ya da kontrol için kullanılır, sonra bırakılır; **Remember**'ı
