@@ -21,21 +21,16 @@ Bu rehber ikisini de anlatıyor.
 ## Kurulum
 
 pgp, `palamar`'ın içinde gelir ([README](../README_TR.md)); orada diğer araçların yanında
-http://127.0.0.1:8760/pgp/ altında çalışır. Tek başına kurmak için arşivini
-[Releases](https://github.com/ruchany13/kube-palamar/releases) sayfasından alın; bu komutlar makinenize
-uygun en son sürümü seçer:
+http://127.0.0.1:8760/pgp/ altında çalışır.
+Release'lerde yalnızca palamar var. pgp'yi tek başına çalıştırmak için Go 1.25 veya daha yenisiyle
+derleyin:
 
 ```bash
-VERSION=$(curl -fsSL https://api.github.com/repos/ruchany13/kube-palamar/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
-OS=$(uname -s | tr '[:upper:]' '[:lower:]'); ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
-curl -fLO "https://github.com/ruchany13/kube-palamar/releases/download/v${VERSION}/pgp_${VERSION}_${OS}_${ARCH}.tar.gz"
-tar -xzf "pgp_${VERSION}_${OS}_${ARCH}.tar.gz"
-sudo install "pgp_${VERSION}_${OS}_${ARCH}/pgp" /usr/local/bin/
+go install github.com/ruchany13/kube-palamar/cmd/pgp@latest
 pgp version
 ```
 
-Güncellemek için aynı komutlar yeterli; servis olarak çalışıyorsa ardından `pgp service restart`. Go ile
-`go install github.com/ruchany13/kube-palamar/cmd/pgp@latest` da olur.
+Güncellemek için aynı komut yeterli; servis olarak çalışıyorsa ardından `pgp service restart`.
 
 Tek başına pgp'de de palamar'daki komutlar var: `pgp [serve]`, `start | stop | restart`, `status`,
 `logs [-F]`, `service install | uninstall | restart | status` ve `version`. Portu 8767. Servis `PATH` ve

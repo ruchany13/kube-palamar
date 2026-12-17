@@ -12,21 +12,15 @@ This guide walks through a normal day with hfm.
 ## Installation
 
 hfm ships inside `palamar` (see the [README](../README.md)), where it runs under
-http://127.0.0.1:8760/hfm/ next to the other tools. To install it on its own, take its archive from
-the [Releases](https://github.com/ruchany13/kube-palamar/releases) page; this picks the latest one for
-your machine:
+http://127.0.0.1:8760/hfm/ next to the other tools.
+Releases carry only palamar. To run hfm on its own, build it with Go 1.25 or newer:
 
 ```bash
-VERSION=$(curl -fsSL https://api.github.com/repos/ruchany13/kube-palamar/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
-OS=$(uname -s | tr '[:upper:]' '[:lower:]'); ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
-curl -fLO "https://github.com/ruchany13/kube-palamar/releases/download/v${VERSION}/hfm_${VERSION}_${OS}_${ARCH}.tar.gz"
-tar -xzf "hfm_${VERSION}_${OS}_${ARCH}.tar.gz"
-sudo install "hfm_${VERSION}_${OS}_${ARCH}/hfm" /usr/local/bin/
+go install github.com/ruchany13/kube-palamar/cmd/hfm@latest
 hfm version
 ```
 
-Upgrading is the same snippet, followed by `hfm service restart` if it runs as a service. With Go,
-`go install github.com/ruchany13/kube-palamar/cmd/hfm@latest` works too.
+Upgrading is the same command, followed by `hfm service restart` if it runs as a service.
 
 On its own, hfm has the same commands as palamar: `hfm [serve]`, `start | stop | restart`,
 `status`, `logs [-F]`, `service install | uninstall | restart | status` and `version`. Its port is 8766.
