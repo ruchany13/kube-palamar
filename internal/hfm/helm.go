@@ -19,8 +19,8 @@ import (
 
 var versionRE = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$`)
 
-// PrepareRepos adds missing Helm repos and updates the given ones.
-func PrepareRepos(r run.Runner, names []string, urls map[string]string, log func(string)) error {
+// PrepareRepos validates repositories, adding missing ones when permitted.
+func PrepareRepos(r run.Runner, names []string, urls map[string]string, log func(string), update, allowAdd bool) error {
 	set := map[string]bool{}
 	for _, n := range names {
 		set[n] = true
@@ -36,11 +36,14 @@ func PrepareRepos(r run.Runner, names []string, urls map[string]string, log func
 	existing := map[string]string{}
 	if res := r.Run([]string{"helm", "repo", "list", "-o", "json"}, "", 30*time.Second); res.Code == 0 {
 		var list []map[string]any
-		if json.Unmarshal([]byte(res.Stdout), &list) == nil {
-			for _, item := range list {
-				existing[str(item["name"])] = str(item["url"])
-			}
+		if err := json.Unmarshal([]byte(res.Stdout), &list); err != nil {
+			return fmt.Errorf("could not parse helm repo list: %w", err)
 		}
+		for _, item := range list {
+			existing[str(item["name"])] = str(item["url"])
+		}
+	} else if !strings.Contains(res.Output(), "no repositories to show") {
+		return fmt.Errorf("helm repo list failed: %s", strings.TrimSpace(res.Output()))
 	}
 	for _, name := range names {
 		u := urls[name]
@@ -54,18 +57,105 @@ func PrepareRepos(r run.Runner, names []string, urls map[string]string, log func
 		if ok {
 			return fmt.Errorf("Local Helm repo '%s' points to a different URL: %s (Helmfile: %s)", name, have, u)
 		}
+		if !allowAdd {
+			return fmt.Errorf("Helm repository %s is missing; run the diff again.", name)
+		}
 		log(fmt.Sprintf("$ helm repo add %s %s", name, u))
 		if res := r.Run([]string{"helm", "repo", "add", name, u}, "", 120*time.Second); res.Code != 0 {
 			return fmt.Errorf("helm repo add %s failed: %s", name, strings.TrimSpace(res.Output()))
 		}
+	}
+	if !update {
+		return nil
+	}
+	return updateRepos(r, names, log)
+}
+
+func updateRepos(r run.Runner, names []string, log func(string)) error {
+	if len(names) == 0 {
+		return nil
 	}
 	log("$ helm repo update " + strings.Join(names, " "))
 	res := r.Run(append([]string{"helm", "repo", "update"}, names...), "", 300*time.Second)
 	for _, line := range splitLines(res.Output()) {
 		log(line)
 	}
-	if res.Code != 0 {
-		return fmt.Errorf("helm repo update failed.")
+	// Older Helm versions may report a failed repository download with exit code 0.
+	if res.Code != 0 || strings.Contains(res.Output(), "Unable to get an update from the") {
+		return fmt.Errorf("helm repo update failed: %s", strings.TrimSpace(res.Output()))
+	}
+	return nil
+}
+
+type repoChart struct {
+	chart   string
+	version string
+}
+
+// ensureRepoCharts refreshes only repositories missing a requested chart/version.
+func ensureRepoCharts(r run.Runner, charts []repoChart, log func(string), allowUpdate bool) error {
+	missing := map[string]bool{}
+	seen := map[repoChart]bool{}
+	unique := make([]repoChart, 0, len(charts))
+	for _, c := range charts {
+		if !seen[c] {
+			seen[c] = true
+			unique = append(unique, c)
+		}
+	}
+	check := func(c repoChart) (bool, error) {
+		cmd := []string{"helm", "search", "repo", c.chart, "--versions", "-o", "json"}
+		if c.version != "" {
+			cmd = append(cmd, "--version", c.version)
+		}
+		res := r.Run(cmd, "", 60*time.Second)
+		if res.Code != 0 {
+			return false, fmt.Errorf("helm search repo %s failed: %s", c.chart, strings.TrimSpace(res.Output()))
+		}
+		var items []struct {
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal([]byte(res.Stdout), &items); err != nil {
+			return false, fmt.Errorf("could not parse helm search output for %s: %w", c.chart, err)
+		}
+		for _, item := range items {
+			if item.Name == c.chart {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+	for _, c := range unique {
+		found, err := check(c)
+		if err != nil {
+			return err
+		}
+		if !found {
+			if !allowUpdate {
+				return fmt.Errorf("Chart %s version %s is missing from the local Helm index; run the diff again.", c.chart, c.version)
+			}
+			missing[strings.SplitN(c.chart, "/", 2)[0]] = true
+		}
+	}
+	names := make([]string, 0, len(missing))
+	for name := range missing {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	if err := updateRepos(r, names, log); err != nil {
+		return err
+	}
+	for _, c := range unique {
+		if !missing[strings.SplitN(c.chart, "/", 2)[0]] {
+			continue
+		}
+		found, err := check(c)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return fmt.Errorf("Chart %s version %s not found after Helm repository update.", c.chart, c.version)
+		}
 	}
 	return nil
 }
