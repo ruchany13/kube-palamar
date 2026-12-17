@@ -33,13 +33,20 @@ jobs:
       - run: make test
       - name: Build archives
         run: VERSION="$GITHUB_REF_NAME" ./scripts/dist.sh
-      # cliff.toml ignores pre-release tags, so a stable tag's notes cover everything since the last stable tag.
+      # A stable tag's notes cover everything since the previous stable tag, pre-releases included. The range
+      # is explicit: the stable tag usually sits on the same commit as the last pre-release.
+      - name: Previous stable tag
+        if: steps.kind.outputs.prerelease == 'false'
+        id: prev
+        run: |
+          prev=$(git tag -l 'v[0-9]*' --sort=-v:refname | grep -v '[-]' | grep -vx "$GITHUB_REF_NAME" | head -n1)
+          echo "range=${prev:+$prev..}$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
       - name: Release notes
         if: steps.kind.outputs.prerelease == 'false'
         uses: orhun/git-cliff-action@v4
         with:
           config: cliff.toml
-          args: --latest --strip header
+          args: ${{ steps.prev.outputs.range }} --tag ${{ github.ref_name }} --strip header
         env:
           OUTPUT: RELEASE_NOTES.md
       # A pre-release lists what is new since the previous tag, pre-releases included.
