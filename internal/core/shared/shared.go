@@ -11,16 +11,14 @@
 //	        vault: kv-shop-test-01
 //	        kube_context: shop-test
 //	        namespace: shop-test
-//	        postgres:
-//	          admin_host: pg-shop-test.example.internal
-//	          app_host: shop-test-pooler.database.svc.cluster.local
-//	          app_port: 5432
+//	        postgres: shop-test        # a server under pgp.servers
 //	      prod:
 //	        vault: kv-shop-prod-01
 //	        prod: true
+//	    pgp: {services: [{role: orders}]}
 //	keyvault:  {prod_vaults: [], non_prod_vaults: [], kube_contexts: {}}
 //	helmfile:  {file: ~/src/infra/helmfile.yaml.gotmpl}
-//	pgp:       {product: shop, key_vault: true, services: [...], cells: [...]}
+//	pgp:       {key_vault: true, servers: {...}, server_roles: {...}, layouts: {...}} (see pgp.go)
 //
 // When the file does not exist every tool uses its own file (kvm.yaml, pgp.yaml, hfm.yaml).
 package shared
@@ -53,33 +51,21 @@ var (
 	SSLModes    = []string{"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}
 )
 
-// Postgres is how pgp reaches an environment's server. Only admin_host, app_host and app_port are required.
-type Postgres struct {
-	Server           string `yaml:"server,omitempty" json:"server"` // Azure resource name, informational
-	AdminHost        string `yaml:"admin_host,omitempty" json:"admin_host"`
-	AdminPort        int    `yaml:"admin_port,omitempty" json:"admin_port"`
-	AdminUser        string `yaml:"admin_user,omitempty" json:"admin_user"`
-	AdminSecret      string `yaml:"admin_secret,omitempty" json:"admin_secret"`             // Key Vault secret NAME
-	AdminPasswordEnv string `yaml:"admin_password_env,omitempty" json:"admin_password_env"` // local env var NAME
-	AppHost          string `yaml:"app_host,omitempty" json:"app_host"`
-	AppPort          int    `yaml:"app_port,omitempty" json:"app_port"`
-	MigrationHost    string `yaml:"migration_host,omitempty" json:"migration_host"`
-	MigrationPort    int    `yaml:"migration_port,omitempty" json:"migration_port"`
-	OtelName         string `yaml:"otel_name,omitempty" json:"otel_name"`
-}
-
 // Env is one environment of a product.
 type Env struct {
-	Name        string    `yaml:"-" json:"name"`
-	Vault       string    `yaml:"vault,omitempty" json:"vault"`
-	KubeContext string    `yaml:"kube_context,omitempty" json:"kube_context"`
-	Namespace   string    `yaml:"namespace,omitempty" json:"namespace"`
-	Prod        bool      `yaml:"prod,omitempty" json:"prod"`
-	Postgres    *Postgres `yaml:"postgres,omitempty" json:"postgres"`
+	Name        string `yaml:"-" json:"name"`
+	Vault       string `yaml:"vault,omitempty" json:"vault"`
+	KubeContext string `yaml:"kube_context,omitempty" json:"kube_context"`
+	Namespace   string `yaml:"namespace,omitempty" json:"namespace"`
+	Prod        bool   `yaml:"prod,omitempty" json:"prod"`
+	// Postgres names the env's PostgreSQL server (pgp.servers); PostgresServers adds more under logical
+	// names, for services that say `server: <logical>`.
+	Postgres        string            `yaml:"postgres,omitempty" json:"postgres"`
+	PostgresServers map[string]string `yaml:"postgres_servers,omitempty" json:"postgres_servers"`
 }
 
 func (e Env) empty() bool {
-	return e.Vault == "" && e.KubeContext == "" && e.Namespace == "" && !e.Prod && e.Postgres == nil
+	return e.Vault == "" && e.KubeContext == "" && e.Namespace == "" && !e.Prod && e.Postgres == "" && len(e.PostgresServers) == 0
 }
 
 // Envs keeps the order of the YAML mapping (env -> settings).
@@ -124,8 +110,14 @@ func (es Envs) Find(name string) (Env, bool) {
 
 // Product is an app (the `<app>` of `<app>-<env>--` secret names) with its environments in file order.
 type Product struct {
-	Name string `json:"name"`
-	Envs Envs   `json:"environments"`
+	Name string      `json:"name"`
+	Envs Envs        `json:"environments"`
+	PGP  *ProductPGP `json:"pgp"`
+}
+
+type productBody struct {
+	Environments Envs        `yaml:"environments,omitempty"`
+	PGP          *ProductPGP `yaml:"pgp,omitempty"`
 }
 
 // Products keeps the order of the YAML mapping.
@@ -136,13 +128,11 @@ func (ps *Products) UnmarshalYAML(n *yaml.Node) error {
 		return fmt.Errorf("line %d: products must be a mapping of product -> {environments: ...}", n.Line)
 	}
 	for i := 0; i+1 < len(n.Content); i += 2 {
-		var p struct {
-			Environments Envs `yaml:"environments"`
-		}
+		var p productBody
 		if err := n.Content[i+1].Decode(&p); err != nil {
 			return err
 		}
-		*ps = append(*ps, Product{Name: n.Content[i].Value, Envs: p.Environments})
+		*ps = append(*ps, Product{Name: n.Content[i].Value, Envs: p.Environments, PGP: p.PGP})
 	}
 	return nil
 }
@@ -151,7 +141,7 @@ func (ps Products) MarshalYAML() (any, error) {
 	n := &yaml.Node{Kind: yaml.MappingNode}
 	for _, p := range ps {
 		v := &yaml.Node{}
-		if err := v.Encode(map[string]Envs{"environments": p.Envs}); err != nil {
+		if err := v.Encode(productBody{Environments: p.Envs, PGP: p.PGP}); err != nil {
 			return nil, err
 		}
 		n.Content = append(n.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: p.Name}, v)
@@ -179,36 +169,6 @@ type Keyvault struct {
 // Helmfile is hfm's Helmfile.
 type Helmfile struct {
 	File string `yaml:"file,omitempty" json:"file"`
-}
-
-// Service is a database-per-service entry of pgp: a role and a database of the same name.
-type Service struct {
-	Role            string   `yaml:"role" json:"role"`
-	KVScope         string   `yaml:"kv_scope,omitempty" json:"kv_scope"`
-	CellExtraScopes []string `yaml:"cell_extra_scopes,omitempty" json:"cell_extra_scopes"`
-	Cells           bool     `yaml:"cells,omitempty" json:"cells"` // one role + database per cell
-}
-
-// Scope is kv_scope, or the role with "_" as "-".
-func (s Service) Scope() string {
-	if s.KVScope != "" {
-		return s.KVScope
-	}
-	return strings.ReplaceAll(s.Role, "_", "-")
-}
-
-// PGP is pgp's part: which product it provisions, whether it uses Key Vault, and the service inventory.
-type PGP struct {
-	Product      string    `yaml:"product,omitempty" json:"product"`
-	KeyVault     bool      `yaml:"key_vault,omitempty" json:"key_vault"`
-	SSLMode      string    `yaml:"sslmode,omitempty" json:"sslmode"`
-	CellPoolSize int       `yaml:"cell_pool_size,omitempty" json:"cell_pool_size"`
-	Services     []Service `yaml:"services,omitempty" json:"services"`
-	Cells        []string  `yaml:"cells,omitempty" json:"cells"`
-	// ServicesFile / CellsFile read the inventory from a services.yaml and a migration-overrides JSON
-	// ({"cells": [kv_scope, ...]}) kept elsewhere, e.g. in an infrastructure repo.
-	ServicesFile string `yaml:"services_file,omitempty" json:"services_file"`
-	CellsFile    string `yaml:"cells_file,omitempty" json:"cells_file"`
 }
 
 // Config is palamar.yaml. Port and hosts are the palamar binary's own.
@@ -254,36 +214,6 @@ func port(where string, p int) error {
 	return nil
 }
 
-// ValidatePostgres checks one environment's PostgreSQL settings.
-func ValidatePostgres(where string, pg Postgres) error {
-	if pg.AdminHost == "" || pg.AppHost == "" || pg.AppPort == 0 {
-		return invalid("%s: admin_host, app_host and app_port are required.", where)
-	}
-	for k, h := range map[string]string{"admin_host": pg.AdminHost, "app_host": pg.AppHost, "migration_host": pg.MigrationHost, "server": pg.Server} {
-		if h != "" && !HostRE.MatchString(h) {
-			return invalid("%s: %s %q is not a host name.", where, k, h)
-		}
-	}
-	for k, p := range map[string]int{"admin_port": pg.AdminPort, "app_port": pg.AppPort, "migration_port": pg.MigrationPort} {
-		if err := port(where+" "+k, p); err != nil {
-			return err
-		}
-	}
-	if pg.AdminUser != "" && !UserRE.MatchString(pg.AdminUser) {
-		return invalid("%s: admin_user %q is not a PostgreSQL user name.", where, pg.AdminUser)
-	}
-	if pg.AdminSecret != "" && (!eso.NameRE.MatchString(pg.AdminSecret) || !strings.Contains(pg.AdminSecret, "--")) {
-		return invalid("%s: admin_secret %q must be a Key Vault secret name like <scope>--<key>.", where, pg.AdminSecret)
-	}
-	if pg.AdminPasswordEnv != "" && !EnvVarRE.MatchString(pg.AdminPasswordEnv) {
-		return invalid("%s: admin_password_env %q is not an environment variable name.", where, pg.AdminPasswordEnv)
-	}
-	if pg.OtelName != "" && !LooseRE.MatchString(pg.OtelName) {
-		return invalid("%s: otel_name %q: letters, digits, '_' and '-' only.", where, pg.OtelName)
-	}
-	return nil
-}
-
 // ValidateEnvs checks a product's environments.
 func ValidateEnvs(product string, envs Envs) error {
 	seen := map[string]bool{}
@@ -304,61 +234,6 @@ func ValidateEnvs(product string, envs Envs) error {
 		}
 		if e.Namespace != "" && !NamespaceRE.MatchString(e.Namespace) {
 			return invalid("%s: %q is not a namespace name.", w, e.Namespace)
-		}
-		if e.Postgres != nil {
-			if err := ValidatePostgres(w+" postgres", *e.Postgres); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// ValidatePGP checks pgp's section (the inventory files are read by pgp, not here).
-func ValidatePGP(p PGP) error {
-	if p.Product != "" && !eso.PartRE.MatchString(p.Product) {
-		return invalid("pgp product %q: use lowercase letters and digits only.", p.Product)
-	}
-	if p.SSLMode != "" && !contains(SSLModes, p.SSLMode) {
-		return invalid("sslmode must be one of %s.", strings.Join(SSLModes, ", "))
-	}
-	if p.CellPoolSize < 0 || p.CellPoolSize > 10000 {
-		return invalid("cell_pool_size must be a positive number.")
-	}
-	if p.ServicesFile != "" && len(p.Services) > 0 {
-		return invalid("Give the services either inline or as services_file, not both.")
-	}
-	roles := map[string]bool{}
-	for _, s := range p.Services {
-		if !RoleRE.MatchString(s.Role) {
-			return invalid("Service role %q: lowercase letters, digits and '_', starting with a letter, at most 63.", s.Role)
-		}
-		if roles[s.Role] {
-			return invalid("Service %q is listed twice.", s.Role)
-		}
-		roles[s.Role] = true
-		if !eso.ScopeRE.MatchString(s.Scope()) {
-			return invalid("%s: kv_scope %q: lowercase letters, digits and single dashes.", s.Role, s.Scope())
-		}
-		for _, x := range s.CellExtraScopes {
-			if !eso.ScopeRE.MatchString(x) {
-				return invalid("%s: cell_extra_scopes %q: lowercase letters, digits and single dashes.", s.Role, x)
-			}
-		}
-	}
-	cells := map[string]bool{}
-	for _, c := range p.Cells {
-		if !CellRE.MatchString(c) {
-			return invalid("Cell %q: lowercase letters, digits and '-', starting with a letter.", c)
-		}
-		if cells[c] {
-			return invalid("Cell %q is listed twice.", c)
-		}
-		cells[c] = true
-	}
-	for _, f := range []string{p.ServicesFile, p.CellsFile} {
-		if strings.ContainsAny(f, "\n\r") {
-			return invalid("File paths must be one line.")
 		}
 	}
 	return nil
@@ -409,38 +284,11 @@ func (c Config) Validate() error {
 	if strings.ContainsAny(c.Helmfile.File, "\n\r") {
 		return invalid("helmfile.file must be one line.")
 	}
-	if err := ValidatePGP(c.PGP); err != nil {
-		return err
-	}
-	if c.PGP.KeyVault {
-		if p, ok := c.Products.Find(c.PGPProduct()); ok {
-			for _, e := range p.Envs {
-				if e.Postgres != nil && e.Vault == "" {
-					return invalid("%s/%s: pgp uses Key Vault, so an environment with PostgreSQL needs a vault.", p.Name, e.Name)
-				}
-			}
-		}
-	}
-	return nil
+	return c.ValidatePGP()
 }
 
 // ToolOn reports whether palamar shows the tool called name: tools lists it, or tools is empty.
 func (c Config) ToolOn(name string) bool { return len(c.Tools) == 0 || contains(c.Tools, name) }
-
-// PGPProduct is pgp.product, else the first product with a PostgreSQL environment.
-func (c Config) PGPProduct() string {
-	if c.PGP.Product != "" {
-		return c.PGP.Product
-	}
-	for _, p := range c.Products {
-		for _, e := range p.Envs {
-			if e.Postgres != nil {
-				return p.Name
-			}
-		}
-	}
-	return ""
-}
 
 // ---- store ---------------------------------------------------------------------
 
@@ -517,11 +365,16 @@ func Clone(c Config) Config {
 	for _, p := range c.Products {
 		np := Product{Name: p.Name}
 		for _, e := range p.Envs {
-			if e.Postgres != nil {
-				pg := *e.Postgres
-				e.Postgres = &pg
-			}
+			e.PostgresServers = cloneMap(e.PostgresServers)
 			np.Envs = append(np.Envs, e)
+		}
+		if p.PGP != nil {
+			pp := ProductPGP{RolePrefix: p.PGP.RolePrefix}
+			for _, sv := range p.PGP.Services {
+				sv.ExtraScopes = append([]string(nil), sv.ExtraScopes...)
+				pp.Services = append(pp.Services, sv)
+			}
+			np.PGP = &pp
 		}
 		out.Products = append(out.Products, np)
 	}
@@ -531,12 +384,51 @@ func Clone(c Config) Config {
 	for k, v := range c.Keyvault.KubeContexts {
 		out.Keyvault.KubeContexts[k] = v
 	}
-	out.PGP.Services = nil
-	for _, sv := range c.PGP.Services {
-		sv.CellExtraScopes = append([]string(nil), sv.CellExtraScopes...)
-		out.PGP.Services = append(out.PGP.Services, sv)
+	out.PGP = clonePGP(c.PGP)
+	return out
+}
+
+func cloneMap(m map[string]string) map[string]string {
+	if m == nil {
+		return nil
 	}
-	out.PGP.Cells = append([]string(nil), c.PGP.Cells...)
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+func clonePGP(p PGP) PGP {
+	out := p
+	out.Servers = nil
+	for _, s := range p.Servers {
+		var refs RoleRefs
+		for _, r := range s.Roles {
+			if r.Databases != nil {
+				d := append([]string{}, (*r.Databases)...)
+				r.Databases = &d
+			}
+			refs = append(refs, r)
+		}
+		s.Roles = refs
+		out.Servers = append(out.Servers, s)
+	}
+	out.ServerRoles = nil
+	for _, r := range p.ServerRoles {
+		r.ServerGrants = append([]string(nil), r.ServerGrants...)
+		r.Attributes = append([]string(nil), r.Attributes...)
+		r.Databases = append([]string(nil), r.Databases...)
+		r.DBPrivileges = append([]string(nil), r.DBPrivileges...)
+		r.Settings = cloneMap(r.Settings)
+		out.ServerRoles = append(out.ServerRoles, r)
+	}
+	out.Layouts = nil
+	for _, l := range p.Layouts {
+		l.Instances = append([]string(nil), l.Instances...)
+		l.Secrets = append([]LayoutSecret(nil), l.Secrets...)
+		out.Layouts = append(out.Layouts, l)
+	}
 	return out
 }
 
@@ -562,7 +454,7 @@ func (p *Product) env(name string) *Env {
 	return &p.Envs[len(p.Envs)-1]
 }
 
-// prune drops environments with nothing left and products without environments.
+// prune drops environments with nothing left and products with neither environments nor services.
 func (c *Config) prune() {
 	var ps Products
 	for _, p := range c.Products {
@@ -572,7 +464,10 @@ func (c *Config) prune() {
 				es = append(es, e)
 			}
 		}
-		if len(es) > 0 {
+		if p.PGP != nil && p.PGP.RolePrefix == "" && len(p.PGP.Services) == 0 {
+			p.PGP = nil
+		}
+		if len(es) > 0 || p.PGP != nil {
 			p.Envs = es
 			ps = append(ps, p)
 		}

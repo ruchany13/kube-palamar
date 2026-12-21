@@ -97,20 +97,24 @@ func (set Settings) routes(mux *http.ServeMux, known []string) {
 }
 
 // Seed builds a first palamar.yaml from the tools' own files: kvm's apps and vaults, pgp's product and
-// PostgreSQL environments (pgp.yaml without a product is skipped) and hfm's Helmfile.
+// products, servers and services, and hfm's Helmfile.
 func Seed(kv shared.KVMView, pg shared.PGPView, helmfile string) (shared.Config, error) {
 	var c shared.Config
 	c.ApplyKVM(kv)
-	if pg.Product != "" {
+	if len(pg.Products) > 0 || !pg.PGP.Empty() {
 		// pgp.yaml without Key Vault has no vaults: keep kvm's, and its prod flags.
-		pg.Envs = append(shared.Envs(nil), pg.Envs...)
-		if p, ok := c.Products.Find(pg.Product); ok {
-			for i, e := range pg.Envs {
+		pg = shared.Clone(pg.Config()).PGPView()
+		for pi, vp := range pg.Products {
+			p, ok := c.Products.Find(vp.Name)
+			if !ok {
+				continue
+			}
+			for i, e := range vp.Envs {
 				if have, ok := p.Envs.Find(e.Name); ok {
 					if e.Vault == "" {
-						pg.Envs[i].Vault = have.Vault
+						pg.Products[pi].Envs[i].Vault = have.Vault
 					}
-					pg.Envs[i].Prod = e.Prod || have.Prod
+					pg.Products[pi].Envs[i].Prod = e.Prod || have.Prod
 				}
 			}
 		}

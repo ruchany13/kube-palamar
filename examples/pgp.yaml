@@ -3,6 +3,8 @@
 # When the shared ~/.config/palamar/palamar.yaml exists, pgp reads its settings from there instead and
 # only port, hosts and password_store are read from this file.
 # Never put passwords here: admin_secret is a Key Vault secret NAME, admin_password_env an env var NAME.
+# A file in the earlier format (product:, services:, environments.<env>.postgres: {...}) is still read
+# and upgraded with the same secret names; the Settings page saves it in this format.
 
 # UI port (default 8767, or $PGP_PORT).
 # port: 8767
@@ -14,9 +16,6 @@
 # with a master password), keychain or file (or $PGP_PASSWORD_STORE). See docs/pgp.md.
 # password_store: auto
 
-# The <app> of the `<app>-<env>--<scope>--<key>` secret names pgp writes.
-product: shop
-
 # Off (the default): pgp needs no Azure at all. You type the admin password, and new connection strings
 # are shown once in the UI (kept in memory, cleared after 15 minutes). Existing passwords are kept unless
 # rotated, but role attributes and grants are reapplied.
@@ -27,41 +26,81 @@ key_vault: false
 # libpq sslmode for the admin connection (default require).
 # sslmode: require
 
-# Maximum Pool Size in the per-cell connection strings (default 20).
-# cell_pool_size: 20
+# Maximum Pool Size in npgsql-pool connection strings (default 20).
+# pool_size: 20
 
-# One role and one database of the same name per service. kv_scope defaults to the role with "_" as "-".
-# cells: true gives the service one role + database per cell (<role>_<cell>) instead.
-services:
-  - role: orders
-  - role: billing_api
-    kv_scope: billing
-    cells: true
-    cell_extra_scopes: [billing-socket]
-cells: [root, pool-01]
+# PostgreSQL servers (instances). Several products and environments may share one.
+servers:
+  shop-test:
+    # vault: kv-platform-test-01   # admin and server-role passwords; default: the vault of the env using it
+    admin_host: pg-shop-test.example.internal
+    # admin_port: 5432
+    # admin_user: pgadmin
+    # admin_secret: platform--postgresql--shop-test--admin--Password   # Key Vault secret name (the default)
+    # admin_password_env: SHOP_TEST_PG_ADMIN                          # or a local env var for "Local" mode
+    app_host: shop-test-pooler.database.svc.cluster.local
+    app_port: 5432
+    # migration_host / migration_port default to admin_host / admin_port
+    roles:                         # server roles made on this server (see server_roles)
+      monitoring: {}
+      # monitoring: {secret: platform--otel--postgres--test--password, databases: [orders]}  # overrides
+  shop-prod:
+    admin_host: pg-shop-prod.example.internal
+    app_host: shop-prod-pooler.database.svc.cluster.local
+    app_port: 5432
+    roles:
+      monitoring: {}
 
-# Or keep the inventory in another repository (both are re-read on every request):
-# services_file: ~/src/infra/postgres/services.yaml
-# cells_file: ~/src/infra/postgres/migration-overrides.json   # {"cells": ["billing_api"]}: service roles/scopes
+# Roles made once per server, apart from the services: monitoring, CDC, read-only reporting…
+# secret: {server} and {role}. Allowed: server_grants pg_monitor, pg_read_all_stats, pg_read_all_settings,
+# pg_read_all_data, pg_stat_scan_tables; attributes replication; settings statement_timeout,
+# idle_in_transaction_session_timeout, idle_session_timeout, lock_timeout, work_mem;
+# db_privileges connect, usage_schema, select_tables, select_sequences; databases "*" or service roles.
+server_roles:
+  monitoring:
+    role: otel_reader
+    secret: "platform--otel--postgres--{server}--password"
+    server_grants: [pg_monitor]
+    settings: {statement_timeout: 30s, idle_in_transaction_session_timeout: 1min}
+    databases: ["*"]
+    db_privileges: [connect]
+  # cdc:
+  #   role: debezium
+  #   secret: "platform--cdc--{server}--password"
+  #   attributes: [replication]          # needs wal_level=logical on the server
+  #   databases: [orders]
+  #   db_privileges: [connect, usage_schema, select_tables]
 
-# Environments: where the admin connects and what the apps' connection strings point at.
-environments:
-  test:
-    vault: kv-shop-test-01          # needed when key_vault is on
-    postgres:
-      admin_host: pg-shop-test.example.internal
-      # admin_port: 5432
-      # admin_user: pgadmin
-      # admin_secret: platform--postgresql--test--admin--Password   # Key Vault secret name (the default)
-      # admin_password_env: SHOP_TEST_PG_ADMIN                     # or a local env var for "Local" mode
-      app_host: shop-test-pooler.database.svc.cluster.local
-      app_port: 5432
-      # migration_host / migration_port default to admin_host / admin_port
-      # otel_name: test   # platform--otel--postgres--<otel_name>--password
-  prod:
-    vault: kv-shop-prod-01
-    prod: true                      # runs ask for the environment name to be typed
-    postgres:
-      admin_host: pg-shop-prod.example.internal
-      app_host: shop-prod-pooler.database.svc.cluster.local
-      app_port: 5432
+# How a service maps to databases and secrets. The built-in "single" layout (the default) makes one
+# database named after the role and a ConnectionStrings--Default secret. A layout with instances
+# (cells, tenants, shards) makes one per instance. db: {role}, {instance}, {instance:nodash};
+# secret key: {instance}; host app (default) or migration; format npgsql (default) or npgsql-pool.
+layouts:
+  cells:
+    instances: [root, pool-01]
+    db: "{role}_{instance:nodash}"
+    secrets:
+      - {key: "Cells--{instance}", format: npgsql-pool, primary: true}
+      - {key: "CellMigrations--{instance}", host: migration, format: npgsql-pool}
+
+# Products: the <app> of the `<app>-<env>--<scope>--<key>` secret names. Each environment names its
+# server; services say what to make on it.
+products:
+  shop:
+    environments:
+      test:
+        vault: kv-shop-test-01      # needed when key_vault is on
+        postgres: shop-test
+        # postgres_servers: {reports: reports-test}   # more servers, for services with server: reports
+      prod:
+        vault: kv-shop-prod-01
+        prod: true                  # runs ask for the environment name to be typed
+        postgres: shop-prod
+    pgp:
+      # role_prefix: shop_          # for products that share a server with others
+      services:                     # kv_scope defaults to the role with "_" as "-"
+        - role: orders
+        - role: billing_api
+          kv_scope: billing
+          layout: cells
+          extra_scopes: [billing-socket]   # copies of the primary secret
