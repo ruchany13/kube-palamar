@@ -68,27 +68,32 @@ func ParseDiff(lines []string) ([]string, map[string]any) {
 	return body, map[string]any{"added": counts["added"], "changed": counts["changed"], "removed": counts["removed"], "resources": resources}
 }
 
-// Run is one helmfile diff/apply of one release in one env.
+// Run is one helmfile diff/apply of one release in one env, or (Kind "crds") one kubectl diff/apply of the
+// CRDs crds.yaml lists for a release, once per kube context.
 type Run struct {
-	ID           string         `json:"id"`
-	Index        int            `json:"index"`
-	Env          string         `json:"env"`
-	Label        string         `json:"label"`
-	Context      string         `json:"context"`
-	Namespace    string         `json:"namespace"`
-	Name         string         `json:"name"`
-	Installation string         `json:"installation"`
-	Selector     string         `json:"selector"`
-	Prod         bool           `json:"prod"`
-	Status       string         `json:"status"`
-	ExitCode     *int           `json:"exit_code"`
-	Command      string         `json:"command"`
-	Summary      map[string]any `json:"summary"`
-	Digest       *string        `json:"digest"`
-	Started      *float64       `json:"started"`
-	Finished     *float64       `json:"finished"`
-	Lines        int            `json:"lines"`
-	output       []string
+	ID      string   `json:"id"`
+	Kind    string   `json:"kind,omitempty"`
+	Sources []string `json:"sources,omitempty"`
+	// ForceConflicts: kubectl --force-conflicts for a CRD run (crds.yaml force_conflicts).
+	ForceConflicts bool           `json:"force_conflicts,omitempty"`
+	Index          int            `json:"index"`
+	Env            string         `json:"env"`
+	Label          string         `json:"label"`
+	Context        string         `json:"context"`
+	Namespace      string         `json:"namespace"`
+	Name           string         `json:"name"`
+	Installation   string         `json:"installation"`
+	Selector       string         `json:"selector"`
+	Prod           bool           `json:"prod"`
+	Status         string         `json:"status"`
+	ExitCode       *int           `json:"exit_code"`
+	Command        string         `json:"command"`
+	Summary        map[string]any `json:"summary"`
+	Digest         *string        `json:"digest"`
+	Started        *float64       `json:"started"`
+	Finished       *float64       `json:"finished"`
+	Lines          int            `json:"lines"`
+	output         []string
 }
 
 func (r *Run) public() Run {
@@ -366,6 +371,14 @@ func (m *JobManager) StartDiff(targets []Target, intent string) (*Job, error) {
 	if len(runs) == 0 {
 		return nil, badRequest("No targets selected.")
 	}
+	// Sync scans compare releases only; CRDs are checked when a user diffs the release.
+	if intent != "scan" {
+		crds, err := m.crdRuns(runs)
+		if err != nil {
+			return nil, err
+		}
+		runs = append(crds, runs...)
+	}
 	job, err := m.create("diff", intent, runs, nil)
 	if err != nil {
 		return nil, err
@@ -427,9 +440,14 @@ func (m *JobManager) applyPlan(diffJobID string, runIDs []string) ([]*Run, *Job,
 	if len(order) == 0 {
 		return nil, nil, badRequest("No targets selected to apply.")
 	}
-	plan := make([]*Run, len(order))
-	for i, inst := range order {
-		plan[i] = chosen[inst]
+	// CRDs go first: the releases applied after them may already use the new fields.
+	plan := make([]*Run, 0, len(order))
+	for _, crdsFirst := range []bool{true, false} {
+		for _, inst := range order {
+			if r := chosen[inst]; (r.Kind == crdKind) == crdsFirst {
+				plan = append(plan, r)
+			}
+		}
 	}
 	return plan, source, nil
 }
@@ -461,8 +479,10 @@ func (m *JobManager) StartApply(diffJobID string, runIDs []string) (*Job, error)
 	}
 	runs := make([]*Run, len(plan))
 	for i, r := range plan {
-		runs[i] = &Run{ID: newID(), Index: r.Index, Env: r.Env, Label: r.Label, Context: r.Context, Namespace: r.Namespace,
-			Name: r.Name, Installation: r.Installation, Selector: r.Selector, Prod: r.Prod, Status: "pending", Summary: map[string]any{}}
+		// A CRD run applies exactly the manifests its diff compared, even if crds.yaml changed since.
+		runs[i] = &Run{ID: newID(), Kind: r.Kind, Sources: r.Sources, ForceConflicts: r.ForceConflicts, Index: r.Index, Env: r.Env, Label: r.Label,
+			Context: r.Context, Namespace: r.Namespace, Name: r.Name, Installation: r.Installation, Selector: r.Selector,
+			Prod: r.Prod, Status: "pending", Summary: map[string]any{}}
 	}
 	job, err := m.create("apply", "apply", runs, sptr(source.ID))
 	if err != nil {
@@ -528,6 +548,9 @@ func (m *JobManager) prepare(job *Job) error {
 	var charts []repoChart
 	m.mu.Lock()
 	for _, r := range job.Runs {
+		if r.Kind == crdKind {
+			continue
+		}
 		chart := snap.Rendered[r.Env][r.Index].Chart
 		repo := strings.SplitN(chart, "/", 2)[0]
 		if _, ok := snap.Repositories[repo]; ok && strings.Contains(chart, "/") &&
@@ -596,7 +619,10 @@ func firstLine(s string) string {
 }
 
 func (m *JobManager) execute(job *Job, r *Run, args []string) int {
-	cmd := m.state.Helmfile(r.Env, append([]string{"-l", r.Selector}, args...)...)
+	return m.executeCmd(job, r, m.state.Helmfile(r.Env, append([]string{"-l", r.Selector}, args...)...))
+}
+
+func (m *JobManager) executeCmd(job *Job, r *Run, cmd []string) int {
 	m.mu.Lock()
 	r.Command = run.CommandText(cmd)
 	r.Status = "running"
@@ -664,6 +690,10 @@ func (m *JobManager) diff(job *Job) {
 			m.mu.Unlock()
 			return
 		}
+		if r.Kind == crdKind {
+			m.diffCRDs(job, r)
+			return
+		}
 		code := m.execute(job, r, []string{"diff", "--skip-deps", "--suppress-secrets", "--context", "3", "--detailed-exitcode"})
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -711,6 +741,28 @@ func (m *JobManager) diff(job *Job) {
 	m.finish(job, status)
 }
 
+// diffCRDs runs kubectl diff; it exits 0 without differences, 1 with differences and above 1 on errors.
+func (m *JobManager) diffCRDs(job *Job, r *Run) {
+	code := m.executeCmd(job, r, crdCommand(r.Context, "diff", r.Sources, r.ForceConflicts))
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r.ExitCode = &code
+	if job.Cancelled && code > 1 {
+		r.Status = "cancelled"
+		return
+	}
+	digest, summary := ParseKubectlDiff(r.output)
+	r.Summary, r.Digest = summary, sptr(digest)
+	switch code {
+	case 0:
+		r.Status = "no_changes"
+	case 1:
+		r.Status = "changes"
+	default:
+		r.Status = "error"
+	}
+}
+
 func (m *JobManager) skipPending(job *Job) {
 	for _, r := range job.Runs {
 		if r.Status == "pending" {
@@ -756,24 +808,31 @@ func (m *JobManager) apply(job *Job) {
 			m.mu.Unlock()
 			continue
 		}
-		snap, err := m.state.Current()
-		if err != nil {
-			fail(err)
-			return
+		var code int
+		if r.Kind == crdKind {
+			code = m.executeCmd(job, r, crdCommand(r.Context, "apply", r.Sources, r.ForceConflicts))
+		} else {
+			snap, err := m.state.Current()
+			if err != nil {
+				fail(err)
+				return
+			}
+			release := snap.Rendered[r.Env][r.Index]
+			if release.InstallationID() != r.Installation {
+				fail(fmt.Errorf("%s/%s: Helmfile definition changed after the diff; run the diff again.", r.Env, r.Name))
+				return
+			}
+			if err := m.state.VerifySelector(release, r.Selector); err != nil {
+				fail(err)
+				return
+			}
+			code = m.execute(job, r, []string{"apply", "--skip-deps", "--suppress-secrets"})
 		}
-		release := snap.Rendered[r.Env][r.Index]
-		if release.InstallationID() != r.Installation {
-			fail(fmt.Errorf("%s/%s: Helmfile definition changed after the diff; run the diff again.", r.Env, r.Name))
-			return
-		}
-		if err := m.state.VerifySelector(release, r.Selector); err != nil {
-			fail(err)
-			return
-		}
-		code := m.execute(job, r, []string{"apply", "--skip-deps", "--suppress-secrets"})
 		m.mu.Lock()
 		r.ExitCode = &code
-		_, r.Summary = ParseDiff(r.output)
+		if r.Kind != crdKind {
+			_, r.Summary = ParseDiff(r.output)
+		}
 		if code == 0 {
 			r.Status = "applied"
 			m.mu.Unlock()
@@ -811,8 +870,8 @@ func summarize(runs []*Run) ([]map[string]any, []map[string]any) {
 	for _, r := range runs {
 		i := insts[r.Installation]
 		if i == nil {
-			i = &inst{data: map[string]any{"id": r.Installation, "index": r.Index, "label": r.Label, "context": r.Context,
-				"namespace": r.Namespace, "name": r.Name, "envs": []string{}, "runs": []string{}, "prod": false}}
+			i = &inst{data: map[string]any{"id": r.Installation, "kind": r.Kind, "index": r.Index, "label": r.Label,
+				"context": r.Context, "namespace": r.Namespace, "name": r.Name, "envs": []string{}, "runs": []string{}, "prod": false}}
 			insts[r.Installation] = i
 			order = append(order, r.Installation)
 		}
@@ -859,10 +918,10 @@ func summarize(runs []*Run) ([]map[string]any, []map[string]any) {
 		if r.Status == "changes" || r.Status == "no_changes" {
 			last = "d:" + deref(r.Digest)
 		}
-		key := fmt.Sprintf("%d\x00%s\x00%s\x00%s", r.Index, scope, r.Status, last)
+		key := fmt.Sprintf("%d\x00%s\x00%s\x00%s\x00%s", r.Index, r.Kind, scope, r.Status, last)
 		g := groups[key]
 		if g == nil {
-			g = map[string]any{"id": r.ID, "index": r.Index, "label": r.Label, "status": r.Status, "runs": []string{},
+			g = map[string]any{"id": r.ID, "kind": r.Kind, "index": r.Index, "label": r.Label, "status": r.Status, "runs": []string{},
 				"envs": []string{}, "installations": []string{}, "targets": []string{}, "summary": r.Summary, "prod": false}
 			groups[key] = g
 			gorder = append(gorder, key)
@@ -883,7 +942,11 @@ func summarize(runs []*Run) ([]map[string]any, []map[string]any) {
 				ns = "—"
 			}
 			g["installations"] = append(ginsts, r.Installation)
-			g["targets"] = append(g["targets"].([]string), fmt.Sprintf("%s / %s / %s", r.Context, ns, r.Name))
+			target := fmt.Sprintf("%s / %s / %s", r.Context, ns, r.Name)
+			if r.Kind == crdKind {
+				target = r.crdText()
+			}
+			g["targets"] = append(g["targets"].([]string), target)
 		}
 	}
 	out := make([]map[string]any, 0, len(gorder))

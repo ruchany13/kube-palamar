@@ -476,7 +476,8 @@ function outputBox(runId) {
   const cache = S.outputs[runId];
   if (!cache?.status) return h("div", { class: "muted" }, "loading…");
   const pre = logPane(`run:${S.jobId}:${runId}`, ["pending", "running"].includes(cache.status), h("pre", { class: "diff" }, cache.lines.map((l) => {
-    const cls = l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : / has (changed|been added|been removed)/.test(l) ? "hdr"
+    const cls = /^(\+\+\+|---) /.test(l) ? "" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del"
+      : / has (changed|been added|been removed)/.test(l) || l.startsWith("diff -u ") ? "hdr"
       : /^(Comparing|Building|Listing|Upgrading|Release ".*" has been upgraded|UPDATED RELEASES|Affected releases)/.test(l) ? "info"
       : /error|Error|ERROR|failed/.test(l) ? "errl" : "";
     return h("div", { class: cls }, l || " ");
@@ -578,6 +579,7 @@ function renderDiffJob(job, running) {
         h("input", { type: "checkbox", disabled: g.status !== "changes", checked: sel.has(g.id), title: "Select for apply",
           onclick: (ev) => { ev.stopPropagation(); toggleGroup(job, g, ev.target.checked); } }),
         h("span", { class: "caret" }, open ? "▾" : "▸"), h("b", { class: "name" }, g.label), statusBadge(g.status),
+        g.kind === "crds" ? h("span", { title: "kubectl --server-side, from crds.yaml; applied before the releases" }, badge("CRD · kubectl")) : null,
         g.prod ? h("span", { class: "prod-banner sm" }, "PROD") : null,
         conflict ? badge("installation has differing diffs", "warn") : null,
         h("span", { class: "mono small" }, summaryText(g.summary)), h("div", { class: "spacer" }),

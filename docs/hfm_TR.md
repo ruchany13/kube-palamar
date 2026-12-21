@@ -133,6 +133,60 @@ hfm'in sizin yerinize yaptığı birkaç şey:
   *unreachable* olarak gösterir.
 - Çalışan bir job'da **Stop remaining**, o anki release'in bitmesini bekler ve kalanları atlar.
 
+## Helm'e ait olmayan CRD'ler
+
+Helm, chart'ın `crds/` dizinini yalnızca ilk kurulumda uygular ve hiç güncellemez. Bir release'e ait olan
+CRD ise release kaldırıldığında ya da atomic bir ilk kurulum geri alındığında silinir; o türdeki bütün
+nesneler de onunla birlikte gider. Bu yüzden birçok ekip CRD'leri release'den önce kendisi `kubectl` ile
+uygular. hfm bu adımı sizin için yapabilir.
+
+Helmfile'ınızın yanına bir `crds.yaml` koyun. Her üst seviye anahtar bir release adıdır. hfm dosyayı her
+diff'te yeniden okur, Reload gerekmez:
+
+```yaml
+# crds.yaml, helmfile.yaml(.gotmpl) ile aynı dizinde
+gateway:                          # helmfile'daki release adı
+  ref: v2.9.2                     # sources içindeki {ref} yerine geçer; chart sürümüyle aynı tutun
+  sources:                        # URL ya da yol (bu dosyaya göre göreli), her biri bir kubectl -f
+    - https://raw.githubusercontent.com/acme/gateway/{ref}/deploy/crds.yaml
+  extra:                          # release'in ihtiyaç duyduğu diğer setler; önce, isim sırasıyla uygulanır
+    gateway-api:
+      ref: v1.7.0                 # her setin kendi ref'i vardır
+      sources:
+        - https://github.com/kubernetes-sigs/gateway-api/releases/download/{ref}/standard-install.yaml
+  force_conflicts: false          # isteğe bağlı, aşağıya bakın
+
+db-operator:                      # kustomize release'i: ref'i kustomization'daki etiketle aynı tutun
+  ref: 4f1c2e7
+  sources:
+    - https://raw.githubusercontent.com/acme/db-operator/{ref}/config/crd/bases/acme.io_databases.yaml
+    - crds/acme.io_backups.yaml
+```
+
+Dosyada listelenen bir release'in diff'ini aldığınızda hfm, release kartlarının yanına bir **CRDs** kartı
+(*CRD · kubectl* rozeti) ekler:
+
+- CRD'ler cluster-scoped olduğu için kart ortam başına değil, kube context başına birdir: aynı
+  cluster'daki iki ortam tek kartı paylaşır. O ortamlardan biri prod ise kart PROD olarak işaretlenir.
+- Kart `kubectl --context <ctx> diff --server-side -f <kaynak> …` çalıştırır, değişen ve yeni eklenen
+  nesneleri gösterir. Server-side apply kullanılır, çünkü büyük CRD'ler client-side apply'ın yazdığı
+  annotation'a sığmaz.
+- **Apply**'da seçili CRD kartları önce çalışır: `kubectl … apply --server-side`, diff'in karşılaştırdığı
+  kaynaklarla birebir aynı (arada `crds.yaml` değişse de uygulanan değişmez). CRD'ler başarısız olursa
+  arkalarındaki release'ler atlanır.
+- Sync taramaları (**Rescan clusters**) yalnızca release'leri karşılaştırır; CRD'ler diff aldığınızda
+  kontrol edilir.
+
+`force_conflicts: true`, diff ve apply'a `--force-conflicts` ekler. Bu ayar olmadan başka bir field
+manager'a ait bir alan kartı `Error from server (Conflict)` ile durdurur. İlk kez client-side uygulanmış
+CRD'lerde (sahip `kubectl-client-side-apply`) görülen budur: bunları sizin kubectl'iniz dışında hiçbir
+şey yönetmiyorsa o release için ayarı açın; aksi halde önce alanın sahibini bulun
+(`kubectl get crd <ad> --show-managed-fields -o yaml`). Bir release'in tüm kaynakları tek kubectl
+çağrısıyla uygulandığından, bir `extra` setindeki ayar bütün release'i kapsar.
+
+Bozuk bir `crds.yaml` diff'i ayrıştırma hatasıyla durdurur; dosya yoksa özellik kapalıdır. CRD kartları
+için `PATH`'te `kubectl` olmalıdır. Aynı örnek [`examples/crds.yaml`](../examples/crds.yaml) içindedir.
+
 ## Updates: yeni chart versiyonları
 
 **Updates** sekmesi daha yeni chart versiyonu olup olmadığına bakar. hfm Helm repolarına doğrudan sorar,

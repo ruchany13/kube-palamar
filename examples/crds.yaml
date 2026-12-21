@@ -1,0 +1,22 @@
+# hfm CRD list: put next to your helmfile as crds.yaml (see docs/hfm.md, "CRDs that Helm does not own").
+# Each key is a release name. hfm reads the file on every diff and adds one CRD card per kube context;
+# on apply the CRDs run first: kubectl --context <ctx> apply --server-side -f <source> ...
+
+gateway:                          # release name in the helmfile
+  ref: v2.9.2                     # replaces {ref} in sources; keep it equal to the chart version
+  sources:                        # URLs or paths (relative to this file), one kubectl -f each
+    - https://raw.githubusercontent.com/acme/gateway/{ref}/deploy/crds.yaml
+  extra:                          # other sets the release needs; applied first, in name order
+    gateway-api:
+      ref: v1.7.0                 # each set has its own ref
+      sources:
+        - https://github.com/kubernetes-sigs/gateway-api/releases/download/{ref}/standard-install.yaml
+  # Adds --force-conflicts. Only for CRDs nothing but your own kubectl manages, for example CRDs first
+  # applied client-side (field owner "kubectl-client-side-apply").
+  force_conflicts: true
+
+db-operator:                      # a kustomize release: keep ref equal to the tag in its kustomization
+  ref: 4f1c2e7
+  sources:
+    - https://raw.githubusercontent.com/acme/db-operator/{ref}/config/crd/bases/acme.io_databases.yaml
+    - crds/acme.io_backups.yaml

@@ -132,6 +132,59 @@ A few things hfm does for you:
   *unreachable*.
 - **Stop remaining** in a running job lets the current release finish and skips the rest.
 
+## CRDs that Helm does not own
+
+Helm installs a chart's `crds/` directory only on the first install and never upgrades it, and a CRD that a
+release owns is deleted (together with every object of that kind) when the release is uninstalled or an
+atomic first install is rolled back. Many teams therefore apply CRDs themselves with `kubectl`, before the
+release. hfm can do that step for you.
+
+Put a `crds.yaml` next to your helmfile. Each top-level key is a release name; hfm reads the file on every
+diff, so there is nothing to reload:
+
+```yaml
+# crds.yaml, next to helmfile.yaml(.gotmpl)
+gateway:                          # release name in the helmfile
+  ref: v2.9.2                     # replaces {ref} in sources; keep it equal to the chart version
+  sources:                        # URLs or paths (relative to this file), one kubectl -f each
+    - https://raw.githubusercontent.com/acme/gateway/{ref}/deploy/crds.yaml
+  extra:                          # other sets the release needs; applied first, in name order
+    gateway-api:
+      ref: v1.7.0                 # each set has its own ref
+      sources:
+        - https://github.com/kubernetes-sigs/gateway-api/releases/download/{ref}/standard-install.yaml
+  force_conflicts: false          # optional, see below
+
+db-operator:                      # a kustomize release: keep ref equal to the tag in its kustomization
+  ref: 4f1c2e7
+  sources:
+    - https://raw.githubusercontent.com/acme/db-operator/{ref}/config/crd/bases/acme.io_databases.yaml
+    - crds/acme.io_backups.yaml
+```
+
+When you diff a release that the file lists, hfm adds a **CRDs** card (badge *CRD · kubectl*) next to the
+release's cards:
+
+- CRDs are cluster-scoped, so there is one card per kube context, not per environment: two environments on
+  one cluster share it. The card is marked PROD when any of those environments is production.
+- The card runs `kubectl --context <ctx> diff --server-side -f <source> …` and shows the changed and added
+  objects. Server-side apply is used because large CRDs do not fit the annotation that client-side apply
+  writes.
+- On **Apply**, selected CRD cards run first, `kubectl … apply --server-side` with exactly the sources the
+  diff compared (a `crds.yaml` edited in between does not change what is applied). If the CRDs fail, the
+  releases after them are skipped.
+- Sync scans (**Rescan clusters**) compare releases only; CRDs are checked when you diff.
+
+`force_conflicts: true` adds `--force-conflicts` to diff and apply. Without it, a field owned by another
+field manager stops the card with `Error from server (Conflict)`. That is what you see on CRDs that were
+first applied client-side (owner `kubectl-client-side-apply`): if nothing but your own kubectl manages
+them, set the flag for that release; otherwise find out who owns the field first
+(`kubectl get crd <name> --show-managed-fields -o yaml`). One kubectl call covers all sources of a
+release, so the flag on an `extra` set applies to the whole release.
+
+A broken `crds.yaml` fails the diff with its parse error; a missing one turns the feature off. hfm needs
+`kubectl` on the `PATH` for CRD cards. [`examples/crds.yaml`](../examples/crds.yaml) has the same example.
+
 ## Updates: new chart versions
 
 The **Updates** tab checks whether newer chart versions exist. hfm asks Helm repositories directly and
