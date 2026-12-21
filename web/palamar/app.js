@@ -69,7 +69,7 @@ function emptyConfig() {
 function normalize(c) {
   c = clone(c || {});
   const e = emptyConfig();
-  c.products = (c.products || []).map((p) => ({ name: p.name, environments: p.environments || [] }));
+  c.products = (c.products || []).map((p) => ({ name: p.name, environments: p.environments || [], pgp: p.pgp || null }));
   c.keyvault = { ...e.keyvault, ...(c.keyvault || {}) };
   c.helmfile = { file: (c.helmfile && c.helmfile.file) || "" };
   c.pgp = c.pgp || {};
@@ -112,9 +112,10 @@ function envRow(p, env, i) {
     h("td", {}, h("input", { value: env.kube_context || "", placeholder: "kube context", oninput: set("kube_context") })),
     h("td", {}, h("input", { value: env.namespace || "", placeholder: "namespace", oninput: set("namespace") })),
     h("td", {}, h("label", { class: "check" }, h("input", { type: "checkbox", checked: !!env.prod, onchange: set("prod") }), "prod")),
-    h("td", {}, env.postgres ? h("span", { class: "badge", title: "PostgreSQL server: edited on pgp's Settings page" }, "🐘 " + (env.postgres.admin_host || "postgres")) : null),
+    h("td", {}, env.postgres ? h("span", { class: "badge", title: "PostgreSQL server (pgp.servers): edited on pgp's Settings page" },
+      "🐘 " + [env.postgres, ...Object.values(env.postgres_servers || {})].join(", ")) : null),
     h("td", {}, h("button", { class: "btn sm danger", title: "Remove environment", onclick: () => {
-      if (env.postgres && !confirm(`${p.name}/${env.name} has PostgreSQL settings; they go too. Remove it?`)) return;
+      if (env.postgres && !confirm(`${p.name}/${env.name} uses PostgreSQL server ${env.postgres}; pgp stops provisioning it there. Remove it?`)) return;
       p.environments.splice(i, 1); S.dirty = true; drawSettings();
     } }, "✕")));
 }
@@ -127,7 +128,8 @@ function productBox(p, i) {
       h("span", { class: "spacer" }),
       h("button", { class: "btn sm", onclick: () => { p.environments.push({ name: "" }); S.dirty = true; drawSettings(); } }, "+ Environment"),
       h("button", { class: "btn sm danger", onclick: () => {
-        if (!confirm(`Remove product ${p.name || "(unnamed)"} and its environments?`)) return;
+        const n = (p.pgp?.services || []).length;
+        if (!confirm(`Remove product ${p.name || "(unnamed)"} and its environments${n ? ` and its ${n} pgp services` : ""}?`)) return;
         S.draft.products.splice(i, 1); S.dirty = true; drawSettings();
       } }, "Remove product")),
     p.environments.length ? h("table", { class: "grid" },
@@ -143,8 +145,9 @@ function summary(c) {
   const ctx = Object.keys(kv.kube_contexts || {});
   if (ctx.length) extra.push(`kube context overrides: ${ctx.length}`);
   const pg = c.pgp || {};
-  const pgLine = pg.product || (pg.services || []).length || pg.services_file
-    ? `pgp: product ${pg.product || "(first with PostgreSQL)"}, Key Vault ${pg.key_vault ? "on" : "off"}, ${pg.services_file ? "services from " + pg.services_file : (pg.services || []).length + " services"}`
+  const services = c.products.reduce((n, p) => n + ((p.pgp && p.pgp.services) || []).length, 0);
+  const pgLine = (pg.servers || []).length || services
+    ? `pgp: ${(pg.servers || []).length} PostgreSQL servers, ${(pg.server_roles || []).length} server roles, ${services} services, Key Vault ${pg.key_vault ? "on" : "off"}`
     : "pgp: not set up yet.";
   return h("div", { class: "note small" },
     h("div", {}, "kvm: ", extra.length ? extra.join("; ") : "nothing besides the environments above.", " ", h("a", { href: "/kvm/" }, "Edit in kvm →")),
@@ -198,7 +201,7 @@ function drawSettings() {
 function cleanDraft(c) {
   c = clone(c);
   c.products = c.products.filter((p) => p.name || p.environments.length).map((p) => ({
-    name: p.name, environments: p.environments.filter((e) => e.name),
+    name: p.name, environments: p.environments.filter((e) => e.name), pgp: p.pgp || null,
   }));
   return c;
 }

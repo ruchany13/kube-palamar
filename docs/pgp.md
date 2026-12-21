@@ -2,11 +2,11 @@
 
 [Türkçe](pgp_TR.md) | English
 
-pgp sets up PostgreSQL for services that each own a database. For every service it makes sure there is a
+pgp sets up PostgreSQL for services that each own a database, across several products and servers. For every service it makes sure there is a
 login role and a database of the same name, and it builds the connection strings the service needs.
 New databases are owned by the service role; existing database ownership and explicit grants are not
-replaced. Services split into *cells* get one role and database per
-cell. A rerun creates missing objects and reapplies role attributes, schema ownership and grants;
+replaced. A service can also have one role and database per instance (cells, tenants, shards), and
+each server can get its own roles for monitoring, CDC or reporting. A rerun creates missing objects and reapplies role attributes, schema ownership and grants;
 existing passwords are kept unless rotation is selected. Review the effects before running it on
 existing databases.
 
@@ -54,38 +54,73 @@ pgp talks to PostgreSQL directly; it does not need `psql` or any other tool.
 Open **⚙ Settings**. It edits `~/.config/palamar/pgp.yaml`, or pgp's part of the shared `palamar.yaml`
 when that file exists. If you used the earlier Python tool, **Import** reads
 `~/.config/ops/config.yaml` for you. Nothing is written until you press **Save**, and the previous file is
-kept as `.bak`.
+kept as `.bak`. [examples/pgp.yaml](../examples/pgp.yaml) shows every field. A file in the earlier format
+(`product:`, `services:`, an environment's `postgres: {…}`) is still read and upgraded with the same
+secret names. The Settings page saves it in the new format.
 
-**Product.** The app name, which is also the `<app>` of the secret names pgp writes.
+The settings have four parts: **servers**, **server roles**, **layouts** and **products**.
 
 **Key Vault.** Off or on, see above. With it on, every environment needs a vault.
 
-**Environments.** One block per environment:
+### Servers
+
+One entry per PostgreSQL instance. Several products and environments can share one server.
 
 | Field | What it is |
 | --- | --- |
+| `vault` | where the admin password and the server roles' passwords are kept (the vault of the environment using the server by default; required when environments with different vaults share the server) |
 | `admin_host`, `admin_port` | where pgp connects as the admin (port 5432 by default) |
 | `admin_user` | the admin user (default `pgadmin`) |
-| `admin_secret` | the Key Vault secret *name* that holds the admin password (default `platform--postgresql--<env>--admin--Password`) |
+| `admin_secret` | the Key Vault secret *name* that holds the admin password (default `platform--postgresql--<server>--admin--Password`) |
 | `admin_password_env` | for the *Local* mode: the name of an environment variable that holds the password |
 | `app_host`, `app_port` | what the services connect to, usually a connection pooler in the cluster |
-| `migration_host`, `migration_port` | what cell migrations connect to (the admin host by default) |
-| `otel_name` | the name in `platform--otel--postgres--<otel_name>--password` (the environment by default) |
-| `prod` | runs ask you to type the environment's name first; an environment named `prod` is always treated as production |
+| `migration_host`, `migration_port` | what `host: migration` secrets connect to (the admin host by default) |
+| `roles` | the server roles made on this server, each optionally with its own `secret` or `databases` |
 
-**Services.** A role name per service (`orders`, `billing_api`: lowercase, digits and `_`). The
-*scope* is the service's part of the secret names; it defaults to the role with `_` turned into `-`.
-Tick **cells** for a service that has one database per cell; its roles are then `<role>_<cell>`
-(`billing_api_pool01`). *Extra scopes* write the cell connection string under more scopes, for
-companion services that read the same database.
+### Server roles
 
-**Cells.** The list of cell names (`root`, `pool-01`).
+Roles that exist once per server, apart from the services, for example a monitoring user for the
+OpenTelemetry collector, a CDC user for Debezium or a read-only reporting user. A server lists the
+ones it gets under `roles`.
 
-Instead of listing services and cells on the page, you can point pgp at files kept in another
-repository: `services_file` (a YAML with a `services:` list in the same shape, and optionally `cells:`)
-and `cells_file` (a JSON like `{"cells": ["billing_api"]}` listing service roles or scopes to mark as
-cell services, not cell names). `services_file` replaces the configured services and cell list; cell
-names still come from its `cells:` list when it is used. pgp reads the files again on every request.
+| Field | What it is |
+| --- | --- |
+| `role` | the PostgreSQL role (`otel_reader`) |
+| `secret` | the secret name of its password, with `{server}` and `{role}` (`platform--otel--postgres--{server}--password`) |
+| `server_grants` | built-in roles it is a member of: `pg_monitor`, `pg_read_all_stats`, `pg_read_all_settings`, `pg_read_all_data`, `pg_stat_scan_tables` |
+| `attributes` | `replication` (CDC: also needs `wal_level=logical`; pgp warns when it is not) |
+| `settings` | role settings: `statement_timeout`, `idle_in_transaction_session_timeout`, `lock_timeout`, `idle_session_timeout`, `work_mem` |
+| `databases` | `"*"` for every service database on the server, or service roles |
+| `db_privileges` | what it gets in those databases: `connect`, `usage_schema`, `select_tables`, `select_sequences` (tables and sequences made later by the service are covered too) |
+
+### Layouts
+
+A layout says how a service maps to databases and connection strings. The built-in `single` layout
+(the default) makes one database named after the role and one `ConnectionStrings--DefaultConnection`
+secret. A layout with `instances` (cells, tenants, shards) makes one role and database per instance:
+
+| Field | What it is |
+| --- | --- |
+| `instances` | the instance names (`root`, `pool-01`) |
+| `db` | the role and database name, with `{role}`, `{instance}` and `{instance:nodash}` (`{role}_{instance:nodash}`) |
+| `secrets` | one entry per connection string: `key` (with `{instance}`), `host` (`app` or `migration`), `format` (`npgsql` or `npgsql-pool`) and `primary` for the one that `extra_scopes` copies (exactly one) |
+
+### Products
+
+The product is the `<app>` of the secret names. Its environments come from the shared settings. Here
+each one names its server under `postgres`, plus more servers under `postgres_servers`
+(`{reports: reports-test}`) for services that live elsewhere.
+
+**Services.** Each one has a role name (`orders`, `billing_api`: lowercase, digits and `_`), a `kv_scope`
+(the service's part of the secret names; by default the role with `_` turned into `-`), a `layout`, the
+logical `server` it lives on (the environment's `postgres` by default), and `extra_scopes`, which write
+the primary connection string under more scopes for companion services that read the same database.
+`role_prefix` (for example `shop_`) is put in front of every role of the product, for products that
+share a server with others. pgp refuses names that would clash on a server.
+
+**Import services from files…** reads a `services.yaml` (a `services:` list with `role`, `kv_scope`,
+`cells`, `cell_extra_scopes` and optionally `cells:`) and a JSON like `{"cells": ["billing_api"]}` once,
+and puts the services in the product. Cell services get the layout you name.
 
 ## What pgp creates
 
@@ -97,11 +132,11 @@ For each service in an environment:
   existing database pgp does not change its owner, but reapplies database grants. It changes the
   `public` schema owner to the role and revokes `PUBLIC`'s create privilege; explicit grants to other
   roles are not removed.
-- `CONNECT` on the database for `otel_reader`, so the OpenTelemetry collector can read statistics.
+- The `db_privileges` of each server role that covers the database.
 
-Once per environment (scope *infra* or *all*) pgp also creates `otel_reader`, a monitoring role with
-`pg_monitor` and short statement timeouts. Run that first: a *service* run checks that `otel_reader`
-exists before it starts.
+For each server role of the server (scope *infra* or *all*), pgp makes the role with its attributes,
+settings and grants, and gives it its privileges in the databases that already exist. Run that first:
+a *service* run checks that the server roles covering its databases exist before it starts.
 
 Generated passwords are 64 random hex characters. pgp creates a SCRAM-SHA-256 verifier locally before
 sending role-management SQL, so that SQL does not contain the plaintext password. Database login and
@@ -109,38 +144,41 @@ transport security still depend on the PostgreSQL server and the configured `ssl
 
 ## Secret names
 
-With Key Vault on, these are written to the environment's vault (`<app>` is the product, `<scope>` the
-service's scope):
+With Key Vault on, the services' secrets are written to the environment's vault (`<app>` is the
+product, `<scope>` the service's scope, the key comes from the layout):
 
 ```text
 <app>-<env>--<scope>--ConnectionStrings--DefaultConnection          a single-database service
-<app>-<env>--<scope>--ConnectionStrings--Cells--<cell>              a cell, through app_host
-<app>-<env>--<scope>--ConnectionStrings--CellMigrations--<cell>     a cell, through migration_host
-platform--otel--postgres--<otel_name>--password                     otel_reader's password
+<app>-<env>--<scope>--ConnectionStrings--Cells--<cell>              e.g. a cells layout, through app_host
+<app>-<env>--<scope>--ConnectionStrings--CellMigrations--<cell>     e.g. a cells layout, through migration_host
+platform--otel--postgres--<server>--password                        a server role, in the server's vault
 ```
 
-`DefaultConnection` is an Npgsql connection string with `Ssl Mode=VerifyFull`; the cell ones use
-`SSL Mode=Require` and `Maximum Pool Size` from `cell_pool_size` (20 by default). A secret is only
+The `npgsql` format is an Npgsql (.NET) connection string with `Ssl Mode=VerifyFull`; `npgsql-pool`
+uses `SSL Mode=Require` and `Maximum Pool Size` from `pool_size` (20 by default). A secret is only
 written when its value changes, so a rerun does not pile up versions.
 
 ## The Status tab
 
-Pick an environment at the top. With Key Vault on, the table shows each service and cell with its
-secrets: present, disabled or missing. **Only missing** hides what is done. Tick rows and **Fill the form
-with the selected rows** to provision exactly those.
+Pick a product, an environment and, when the environment has more than one, a server at the top. With
+Key Vault on, the table shows the server roles and each service and instance with its secrets: present,
+disabled or missing. **Only missing** hides what is done. Tick rows and **Fill the form with the selected
+rows** to provision exactly those.
 
 Without Key Vault, pgp cannot tell from secrets what exists. **Check database** asks for the admin
-password, connects, and shows which roles and databases exist. It changes nothing.
+password of the picked server, connects, and shows which roles and databases exist. It changes nothing.
 
 ## Provisioning
 
-The **Provision** tab builds a run:
+The **Provision** tab builds a run for one product, environment and server:
 
-- **Scope.** *Service* for the services you tick, *infra* for `otel_reader` only, *all* for everything.
-- **Cells.** For cell services, all cells or the ones you pick.
-- **Admin password.** *Key Vault* reads `admin_secret` from the vault, *Type it* asks for it, *Local*
-  takes it from the environment variable named by `admin_password_env` in pgp's own environment (or
-  `PGPASSWORD` / `~/.pgpass` if no variable is configured), and
+- **Scope.** *Service* for the services you tick, *infra* for the server roles only, *all* for the
+  server roles and then every service of the product on that server.
+- **Server roles.** For *infra* and *all*, all of them or the ones you pick.
+- **Instances.** For services with instances, all of them or the ones you pick.
+- **Admin password.** *Key Vault* reads `admin_secret` from the server's vault, *Type it* asks for it,
+  *Local* takes it from the environment variable named by `admin_password_env` in pgp's own environment
+  (or `PGPASSWORD` / `~/.pgpass` if no variable is configured), and
   *Saved* uses the one saved on this computer (see below). Key Vault is the recommended source.
 - **Rotate.** Roles that should get a new password even though they exist.
 
@@ -189,7 +227,7 @@ To remove everything by hand: delete the `palamar-pgp` items in the keychain
 
 ## Runs
 
-The **Runs** tab follows a run step by step with its log. Each service or cell is one step. A failing
+The **Runs** tab follows a run step by step with its log. Each server role, service or instance is one step. A failing
 step is marked with its error and the run stops there, so nothing after it happens on top of a problem.
 **Stop** requests a stop after the current step; a failed step can still leave partial changes. Starting
 the same run again reapplies the selected steps and creates what is missing.

@@ -16,10 +16,7 @@ products:
         vault: kv-shop-test-01
         kube_context: shop-test
         namespace: shop-test
-        postgres:
-          admin_host: pg-test.example.internal
-          app_host: shop-test-pooler.db.svc.cluster.local
-          app_port: 5432
+        postgres: shop-test
       stage:
         vault: kv-shop-test-01
         kube_context: shop-test
@@ -27,6 +24,11 @@ products:
         vault: kv-shop-prod-01
         kube_context: shop-prod
         prod: true
+    pgp:
+      services:
+        - role: orders
+        - role: billing_api
+          layout: cells
   web:
     environments:
       test:
@@ -37,11 +39,26 @@ keyvault:
     kv-web-test-01: web-test
 pgp:
   key_vault: true
-  services:
-    - role: orders
-    - role: billing_api
-      cells: true
-  cells: [root, pool-01]
+  servers:
+    shop-test:
+      admin_host: pg-test.example.internal
+      app_host: shop-test-pooler.db.svc.cluster.local
+      app_port: 5432
+      roles: {monitoring: {}}
+  server_roles:
+    monitoring:
+      role: otel_reader
+      secret: platform--otel--postgres--{server}--password
+      server_grants: [pg_monitor]
+      databases: ["*"]
+      db_privileges: [connect]
+  layouts:
+    cells:
+      instances: [root, pool-01]
+      db: "{role}_{instance:nodash}"
+      secrets:
+        - {key: "Cells--{instance}", primary: true, format: npgsql-pool}
+        - {key: "CellMigrations--{instance}", host: migration, format: npgsql-pool}
 `
 
 func write(t *testing.T, body string) string {
@@ -82,8 +99,8 @@ func TestOrderAndKVMView(t *testing.T) {
 	if !reflect.DeepEqual(v.KubeContexts, want) {
 		t.Fatalf("contexts: %+v", v.KubeContexts)
 	}
-	if c.PGPProduct() != "shop" {
-		t.Fatalf("pgp product: %s", c.PGPProduct())
+	if c.Products[0].PGP == nil || len(c.Products[0].PGP.Services) != 2 {
+		t.Fatalf("pgp: %+v", c.Products[0].PGP)
 	}
 }
 
@@ -118,7 +135,7 @@ func TestApplyKVMEdits(t *testing.T) {
 		t.Fatalf("envs: %v", names)
 	}
 	test, _ := shop.Envs.Find("test")
-	if test.Postgres == nil || test.Namespace != "shop-test" {
+	if test.Postgres != "shop-test" || test.Namespace != "shop-test" || shop.PGP == nil {
 		t.Fatal("other fields must be kept")
 	}
 	prod, _ := shop.Envs.Find("prod")
@@ -144,49 +161,102 @@ func TestApplyKVMEdits(t *testing.T) {
 func TestPGPViewAndApply(t *testing.T) {
 	_, c := load(t, sample)
 	v := c.PGPView()
-	if v.Product != "shop" || len(v.Envs) != 1 || v.Envs[0].Name != "test" || !v.KeyVault || len(v.Services) != 2 {
+	if len(v.Products) != 2 || len(v.Servers) != 1 || !v.KeyVault || v.Products[0].PGP == nil {
 		t.Fatalf("view: %+v", v)
 	}
-	// add prod postgres, change the test vault (kvm sees it too)
-	v.Envs[0].Vault = "kv-shop-test-02"
-	v.Envs = append(v.Envs, Env{Name: "prod", Vault: "kv-shop-prod-01", Prod: true,
-		Postgres: &Postgres{AdminHost: "pg-prod.example.internal", AppHost: "pg-prod.example.internal", AppPort: 6432}})
+	if e := v.Products[0].Envs[0]; e.KubeContext != "" || e.Postgres != "shop-test" {
+		t.Fatalf("the view holds only pgp's fields: %+v", e)
+	}
+	// a prod server, the test vault changed (kvm sees it too)
+	v.Servers = append(v.Servers, Server{Name: "shop-prod", AdminHost: "pg-prod.example.internal", AppHost: "pg-prod.example.internal", AppPort: 6432})
+	v.Products[0].Envs[0].Vault = "kv-shop-test-02"
+	v.Products[0].Envs[2].Postgres = "shop-prod"
 	if err := c.ApplyPGP(v); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	shop, _ := c.Products.Find("shop")
 	prod, _ := shop.Envs.Find("prod")
-	if prod.Postgres == nil || prod.KubeContext != "shop-prod" {
+	if prod.Postgres != "shop-prod" || prod.KubeContext != "shop-prod" {
 		t.Fatalf("prod: %+v", prod)
 	}
 	if c.KVM().Apps[0].Envs[0].Vault != "kv-shop-test-02" {
 		t.Fatal("kvm must see the vault pgp changed")
 	}
-	// drop test from pgp: its postgres goes, the env stays (it still has a vault)
+	// drop shop from pgp's page: services and servers go, the envs stay (they still have vaults)
 	v = c.PGPView()
-	v.Envs = v.Envs[1:]
+	v.Products = v.Products[1:]
 	if err := c.ApplyPGP(v); err != nil {
 		t.Fatal(err)
 	}
 	shop, _ = c.Products.Find("shop")
-	if test, ok := shop.Envs.Find("test"); !ok || test.Postgres != nil {
-		t.Fatalf("test: %+v", test)
+	if test, ok := shop.Envs.Find("test"); !ok || test.Postgres != "" || shop.PGP != nil || test.KubeContext != "shop-test" {
+		t.Fatalf("shop: %+v", shop)
+	}
+	// kvm's page keeps pgp's parts
+	_, c = load(t, sample)
+	c.ApplyKVM(c.KVM())
+	if shop, _ := c.Products.Find("shop"); shop.PGP == nil || len(shop.PGP.Services) != 2 {
+		t.Fatal("ApplyKVM dropped the services")
+	}
+}
+
+func TestDatabasesAndCollisions(t *testing.T) {
+	_, c := load(t, sample)
+	var dbs []string
+	for _, d := range c.Databases("shop-test") {
+		dbs = append(dbs, d.DB)
+	}
+	if strings.Join(dbs, " ") != "orders billing_api_root billing_api_pool01" {
+		t.Fatalf("dbs: %v", dbs)
+	}
+	// web on the same server with an orders service collides, unless it has a role_prefix
+	web := c.product("web")
+	web.Envs[0].Postgres = "shop-test"
+	web.PGP = &ProductPGP{Services: []Service{{Role: "orders"}}}
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "different vaults") {
+		t.Fatalf("two vaults on one server need the server's vault: %v", err)
+	}
+	c.PGP.Servers[0].Vault = "kv-platform-01"
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "database (and role) orders") {
+		t.Fatalf("expected a collision: %v", err)
+	}
+	web.PGP.RolePrefix = "web_"
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
 	}
 }
 
 func TestValidate(t *testing.T) {
+	srv := "pgp: {servers: {s1: {admin_host: a, app_host: b, app_port: 5432}}}\n"
 	bad := map[string]string{
-		"dash product":   "products: {my-shop: {environments: {test: {vault: kv-a-test-01}}}}",
-		"dash env":       "products: {shop: {environments: {my-test: {vault: kv-a-test-01}}}}",
-		"bad vault":      "products: {shop: {environments: {test: {vault: x}}}}",
-		"pg missing":     "products: {shop: {environments: {test: {postgres: {admin_host: a}}}}}",
-		"kv needs vault": "pgp: {key_vault: true}\nproducts: {shop: {environments: {test: {postgres: {admin_host: a, app_host: b, app_port: 5432}}}}}",
-		"both guards":    "keyvault: {prod_vaults: [kv-a-test-01], non_prod_vaults: [kv-a-test-01]}",
-		"role":           "pgp: {services: [{role: Bad}]}",
-		"twice":          "pgp: {services: [{role: a}, {role: a}]}",
-		"files and list": "pgp: {services: [{role: a}], services_file: /x}",
-		"sslmode":        "pgp: {sslmode: maybe}",
-		"secret":         "products: {shop: {environments: {test: {postgres: {admin_host: a, app_host: b, app_port: 1, admin_secret: nodash}}}}}",
+		"dash product":     "products: {my-shop: {environments: {test: {vault: kv-a-test-01}}}}",
+		"dash env":         "products: {shop: {environments: {my-test: {vault: kv-a-test-01}}}}",
+		"bad vault":        "products: {shop: {environments: {test: {vault: x}}}}",
+		"server missing":   "products: {shop: {environments: {test: {postgres: nope}}}}",
+		"server fields":    "pgp: {servers: {s1: {admin_host: a}}}",
+		"kv needs vault":   "pgp: {key_vault: true, servers: {s1: {admin_host: a, app_host: b, app_port: 5432}}}\nproducts: {shop: {environments: {test: {postgres: s1}}}}",
+		"both guards":      "keyvault: {prod_vaults: [kv-a-test-01], non_prod_vaults: [kv-a-test-01]}",
+		"role":             "products: {shop: {pgp: {services: [{role: Bad}]}}}",
+		"twice":            "products: {shop: {pgp: {services: [{role: a}, {role: a}]}}}",
+		"no layout":        "products: {shop: {pgp: {services: [{role: a, layout: x}]}}}",
+		"logical server":   srv + "products: {shop: {environments: {test: {postgres: s1}}, pgp: {services: [{role: a, server: big}]}}}",
+		"sslmode":          "pgp: {sslmode: maybe}",
+		"secret":           "pgp: {servers: {s1: {admin_host: a, app_host: b, app_port: 1, admin_secret: nodash}}}",
+		"unknown role ref": "pgp: {servers: {s1: {admin_host: a, app_host: b, app_port: 1, roles: {nope: {}}}}}",
+		"grant":            "pgp: {server_roles: {m: {role: m, secret: a--b, server_grants: [superuser]}}}",
+		"setting":          "pgp: {server_roles: {m: {role: m, secret: a--b, settings: {search_path: x}}}}",
+		"setting value":    "pgp: {server_roles: {m: {role: m, secret: a--b, settings: {work_mem: \"1; drop\"}}}}",
+		"dbs no privilege": "pgp: {server_roles: {m: {role: m, secret: a--b, databases: [\"*\"]}}}",
+		"no secret":        "pgp: {server_roles: {m: {role: m}}}",
+		"single reserved":  "pgp: {layouts: {single: {db: \"{role}\", secrets: [{key: A, primary: true}]}}}",
+		"db no instance":   "pgp: {layouts: {c: {instances: [a, b], db: \"{role}\", secrets: [{key: \"A--{instance}\", primary: true}]}}}",
+		"key no instance":  "pgp: {layouts: {c: {instances: [a, b], db: \"{role}_{instance:nodash}\", secrets: [{key: A, primary: true}]}}}",
+		"two primaries":    "pgp: {layouts: {c: {db: \"x_{role}\", secrets: [{key: A, primary: true}, {key: B, primary: true}]}}}",
+		"placeholder":      "pgp: {layouts: {c: {db: \"{role}_{env}\", secrets: [{key: A, primary: true}]}}}",
+		"dash db":          "pgp: {layouts: {c: {instances: [pool-01], db: \"{role}_{instance}\", secrets: [{key: \"A--{instance}\", primary: true}]}}}",
 	}
 	for name, body := range bad {
 		s := NewStore(write(t, body))
@@ -227,7 +297,7 @@ func TestImportLegacy(t *testing.T) {
     environments:
       test:
         vault: kv-shop-test-01
-        postgres: {admin_host: a.example.internal, admin_port: 5432, app_host: b, app_port: 6432, otel_name: db_1}
+        postgres: {admin_host: a.example.internal, admin_port: 5432, app_host: b, app_port: 6432, otel_name: db-1}
 helmfile: {file: ~/infra/helmfile.yaml.gotmpl}
 keyvault: {prod_vaults: [kv-shop-prod-01]}
 pgp: {product: shop}
@@ -240,11 +310,82 @@ pgp: {product: shop}
 		t.Fatal(err)
 	}
 	e, _ := c.Products[0].Envs.Find("test")
-	if e.Postgres.OtelName != "db_1" || c.Helmfile.File == "" || c.PGPProduct() != "shop" {
+	srv, _ := c.PGP.Servers.Find(e.Postgres)
+	if e.Postgres != "shop-test" || srv.AppPort != 6432 || srv.Roles[0].Secret != "platform--otel--postgres--db-1--password" || c.Helmfile.File == "" {
 		t.Fatalf("import: %+v", c)
 	}
 	if _, found, _ := ImportLegacy(filepath.Join(t.TempDir(), "none.yaml")); found {
 		t.Fatal("missing file must report found=false")
+	}
+}
+
+func TestUpgradeKeepsNamesAndReadsFiles(t *testing.T) {
+	dir := t.TempDir()
+	services := filepath.Join(dir, "services.yaml")
+	cells := filepath.Join(dir, "cells.json")
+	os.WriteFile(services, []byte("cells: [root, pool-01]\nservices:\n  - role: orders\n  - role: billing_api\n    kv_scope: billing\n    cell_extra_scopes: [billing-socket]\n"), 0o600)
+	os.WriteFile(cells, []byte(`{"cells": ["billing"]}`), 0o600)
+	s := NewStore(write(t, `products:
+  shop:
+    environments:
+      test:
+        vault: kv-shop-test-01
+        kube_context: shop-test
+        postgres: {admin_host: pg-test, admin_user: postgres, app_host: pooler, app_port: 5432, migration_host: rw}
+      prod:
+        vault: kv-shop-prod-01
+        postgres: {admin_host: pg-prod, admin_secret: platform--pg--prod--Password, app_host: pg-prod, app_port: 6432}
+  web:
+    environments:
+      test: {vault: kv-web-test-01}
+pgp:
+  product: shop
+  key_vault: true
+  cell_pool_size: 30
+  services_file: `+services+`
+  cells_file: `+cells+`
+`))
+	c, ok := s.Get()
+	if !ok {
+		t.Fatal("not read")
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	shop, _ := c.Products.Find("shop")
+	test, _ := shop.Envs.Find("test")
+	prod, _ := shop.Envs.Find("prod")
+	if test.Postgres != "shop-test" || test.KubeContext != "shop-test" || !prod.Prod || prod.Postgres != "shop-prod" {
+		t.Fatalf("envs: %+v", shop.Envs)
+	}
+	ts, _ := c.PGP.Servers.Find("shop-test")
+	ps, _ := c.PGP.Servers.Find("shop-prod")
+	if ts.AdminSecret != "platform--postgresql--test--admin--Password" || ps.AdminSecret != "platform--pg--prod--Password" || ts.MigrationHost != "rw" {
+		t.Fatalf("servers: %+v %+v", ts, ps)
+	}
+	if ts.Roles[0].Secret != "platform--otel--postgres--test--password" || c.PGP.PoolSize != 30 {
+		t.Fatalf("otel: %+v", ts.Roles)
+	}
+	svcs := shop.PGP.Services
+	if len(svcs) != 2 || svcs[0].Layout != "" || svcs[1].Layout != "cells" || svcs[1].ExtraScopes[0] != "billing-socket" {
+		t.Fatalf("services: %+v", svcs)
+	}
+	l, _ := c.PGP.Layouts.Find("cells")
+	if strings.Join(l.Instances, ",") != "root,pool-01" || l.DBName("billing_api", "pool-01") != "billing_api_pool01" {
+		t.Fatalf("layout: %+v", l)
+	}
+	// Saving writes the new layout, which reads back the same.
+	_, sha, _ := s.Raw()
+	if err := s.Save(c, sha); err != nil {
+		t.Fatal(err)
+	}
+	raw, _, _ := s.Raw()
+	if strings.Contains(string(raw), "services_file") || !strings.Contains(string(raw), "postgres: shop-test") {
+		t.Fatalf("saved:\n%s", raw)
+	}
+	again, _ := s.Get()
+	if !reflect.DeepEqual(again.PGP, c.PGP) || !reflect.DeepEqual(again.Products, c.Products) {
+		t.Fatalf("round trip:\n%+v\n%+v", again.PGP, c.PGP)
 	}
 }
 

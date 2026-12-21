@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
 )
 
@@ -39,7 +41,7 @@ environments:
       admin_host: pg-prod.example.internal
       app_host: pg-prod.example.internal
       app_port: 6432
-      otel_name: db_2
+      otel_name: db-2
 `
 
 func writeFile(t *testing.T, dir, name, body string) string {
@@ -70,34 +72,50 @@ func inventory(t *testing.T, body string) *Inventory {
 
 // ---- inventory and plan ---------------------------------------------------------
 
+func shop(t *testing.T, inv *Inventory, env string) (Product, Env) {
+	t.Helper()
+	p, ok := inv.Product("shop")
+	if !ok {
+		t.Fatalf("no shop: %+v", inv.Products)
+	}
+	e, ok := p.Env(env)
+	if !ok {
+		t.Fatalf("no %s: %+v", env, p.Envs)
+	}
+	return p, e
+}
+
 func TestResolveDefaults(t *testing.T) {
 	inv := inventory(t, pgpYAML)
-	test, _ := inv.Env("test")
-	if test.AdminPort != 5432 || test.AdminUser != "postgres" || test.MigrationPort != 5432 || test.OtelName != "test" ||
-		test.AdminSecret != "platform--postgresql--test--admin--Password" || test.Prod {
-		t.Fatalf("test env: %+v", test)
+	_, test := shop(t, inv, "test")
+	ts, _ := inv.Server(test.ServerFor(""))
+	if ts.Name != "shop-test" || ts.AdminPort != 5432 || ts.AdminUser != "postgres" || ts.MigrationPort != 5432 ||
+		ts.AdminSecret != "platform--postgresql--test--admin--Password" || test.Prod || ts.Roles[0].SecretName != "platform--otel--postgres--test--password" {
+		t.Fatalf("test: %+v %+v", test, ts)
 	}
-	prod, _ := inv.Env("prod")
-	if !prod.Prod || prod.AdminUser != "pgadmin" || prod.MigrationHost != "pg-prod.example.internal" {
-		t.Fatalf("prod env: %+v", prod)
+	_, prod := shop(t, inv, "prod")
+	ps, _ := inv.Server(prod.ServerFor(""))
+	if !prod.Prod || ps.AdminUser != "pgadmin" || ps.MigrationHost != "pg-prod.example.internal" {
+		t.Fatalf("prod: %+v %+v", prod, ps)
 	}
 	if inv.SSLMode != "require" || inv.PoolSize != 20 {
 		t.Fatalf("defaults: %+v", inv)
 	}
-	if s, ok := inv.Service("billing"); !ok || s.Role != "billing_api" || !s.Cells {
+	p, _ := inv.Product("shop")
+	if s, ok := p.Service("billing"); !ok || s.Role != "billing_api" || s.Layout != "cells" {
 		t.Fatalf("service by kv_scope: %+v", s)
 	}
 }
 
 func TestExpectedSecrets(t *testing.T) {
 	inv := inventory(t, pgpYAML)
-	e, _ := inv.Env("prod")
+	p, e := shop(t, inv, "prod")
 	var names []string
-	for _, s := range inv.ExpectedSecrets(e) {
+	for _, s := range inv.ExpectedSecrets(p, e) {
 		names = append(names, s.Name)
 	}
 	want := []string{
-		"platform--otel--postgres--db_2--password",
+		"platform--otel--postgres--db-2--password",
 		"shop-prod--orders--ConnectionStrings--DefaultConnection",
 		"shop-prod--billing--ConnectionStrings--Cells--root",
 		"shop-prod--billing--ConnectionStrings--CellMigrations--root",
@@ -118,12 +136,13 @@ func TestServicesAndCellsFiles(t *testing.T) {
 	body := "product: shop\nservices_file: " + filepath.Join(dir, "services.yaml") + "\ncells_file: " + filepath.Join(dir, "cells.json") +
 		"\nenvironments:\n  test:\n    postgres: {admin_host: a, app_host: b, app_port: 5432}\n"
 	inv := inventory(t, body)
-	if len(inv.Services) != 2 || !inv.Services[1].Cells || inv.Services[0].Cells || inv.Cells[0] != "root" {
+	p, _ := inv.Product("shop")
+	if len(p.Services) != 2 || p.Services[1].Layout != "cells" || p.Services[0].Layout != "single" || inv.Layout("cells").Instances[0] != "root" {
 		t.Fatalf("inventory: %+v", inv)
 	}
 	writeFile(t, dir, "cells.json", `{"cells": ["nope"]}`)
-	src, _ := source(t, body)
-	if _, err := src.Inventory(); err == nil || !strings.Contains(err.Error(), "nope") {
+	var fc FileConfig
+	if err := yaml.Unmarshal([]byte(body), &fc); err == nil || !strings.Contains(err.Error(), "nope") {
 		t.Fatalf("expected an unknown cell service error: %v", err)
 	}
 }
@@ -135,9 +154,9 @@ func TestValidateParams(t *testing.T) {
 		{Env: "test", Scope: "everything"},
 		{Env: "test", Scope: "service"},
 		{Env: "test", Scope: "all", Services: []string{"orders"}},
-		{Env: "test", Scope: "infra", Cells: []string{"root"}},
+		{Env: "test", Scope: "infra", Instances: []string{"root"}},
 		{Env: "test", Scope: "service", Services: []string{"ghost"}},
-		{Env: "test", Scope: "service", Services: []string{"orders"}, Cells: []string{"root"}},
+		{Env: "test", Scope: "service", Services: []string{"orders"}, Instances: []string{"root"}},
 		{Env: "test", Scope: "service", Services: []string{"orders"}, Rotate: []string{"billing_api"}},
 		{Env: "test", Scope: "all", AdminMode: "telepathy"},
 		{Env: "test", Scope: "all", AdminMode: ModeVault, AdminSecret: "no-double-dash"},
@@ -147,7 +166,7 @@ func TestValidateParams(t *testing.T) {
 			t.Errorf("%+v: expected an error", p)
 		}
 	}
-	pl, err := Params{Env: "test", Scope: "service", Services: []string{"billing", "orders"}, Cells: []string{"pool-01"},
+	pl, err := Params{Env: "test", Scope: "service", Services: []string{"billing", "orders"}, Instances: []string{"pool-01"},
 		Rotate: []string{"billing_api_pool01"}}.Validate(inv)
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +184,7 @@ func TestValidateParams(t *testing.T) {
 	}
 	text := pl.Text(inv)
 	for _, want := range []string{"Steps:", "billing_api_pool01 -> shop-test--billing--ConnectionStrings--CellMigrations--pool-01",
-		"billing_api_pool01 -> shop-test--billing-socket--ConnectionStrings--Cells--pool-01", "Maximum Pool Size=20", "Key Vault (platform--postgresql--test--admin--Password)"} {
+		"billing_api_pool01 -> shop-test--billing-socket--ConnectionStrings--Cells--pool-01", "Key Vault (platform--postgresql--test--admin--Password in kv-shop-test-01)"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("plan text lacks %q:\n%s", want, text)
 		}
@@ -289,7 +308,7 @@ func TestRunWithKeyVault(t *testing.T) {
 func TestRunRoleWithoutKeyVaultEntry(t *testing.T) {
 	inv := inventory(t, pgpYAML)
 	srv, kv := newFakeServer(), newFakeVault()
-	srv.roles[otelRole] = Verifier("x")
+	srv.roles["otel_reader"] = Verifier("x")
 	srv.roles["orders"] = Verifier("old")
 	m := NewManager(srv, kv, "")
 	j := runPlan(t, m, inv, Params{Env: "test", Scope: "service", Services: []string{"orders"}, AdminMode: ModeManual}, "admin-pw")
@@ -305,7 +324,7 @@ func TestRunRoleWithoutKeyVaultEntry(t *testing.T) {
 func TestRunWrongKeyVaultPassword(t *testing.T) {
 	inv := inventory(t, pgpYAML)
 	srv, kv := newFakeServer(), newFakeVault()
-	srv.roles[otelRole] = ""
+	srv.roles["otel_reader"] = ""
 	srv.roles["orders"] = Verifier("real")
 	srv.dbs["orders"] = true
 	kv.put("kv-shop-test-01", "shop-test--orders--ConnectionStrings--DefaultConnection", ConnString("h", 1, "orders", "stale"))
@@ -325,7 +344,7 @@ func TestRunKeyVaultWriteFailureKeepsCredentials(t *testing.T) {
 	inv := inventory(t, pgpYAML)
 	srv, kv := newFakeServer(), newFakeVault()
 	kv.failSet = "orders"
-	srv.roles[otelRole] = ""
+	srv.roles["otel_reader"] = ""
 	j := runPlan(t, NewManager(srv, kv, ""), inv, Params{Env: "test", Scope: "service", Services: []string{"orders"}, AdminMode: ModeManual}, "admin-pw")
 	creds := j.Credentials()
 	if j.Status != "failed" || len(creds) != 1 || !strings.Contains(creds[0].Value, "Password=") {
@@ -377,7 +396,7 @@ func TestRunStopsBetweenSteps(t *testing.T) {
 	var job *Job
 	stopped := false
 	srv.onStep = func(call string) {
-		if call == "otel otel_reader" && !stopped {
+		if call == "server-role otel_reader" && !stopped {
 			stopped = true
 			go func() { _, _ = m.Stop(job.ID) }()
 			time.Sleep(50 * time.Millisecond)
@@ -407,7 +426,9 @@ func TestPreflightAndBadAdminPassword(t *testing.T) {
 		t.Fatal(lines(j))
 	}
 	t.Setenv("PGP_TEST_ADMIN", "admin-pw")
-	inv.Envs[0].AdminPasswordEnv = "PGP_TEST_ADMIN"
+	for i := range inv.Servers {
+		inv.Servers[i].AdminPasswordEnv = "PGP_TEST_ADMIN"
+	}
 	srv.version = 180000
 	j = runPlan(t, NewManager(srv, nil, ""), inv, Params{Env: "test", Scope: "infra", AdminMode: ModeLocal}, "")
 	if j.Status != "ok" {
@@ -475,7 +496,7 @@ func TestAPIStatusPlanRun(t *testing.T) {
 	c, _, kv, _ := newAPI(t, pgpYAML)
 	kv.put("kv-shop-test-01", "shop-test--orders--ConnectionStrings--DefaultConnection", "x")
 	code, st := c.do("GET", "/api/status?env=test", nil)
-	if code != 200 || st["admin_secret"].(map[string]any)["exists"] != false {
+	if code != 200 || st["admin_secrets"].([]any)[0].(map[string]any)["exists"] != false {
 		t.Fatalf("status %d %v", code, st)
 	}
 	states := map[string]string{}
@@ -577,8 +598,8 @@ func TestAPISettingsOwnFile(t *testing.T) {
 	}
 	cfg := st["config"].(map[string]any)
 	cfg["key_vault"] = false
-	envs := cfg["environments"].([]any)
-	cfg["environments"] = envs[:1]
+	prod := cfg["products"].([]any)[0].(map[string]any)
+	prod["environments"] = prod["environments"].([]any)[:1]
 	code, out := c.do("PUT", "/api/settings", map[string]any{"sha": st["sha"], "config": cfg})
 	if code != 200 {
 		t.Fatalf("save %d %v", code, out)
@@ -587,13 +608,13 @@ func TestAPISettingsOwnFile(t *testing.T) {
 		t.Fatalf("stale hash: %d", code)
 	}
 	own := src.OwnConfig()
-	if own.Port != 9999 || own.KeyVault || len(own.Environments) != 1 {
+	if own.Port != 9999 || own.KeyVault || len(own.Products) != 1 || len(own.Products[0].Envs) != 1 || own.Products[0].PGP == nil {
 		t.Fatalf("written: %+v", own)
 	}
 	if _, err := os.Stat(src.Own.Path + ".bak"); err != nil {
 		t.Fatal("backup missing")
 	}
-	cfg["product"] = "my-shop"
+	prod["name"] = "my-shop"
 	if code, _ := c.do("PUT", "/api/settings", map[string]any{"sha": out["sha"], "config": cfg}); code != 422 {
 		t.Fatalf("invalid product: %d", code)
 	}
@@ -615,12 +636,13 @@ pgp:
 	srv, kv := newFakeServer(), newFakeVault()
 	c := client{t, NewServer(src, NewManager(srv, kv, ""), []string{"127.0.0.1"})}
 	_, inv := c.do("GET", "/api/inventory", nil)
-	if inv["product"] != "shop" || inv["shared"] != true || len(inv["envs"].([]any)) != 1 {
+	p0 := inv["products"].([]any)[0].(map[string]any)
+	if p0["name"] != "shop" || inv["shared"] != true || len(p0["envs"].([]any)) != 1 || len(p0["services"].([]any)) != 1 {
 		t.Fatalf("inventory: %v", inv)
 	}
 	_, st := c.do("GET", "/api/settings", nil)
 	cfg := st["config"].(map[string]any)
-	cfg["environments"].([]any)[0].(map[string]any)["vault"] = "kv-shop-test-02"
+	cfg["products"].([]any)[0].(map[string]any)["environments"].([]any)[0].(map[string]any)["vault"] = "kv-shop-test-02"
 	if code, out := c.do("PUT", "/api/settings", map[string]any{"sha": st["sha"], "config": cfg}); code != 200 {
 		t.Fatalf("save %d %v", code, out)
 	}
@@ -629,7 +651,7 @@ pgp:
 	if e.Vault != "kv-shop-test-02" || e.KubeContext != "shop-test" || sc.KVM().Apps[0].Envs[0].Vault != "kv-shop-test-02" {
 		t.Fatalf("shared: %+v", sc)
 	}
-	if src.OwnConfig().Port != 9999 || src.OwnConfig().Product != "old" {
+	if raw, _ := os.ReadFile(src.Own.Path); string(raw) != "port: 9999\nproduct: old\n" {
 		t.Fatal("pgp.yaml must stay untouched")
 	}
 }
@@ -651,8 +673,9 @@ pgp: {product: shop}
 		t.Fatalf("legacy %d %v", code, out)
 	}
 	cfg := out["config"].(map[string]any)
-	envs := cfg["environments"].([]any)
-	if cfg["product"] != "shop" || len(envs) != 1 || envs[0].(map[string]any)["postgres"].(map[string]any)["app_port"].(float64) != 6432 {
+	envs := cfg["products"].([]any)[0].(map[string]any)["environments"].([]any)
+	srv := cfg["servers"].([]any)[0].(map[string]any)
+	if len(envs) != 2 || envs[0].(map[string]any)["postgres"] != "shop-test" || srv["app_port"].(float64) != 6432 || srv["admin_secret"] != "platform--pg--test--Password" {
 		t.Fatalf("import: %v", cfg)
 	}
 	t.Setenv("OPS_CONFIG", filepath.Join(dir, "none.yaml"))
@@ -666,7 +689,7 @@ func TestDrainWaitsForStep(t *testing.T) {
 	srv := newFakeServer()
 	release := make(chan struct{})
 	srv.onStep = func(call string) {
-		if call == "otel otel_reader" {
+		if call == "server-role otel_reader" {
 			srv.mu.Unlock()
 			<-release
 			srv.mu.Lock()
