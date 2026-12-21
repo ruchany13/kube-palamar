@@ -109,9 +109,26 @@ type fakeCli struct {
 	helmList    map[string][]map[string]any // nil entry: unreachable
 	chartValues map[chartRef]string
 	chartDeps   map[chartRef][]map[string]string
-	contextMap  map[string]string // rewrites kubeContext values in build output (moves releases)
-	buildFail   map[string]bool   // environments whose helmfile build fails
-	down        map[string]bool   // kube contexts whose API server does not answer
+	contextMap  map[string]string   // rewrites kubeContext values in build output (moves releases)
+	buildFail   map[string]bool     // environments whose helmfile build fails
+	down        map[string]bool     // kube contexts whose API server does not answer
+	crdDiff     map[string][]string // kubectl diff output per kube context; nil: crdDiffChanged
+	crdCode     int                 // exit code of kubectl apply
+}
+
+// crdDiffChanged is kubectl diff output for one changed and one new CRD.
+var crdDiffChanged = []string{
+	"diff -u -N /tmp/LIVE-111/apiextensions.k8s.io.v1.CustomResourceDefinition..widgets.example.com /tmp/MERGED-222/apiextensions.k8s.io.v1.CustomResourceDefinition..widgets.example.com",
+	"--- /tmp/LIVE-111/apiextensions.k8s.io.v1.CustomResourceDefinition..widgets.example.com\t2026-01-01",
+	"+++ /tmp/MERGED-222/apiextensions.k8s.io.v1.CustomResourceDefinition..widgets.example.com\t2026-01-01",
+	"@@ -5,7 +5,7 @@",
+	"-    bundle-version: v1.5.1",
+	"+    bundle-version: v1.7.0",
+	"diff -u -N /tmp/LIVE-111/apiextensions.k8s.io.v1.CustomResourceDefinition..gadgets.example.com /tmp/MERGED-222/apiextensions.k8s.io.v1.CustomResourceDefinition..gadgets.example.com",
+	"--- /tmp/LIVE-111/apiextensions.k8s.io.v1.CustomResourceDefinition..gadgets.example.com\t2026-01-01",
+	"+++ /tmp/MERGED-222/apiextensions.k8s.io.v1.CustomResourceDefinition..gadgets.example.com\t2026-01-01",
+	"@@ -0,0 +1,3 @@",
+	"+kind: CustomResourceDefinition",
 }
 
 const dialTimeout = "Unable to connect to the server: dial tcp 10.0.0.2:6443: i/o timeout"
@@ -201,6 +218,9 @@ func (f *fakeCli) run(cmd []string) (int, string) {
 		if name == "redis-insight" {
 			ns = "monitoring"
 		}
+		if name == "ngf" {
+			ns = "gateway"
+		}
 		return 0, jsonText([]map[string]any{{"name": name, "namespace": ns, "installed": true}})
 	case prefix(cmd, "kubectl") && has(cmd, "version"):
 		if f.down[argAfter(cmd, "--context")] {
@@ -250,6 +270,28 @@ func (f *fakeCli) run(cmd []string) (int, string) {
 
 func (f *fakeCli) Stream(cmd []string, cwd string, onLine func(string), onStart func(run.Process)) int {
 	f.record(cmd)
+	if cmd[0] == "kubectl" {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if has(cmd, "apply") {
+			onLine("customresourcedefinition.apiextensions.k8s.io/widgets.example.com serverside-applied")
+			return f.crdCode
+		}
+		lines, ok := f.crdDiff[argAfter(cmd, "--context")]
+		if !ok {
+			lines = crdDiffChanged
+		}
+		for _, l := range lines {
+			onLine(l)
+		}
+		if len(lines) == 0 {
+			return 0
+		}
+		if strings.HasPrefix(lines[0], "error") {
+			return 2
+		}
+		return 1
+	}
 	f.mu.Lock()
 	down := f.down[testEnvs[argAfter(cmd, "-e")][0]]
 	f.mu.Unlock()
