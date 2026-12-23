@@ -131,7 +131,7 @@ func (c *Config) ApplyKVM(v KVMView) {
 				envs = append(envs, e)
 			}
 		}
-		ordered = append(ordered, Product{Name: a.Name, Envs: envs})
+		ordered = append(ordered, Product{Name: a.Name, Envs: envs, PGP: p.PGP})
 	}
 	for _, p := range c.Products {
 		if _, ok := want[p.Name]; !ok {
@@ -172,49 +172,58 @@ func (c *Config) ApplyKVM(v KVMView) {
 	c.prune()
 }
 
-// PGPView is pgp's part: its section plus the environments of its product that have PostgreSQL settings.
+// PGPView is pgp's part: its section plus every product with what pgp reads of it (environments with
+// their vault, prod flag and servers, and the product's services).
 type PGPView struct {
 	PGP
-	Envs Envs `json:"environments"`
+	Products Products `json:"products"`
 }
 
 // PGPView returns pgp's part of the file.
 func (c Config) PGPView() PGPView {
-	v := PGPView{PGP: Clone(c).PGP}
-	v.Product = c.PGPProduct()
-	if p, ok := c.Products.Find(v.Product); ok {
+	cc := Clone(c)
+	v := PGPView{PGP: cc.PGP, Products: Products{}}
+	for _, p := range cc.Products {
+		np := Product{Name: p.Name, PGP: p.PGP, Envs: Envs{}}
 		for _, e := range p.Envs {
-			if e.Postgres != nil {
-				pg := *e.Postgres
-				e.Postgres = &pg
-				v.Envs = append(v.Envs, e)
-			}
+			np.Envs = append(np.Envs, Env{Name: e.Name, Vault: e.Vault, Prod: e.Prod, Postgres: e.Postgres, PostgresServers: e.PostgresServers})
 		}
+		v.Products = append(v.Products, np)
 	}
 	return v
 }
 
-// ApplyPGP writes pgp's part back: environments left out lose their PostgreSQL settings; vault and prod
-// of the listed ones are set (they are shared with kvm).
+// Config is the view as a file of its own (pgp.yaml without the shared file).
+func (v PGPView) Config() Config { return Config{PGP: v.PGP, Products: v.Products} }
+
+// ApplyPGP writes pgp's part back. Vault and prod of the listed environments are set (they are shared
+// with kvm); environments and products left out lose only their PostgreSQL servers and services.
 func (c *Config) ApplyPGP(v PGPView) error {
-	if v.Product == "" {
-		return invalid("pgp: the product (app name) is required.")
-	}
+	v = Clone(v.Config()).PGPView()
 	c.PGP = v.PGP
-	p := c.product(v.Product)
-	for i := range p.Envs {
-		if _, ok := v.Envs.Find(p.Envs[i].Name); !ok {
-			p.Envs[i].Postgres = nil
+	listed := map[string]map[string]bool{}
+	for _, vp := range v.Products {
+		if vp.Name == "" {
+			return invalid("A product needs a name.")
+		}
+		listed[vp.Name] = map[string]bool{}
+		p := c.product(vp.Name)
+		p.PGP = vp.PGP
+		for _, ve := range vp.Envs {
+			listed[vp.Name][ve.Name] = true
+			e := p.env(ve.Name)
+			e.Vault, e.Prod, e.Postgres, e.PostgresServers = ve.Vault, ve.Prod, ve.Postgres, ve.PostgresServers
 		}
 	}
-	for _, ve := range v.Envs {
-		e := p.env(ve.Name)
-		e.Vault, e.Prod = ve.Vault, ve.Prod
-		if ve.Postgres != nil {
-			pg := *ve.Postgres
-			e.Postgres = &pg
-		} else {
-			e.Postgres = nil
+	for i := range c.Products {
+		p := &c.Products[i]
+		if listed[p.Name] == nil {
+			p.PGP = nil
+		}
+		for j := range p.Envs {
+			if !listed[p.Name][p.Envs[j].Name] {
+				p.Envs[j].Postgres, p.Envs[j].PostgresServers = "", nil
+			}
 		}
 	}
 	c.prune()
@@ -229,9 +238,10 @@ func LegacyPath() string {
 	return config.ExpandHome("~/.config/ops/config.yaml")
 }
 
-// ImportLegacy reads the earlier tools' settings. Their layout is this file's (products -> environments
-// with vault, kube_context, namespace, prod and postgres; keyvault; helmfile; pgp.product), so it is
-// decoded as is; the page shows it for review and nothing is written until it is saved.
+// ImportLegacy reads the earlier tools' settings. Their layout is this file's before pgp had servers
+// (products -> environments with vault, kube_context, namespace, prod and postgres; keyvault; helmfile;
+// pgp.product), so it is upgraded like an old palamar.yaml; the page shows it for review and nothing is
+// written until it is saved.
 func ImportLegacy(path string) (Config, bool, error) {
 	var c Config
 	found, err := config.LoadFile(path, &c)

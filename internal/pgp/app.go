@@ -51,7 +51,11 @@ func (t Tool) Build(hosts []string) (http.Handler, error) {
 		if inv.KeyVault {
 			kv = "on"
 		}
-		fmt.Printf("pgp: product %s, %d environments, %d services, Key Vault %s\n", inv.Product, len(inv.Envs), len(inv.Services), kv)
+		services := 0
+		for _, p := range inv.Products {
+			services += len(p.Services)
+		}
+		fmt.Printf("pgp: %d products, %d servers, %d services, Key Vault %s\n", len(inv.Products), len(inv.Servers), services, kv)
 	}
 	jobs := NewManager(PGX{}, NewAzureVault(), filepath.Join(config.StateDir("pgp"), "jobs"))
 	mode := t.Source.OwnConfig().PasswordStore

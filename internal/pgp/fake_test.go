@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/ruchany13/kube-palamar/internal/core/shared"
 )
 
 // fakeServer is a PostgreSQL server in memory: roles with their password, databases.
@@ -21,12 +23,13 @@ type fakeServer struct {
 	roles     map[string]string // role -> password ("" unknown/kept)
 	dbs       map[string]bool
 	calls     []string
+	walLevel  string
 	failOn    string // a call name that fails
 	onStep    func(call string)
 }
 
 func newFakeServer() *fakeServer {
-	return &fakeServer{version: 180000, adminPass: "admin-pw", roles: map[string]string{}, dbs: map[string]bool{"postgres": true}}
+	return &fakeServer{version: 180000, adminPass: "admin-pw", roles: map[string]string{}, dbs: map[string]bool{"postgres": true}, walLevel: "replica"}
 }
 
 func (f *fakeServer) record(call string) error {
@@ -114,14 +117,31 @@ func (a *fakeAdmin) setRole(role, verifier string) {
 	}
 }
 
-func (a *fakeAdmin) EnsureOtelReader(_ context.Context, verifier string) error {
+func (a *fakeAdmin) Setting(_ context.Context, name string) (string, error) {
+	if name == "wal_level" {
+		return a.f.walLevel, nil
+	}
+	return "", errors.New("unknown setting " + name)
+}
+
+func (a *fakeAdmin) EnsureServerRole(_ context.Context, r shared.ServerRole, verifier string) error {
 	a.f.mu.Lock()
 	defer a.f.mu.Unlock()
-	if err := a.f.record("otel " + otelRole); err != nil {
+	call := "server-role " + r.Role
+	if len(r.Attributes) > 0 {
+		call += " " + strings.Join(r.Attributes, ",")
+	}
+	if err := a.f.record(call); err != nil {
 		return err
 	}
-	a.setRole(otelRole, verifier)
+	a.setRole(r.Role, verifier)
 	return nil
+}
+
+func (a *fakeAdmin) GrantDB(_ context.Context, db, grantee string, privileges []string) error {
+	a.f.mu.Lock()
+	defer a.f.mu.Unlock()
+	return a.f.record("grant " + db + " " + grantee + " " + strings.Join(privileges, ","))
 }
 
 func (a *fakeAdmin) EnsureService(_ context.Context, role, verifier string) error {

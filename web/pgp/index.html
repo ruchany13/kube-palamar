@@ -19,7 +19,7 @@
     <div class="envs" id="envs"></div>
     <div class="spacer"></div>
     <span class="muted mono small" id="kv-mode"></span>
-    <button id="btn-settings" class="btn" title="Product, environments, PostgreSQL servers, Key Vault and services">⚙ Settings</button>
+    <button id="btn-settings" class="btn" title="PostgreSQL servers, server roles, layouts and each product's services">⚙ Settings</button>
   </header>
 
   <!-- Status -->
@@ -57,17 +57,21 @@
         <label>Services <span class="muted small" id="f-svc-count"></span></label>
         <div class="row">
           <input type="search" id="f-svc-q" placeholder="Search services…">
-          <button class="btn sm" id="f-svc-cells">Cell services</button>
+          <button class="btn sm" id="f-svc-cells">With instances</button>
           <button class="btn sm" id="f-svc-none">Clear</button>
         </div>
         <div class="svc-list" id="f-services"></div>
       </div>
+      <div class="field" id="f-roles-wrap">
+        <label>Server roles <span class="muted small">(none picked: all)</span></label>
+        <div class="row" id="f-roles"></div>
+      </div>
       <div class="field" id="f-cells-wrap">
-        <label>Cells <span class="muted small">(none picked: all)</span></label>
+        <label>Instances <span class="muted small">(none picked: all)</span></label>
         <div class="row" id="f-cells"></div>
       </div>
       <div class="field">
-        <label>Rotate passwords of <span class="muted small">(comma separated; orders = all its cells, orders_pool01 = one cell)</span></label>
+        <label>Rotate passwords of <span class="muted small">(comma separated; orders = all its instances, orders_pool01 = one instance)</span></label>
         <input type="text" id="f-rotate" placeholder="empty: existing passwords are kept" autocomplete="off">
       </div>
       <div class="field">

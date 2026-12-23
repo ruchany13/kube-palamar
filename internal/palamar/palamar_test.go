@@ -257,7 +257,7 @@ func TestSettingsCreateAndEdit(t *testing.T) {
 	}
 }
 
-func TestSettingsKeepPortAndPostgres(t *testing.T) {
+func TestSettingsKeepPortAndUpgradePostgres(t *testing.T) {
 	e := newEnv(t)
 	if err := os.WriteFile(e.store.File(), []byte(`port: 9000
 hosts: [palamar.example.internal]
@@ -271,7 +271,7 @@ products:
 		t.Fatal(err)
 	}
 	st := decode[settingsResp](t, e.do("GET", "/_palamar/api/settings", "", api))
-	if st.Config.Products[0].Envs[0].Postgres == nil {
+	if st.Config.Products[0].Envs[0].Postgres != "shop-test" {
 		t.Fatalf("postgres not shown: %+v", st.Config)
 	}
 	c := st.Config
@@ -279,7 +279,7 @@ products:
 	body, _ := json.Marshal(map[string]any{"sha": st.SHA, "config": c})
 	decode[settingsResp](t, e.do("PUT", "/_palamar/api/settings", string(body), api))
 	raw, _ := os.ReadFile(e.store.File())
-	for _, want := range []string{"port: 9000", "palamar.example.internal", "admin_host: pg.example.internal", "namespace: shop-test"} {
+	for _, want := range []string{"port: 9000", "palamar.example.internal", "admin_host: pg.example.internal", "namespace: shop-test", "postgres: shop-test"} {
 		if !strings.Contains(string(raw), want) {
 			t.Fatalf("missing %q in:\n%s", want, raw)
 		}
@@ -304,17 +304,19 @@ func TestSettingsLegacyImport(t *testing.T) {
 }
 
 func TestSeedFromToolFiles(t *testing.T) {
-	pg := &shared.Postgres{AdminHost: "pg.example.internal", AppHost: "app.example.internal", AppPort: 5432}
+	srv := shared.Servers{{Name: "shop-test", AdminHost: "pg.example.internal", AppHost: "app.example.internal", AppPort: 5432}}
+	services := &shared.ProductPGP{Services: []shared.Service{{Role: "orders"}}}
 	c, err := Seed(
 		shared.KVMView{Apps: []shared.KVMApp{{Name: "shop", Envs: []shared.AppVault{{Env: "test", Vault: "kv-shop-test-01"}, {Env: "prod", Vault: "kv-shop-prod-01"}}}},
 			ProdVaults: []string{"kv-shop-prod-01"}},
-		shared.PGPView{PGP: shared.PGP{Product: "shop", KeyVault: true}, Envs: shared.Envs{{Name: "test", Vault: "kv-shop-test-01", Postgres: pg}}},
+		shared.PGPView{PGP: shared.PGP{KeyVault: true, Servers: srv},
+			Products: shared.Products{{Name: "shop", PGP: services, Envs: shared.Envs{{Name: "test", Vault: "kv-shop-test-01", Postgres: "shop-test"}}}}},
 		"~/infra/helmfile.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := c.Products[0]
-	if p.Name != "shop" || len(p.Envs) != 2 || p.Envs[0].Postgres == nil || !c.PGP.KeyVault || c.Helmfile.File == "" {
+	if p.Name != "shop" || len(p.Envs) != 2 || p.Envs[0].Postgres != "shop-test" || !c.PGP.KeyVault || c.Helmfile.File == "" || p.PGP == nil {
 		t.Fatalf("seed: %+v", c)
 	}
 	if kv := c.KVM(); len(kv.ProdVaults) != 1 || !p.Envs[1].Prod || len(c.Keyvault.ProdVaults) != 0 {
@@ -325,14 +327,15 @@ func TestSeedFromToolFiles(t *testing.T) {
 	}
 	// pgp.yaml without Key Vault does not clear kvm's vaults.
 	c, err = Seed(shared.KVMView{Apps: []shared.KVMApp{{Name: "shop", Envs: []shared.AppVault{{Env: "test", Vault: "kv-shop-test-01"}}}}},
-		shared.PGPView{PGP: shared.PGP{Product: "shop"}, Envs: shared.Envs{{Name: "test", Postgres: pg}, {Name: "prod", Prod: true, Postgres: pg}}}, "")
+		shared.PGPView{PGP: shared.PGP{Servers: srv}, Products: shared.Products{{Name: "shop",
+			Envs: shared.Envs{{Name: "test", Postgres: "shop-test"}, {Name: "prod", Prod: true, Postgres: "shop-test"}}}}}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e := c.Products[0].Envs; len(e) != 2 || e[0].Vault != "kv-shop-test-01" || e[0].Postgres == nil || !e[1].Prod {
+	if e := c.Products[0].Envs; len(e) != 2 || e[0].Vault != "kv-shop-test-01" || e[0].Postgres == "" || !e[1].Prod {
 		t.Fatalf("merge: %+v", e)
 	}
-	// pgp.yaml without a product is skipped, not an error.
+	// an empty pgp.yaml is skipped, not an error.
 	if _, err := Seed(shared.KVMView{}, shared.PGPView{}, ""); err != nil {
 		t.Fatal(err)
 	}
