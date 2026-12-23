@@ -10,10 +10,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/ruchany13/kube-palamar/internal/core/shared"
 )
 
 // ConnInfo is one connection; Password "" lets the driver use PGPASSWORD or ~/.pgpass.
@@ -39,11 +43,16 @@ type Admin interface {
 	Preflight(ctx context.Context) error
 	RoleExists(ctx context.Context, role string) (bool, error)
 	DatabaseExists(ctx context.Context, db string) (bool, error)
-	EnsureOtelReader(ctx context.Context, verifier string) error
+	// Setting reads a server setting (e.g. wal_level).
+	Setting(ctx context.Context, name string) (string, error)
+	// EnsureServerRole creates or updates a server role: login, attributes, server grants, settings.
+	EnsureServerRole(ctx context.Context, r shared.ServerRole, verifier string) error
 	// EnsureService creates the role and its own database (owned by it, closed to PUBLIC).
 	EnsureService(ctx context.Context, role, verifier string) error
 	// SetupServiceDB runs inside the service database: public schema owner and grants.
 	SetupServiceDB(ctx context.Context, role string) error
+	// GrantDB gives grantee privileges (shared.DBPrivileges) in the database db, owned by the role db.
+	GrantDB(ctx context.Context, db, grantee string, privileges []string) error
 	Close()
 }
 
@@ -194,7 +203,13 @@ func (a *pgxAdmin) DatabaseExists(ctx context.Context, db string) (bool, error) 
 	return a.exists(ctx, "SELECT count(*) FROM pg_database WHERE datname = $1", db)
 }
 
-func (a *pgxAdmin) ensureRole(ctx context.Context, role, verifier string) error {
+func (a *pgxAdmin) Setting(ctx context.Context, name string) (string, error) {
+	var v string
+	err := a.conn.QueryRow(ctx, "SELECT current_setting($1)", name).Scan(&v)
+	return v, err
+}
+
+func (a *pgxAdmin) ensureRole(ctx context.Context, role, verifier string, attrs ...string) error {
 	exists, err := a.RoleExists(ctx, role)
 	if err != nil {
 		return err
@@ -206,21 +221,50 @@ func (a *pgxAdmin) ensureRole(ctx context.Context, role, verifier string) error 
 		}
 	}
 	alter := "ALTER ROLE " + r + " LOGIN INHERIT NOCREATEDB NOCREATEROLE"
+	for _, at := range attrs {
+		alter += " " + at
+	}
 	if verifier != "" {
 		alter += " PASSWORD " + literal(verifier)
 	}
 	return a.exec(ctx, a.conn, alter)
 }
 
-func (a *pgxAdmin) EnsureOtelReader(ctx context.Context, verifier string) error {
-	if err := a.ensureRole(ctx, otelRole, verifier); err != nil {
+// roleAttrs maps the attribute words of shared.RoleAttrs to SQL.
+var roleAttrs = map[string]string{"replication": "REPLICATION"}
+
+func (a *pgxAdmin) EnsureServerRole(ctx context.Context, sr shared.ServerRole, verifier string) error {
+	var attrs []string
+	for _, at := range sr.Attributes {
+		sql, ok := roleAttrs[at]
+		if !ok {
+			return fmt.Errorf("unknown role attribute %q", at)
+		}
+		attrs = append(attrs, sql)
+	}
+	if err := a.ensureRole(ctx, sr.Role, verifier, attrs...); err != nil {
 		return err
 	}
-	r := ident(otelRole)
-	return a.exec(ctx, a.conn,
-		"GRANT pg_monitor TO "+r,
-		"ALTER ROLE "+r+" SET statement_timeout = '30s'",
-		"ALTER ROLE "+r+" SET idle_in_transaction_session_timeout = '1min'")
+	r := ident(sr.Role)
+	var stmts []string
+	for _, g := range sr.ServerGrants {
+		if !slices.Contains(shared.ServerGrants, g) {
+			return fmt.Errorf("unknown server grant %q", g)
+		}
+		stmts = append(stmts, "GRANT "+ident(g)+" TO "+r)
+	}
+	keys := make([]string, 0, len(sr.Settings))
+	for k := range sr.Settings {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if !slices.Contains(shared.RoleSettings, k) || !shared.SettingValueRE.MatchString(sr.Settings[k]) {
+			return fmt.Errorf("setting %s is not allowed", k)
+		}
+		stmts = append(stmts, "ALTER ROLE "+r+" SET "+k+" = "+literal(sr.Settings[k]))
+	}
+	return a.exec(ctx, a.conn, stmts...)
 }
 
 func (a *pgxAdmin) EnsureService(ctx context.Context, role, verifier string) error {
@@ -243,8 +287,7 @@ func (a *pgxAdmin) EnsureService(ctx context.Context, role, verifier string) err
 	}
 	return a.exec(ctx, a.conn,
 		"REVOKE ALL ON DATABASE "+r+" FROM PUBLIC",
-		"GRANT ALL ON DATABASE "+r+" TO "+r,
-		"GRANT CONNECT ON DATABASE "+r+" TO "+ident(otelRole))
+		"GRANT ALL ON DATABASE "+r+" TO "+r)
 }
 
 func (a *pgxAdmin) SetupServiceDB(ctx context.Context, role string) error {
@@ -261,4 +304,51 @@ func (a *pgxAdmin) SetupServiceDB(ctx context.Context, role string) error {
 		"REVOKE CREATE ON SCHEMA public FROM PUBLIC",
 		"GRANT ALL ON ALL TABLES IN SCHEMA public TO "+r,
 		"GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO "+r)
+}
+
+func (a *pgxAdmin) GrantDB(ctx context.Context, db, grantee string, privileges []string) error {
+	d, g := ident(db), ident(grantee)
+	var inDB []string
+	for _, p := range privileges {
+		switch p {
+		case "connect":
+			if err := a.exec(ctx, a.conn, "GRANT CONNECT ON DATABASE "+d+" TO "+g); err != nil {
+				return err
+			}
+		case "usage_schema":
+			inDB = append(inDB, "GRANT USAGE ON SCHEMA public TO "+g)
+		case "select_tables":
+			// Tables made later by the database's owner are covered by its default privileges.
+			inDB = append(inDB, "GRANT USAGE ON SCHEMA public TO "+g,
+				"GRANT SELECT ON ALL TABLES IN SCHEMA public TO "+g,
+				"ALTER DEFAULT PRIVILEGES FOR ROLE "+d+" IN SCHEMA public GRANT SELECT ON TABLES TO "+g)
+		case "select_sequences":
+			inDB = append(inDB, "GRANT USAGE ON SCHEMA public TO "+g,
+				"GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO "+g,
+				"ALTER DEFAULT PRIVILEGES FOR ROLE "+d+" IN SCHEMA public GRANT SELECT ON SEQUENCES TO "+g)
+		default:
+			return fmt.Errorf("unknown database privilege %q", p)
+		}
+	}
+	if len(inDB) == 0 {
+		return nil
+	}
+	info := a.info
+	info.Database = db
+	conn, err := a.d.connect(ctx, info)
+	if err != nil {
+		return err
+	}
+	defer conn.Close(ctx)
+	return a.exec(ctx, conn, uniq(inDB)...)
+}
+
+func uniq(list []string) []string {
+	var out []string
+	for _, x := range list {
+		if !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	return out
 }

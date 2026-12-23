@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"os"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/ruchany13/kube-palamar/internal/core/config"
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
 )
 
-// FileConfig is ~/.config/palamar/pgp.yaml. Without the shared palamar.yaml it holds everything; with
-// it, only port, hosts and password_store are read from here.
+// FileConfig is ~/.config/palamar/pgp.yaml. Without the shared palamar.yaml it holds everything (pgp's
+// section and the products); with it, only port, hosts and password_store are read from here.
 type FileConfig struct {
 	Port  int      `yaml:"port,omitempty"`
 	Hosts []string `yaml:"hosts,omitempty"`
@@ -18,7 +20,29 @@ type FileConfig struct {
 	// file), keychain or file. $PGP_PASSWORD_STORE overrides it.
 	PasswordStore string `yaml:"password_store,omitempty"`
 	shared.PGP    `yaml:",inline"`
-	Environments  shared.Envs `yaml:"environments,omitempty"`
+	Products      shared.Products `yaml:"products,omitempty"`
+}
+
+// UnmarshalYAML reads pgp.yaml, upgrading the layout from before servers (one product at the top).
+func (f *FileConfig) UnmarshalYAML(n *yaml.Node) error {
+	type plain FileConfig
+	c, legacy, err := shared.LegacyPGPFile(n)
+	if err != nil {
+		return err
+	}
+	if !legacy {
+		return n.Decode((*plain)(f))
+	}
+	var own struct {
+		Port          int      `yaml:"port"`
+		Hosts         []string `yaml:"hosts"`
+		PasswordStore string   `yaml:"password_store"`
+	}
+	if err := n.Decode(&own); err != nil {
+		return err
+	}
+	*f = FileConfig{Port: own.Port, Hosts: own.Hosts, PasswordStore: own.PasswordStore, PGP: c.PGP, Products: c.Products}
+	return nil
 }
 
 // Source is pgp's settings: the shared file when it exists, otherwise pgp.yaml.
@@ -58,8 +82,7 @@ func (s *Source) View() shared.PGPView {
 		c, _ := s.Shared.Get()
 		return c.PGPView()
 	}
-	c := s.OwnConfig()
-	return shared.PGPView{PGP: c.PGP, Envs: c.Environments}
+	return s.OwnView()
 }
 
 // Inventory resolves the settings in use.
@@ -76,26 +99,7 @@ func (s *Source) Raw() ([]byte, string, error) {
 }
 
 // ValidateView checks what the Settings page sends.
-func ValidateView(v shared.PGPView) error {
-	if v.Product == "" {
-		return &shared.Invalid{Msg: "The product (app name) is required: it is the `<app>` of `<app>-<env>--` secret names."}
-	}
-	if err := shared.ValidatePGP(v.PGP); err != nil {
-		return err
-	}
-	if err := shared.ValidateEnvs(v.Product, v.Envs); err != nil {
-		return err
-	}
-	for _, e := range v.Envs {
-		if e.Postgres == nil {
-			return &shared.Invalid{Msg: fmt.Sprintf("%s: the PostgreSQL settings are missing.", e.Name)}
-		}
-		if v.KeyVault && e.Vault == "" {
-			return &shared.Invalid{Msg: fmt.Sprintf("%s: Key Vault is on, so the environment needs a vault.", e.Name)}
-		}
-	}
-	return nil
-}
+func ValidateView(v shared.PGPView) error { return v.Config().Validate() }
 
 const settingsHeader = `# pgp config, written by the pgp Settings page (the previous file is kept as pgp.yaml.bak).
 # Never put passwords here: admin_secret is a Key Vault secret NAME, admin_password_env an env var NAME.
@@ -110,7 +114,11 @@ func (s *Source) Save(v shared.PGPView, base string) error {
 		return s.Shared.Update(base, func(c *shared.Config) error { return c.ApplyPGP(v) })
 	}
 	cur := s.OwnConfig()
-	out := FileConfig{Port: cur.Port, Hosts: cur.Hosts, PasswordStore: cur.PasswordStore, PGP: v.PGP, Environments: v.Envs}
+	var c shared.Config
+	if err := c.ApplyPGP(v); err != nil {
+		return err
+	}
+	out := FileConfig{Port: cur.Port, Hosts: cur.Hosts, PasswordStore: cur.PasswordStore, PGP: c.PGP, Products: c.Products}
 	err := config.SaveYAML(s.Own.Path, settingsHeader, out, base)
 	if errors.Is(err, config.ErrChanged) {
 		return &shared.Invalid{Msg: s.Own.Path + " changed since the page was loaded; reload the Settings page and try again."}
@@ -134,5 +142,5 @@ func ImportLegacy(path string) (shared.PGPView, error) {
 // OwnView is pgp.yaml in the shared file's terms (palamar seeds palamar.yaml from it).
 func (s *Source) OwnView() shared.PGPView {
 	c := s.OwnConfig()
-	return shared.PGPView{PGP: c.PGP, Envs: c.Environments}
+	return shared.Config{PGP: c.PGP, Products: c.Products}.PGPView()
 }

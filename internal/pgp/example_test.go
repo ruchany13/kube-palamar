@@ -12,7 +12,7 @@ func TestExampleFileIsValid(t *testing.T) {
 		t.Fatal(err)
 	}
 	inv, err := src.Inventory()
-	if err != nil || len(inv.Envs) != 2 || len(inv.Services) != 2 {
+	if err != nil || len(inv.Products) != 1 || len(inv.Products[0].Envs) != 2 || len(inv.Products[0].Services) != 2 {
 		t.Fatalf("inventory: %+v %v", inv, err)
 	}
 }
