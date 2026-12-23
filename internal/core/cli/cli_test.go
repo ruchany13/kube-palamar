@@ -136,3 +136,20 @@ func TestGoRunBinaryIsRefused(t *testing.T) {
 		t.Fatalf("go run binary: %d", code)
 	}
 }
+
+func TestExtraCommand(t *testing.T) {
+	home := t.TempDir()
+	got := ""
+	s := Spec{Prog: "x", DefaultPort: 4000, Service: &service.Manager{OS: "darwin", Home: home, Config: home},
+		Commands: []Command{{Name: "extra", Run: func(url string) int { got = url; return 7 }}}}
+	for _, args := range [][]string{{"extra", "--port", "4001"}, {"--port", "4001", "extra"}} {
+		got = ""
+		if code := Main(s, args); code != 7 || got != "http://127.0.0.1:4001/" {
+			t.Errorf("%v: code %d, url %q", args, code, got)
+		}
+	}
+	s.Commands = nil
+	if code := Main(s, []string{"extra"}); code != 2 {
+		t.Errorf("a tool without the command: code %d", code)
+	}
+}
