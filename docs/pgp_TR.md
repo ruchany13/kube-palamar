@@ -2,11 +2,11 @@
 
 Türkçe | [English](pgp.md)
 
-pgp, her biri kendi veritabanına sahip servisler için PostgreSQL'i hazırlar. Her servis için aynı adda bir
+pgp, her biri kendi veritabanına sahip servisler için PostgreSQL'i birden çok ürün ve sunucu üzerinde hazırlar. Her servis için aynı adda bir
 login rolü ve bir veritabanı olmasını sağlar ve servisin ihtiyaç duyduğu bağlantı cümlelerini oluşturur.
 Yeni veritabanları servis rolüne aittir; mevcut veritabanının sahibi ve diğer rollere açıkça verilmiş
-yetkiler değiştirilmez. *Hücrelere* (cell) bölünmüş servislerde her hücre için ayrı bir rol ve
-veritabanı açılır. Tekrar çalıştırıldığında eksik nesneler oluşturulur; rol özellikleri, şema sahipliği
+yetkiler değiştirilmez. Bir servis her instance için (hücreler, tenant'lar, shard'lar)
+ayrı rol ve veritabanı da alabilir. Her sunucuya izleme, CDC ya da raporlama için kendi rolleri açılabilir. Tekrar çalıştırıldığında eksik nesneler oluşturulur; rol özellikleri, şema sahipliği
 ve yetkiler yeniden uygulanır. Rotate seçilmedikçe mevcut parolalar korunur. Var olan veritabanlarında
 çalıştırmadan önce etkilerini gözden geçirin.
 
@@ -52,96 +52,143 @@ pgp PostgreSQL ile doğrudan konuşur; `psql` ya da başka bir araca ihtiyaç du
 
 ## Kurmak
 
-**⚙ Settings**'i açın. `~/.config/palamar/pgp.yaml`'ı, ortak `palamar.yaml` varsa da onun pgp'ye ait
-kısmını düzenler. Eski Python aracını kullandıysanız **Import** sizin için `~/.config/ops/config.yaml`'ı
-okur. **Save**'e basana kadar hiçbir şey yazılmaz; önceki dosya `.bak` olarak saklanır.
+**⚙ Settings**'i açın. `~/.config/palamar/pgp.yaml`'ı, ortak `palamar.yaml` varsa da onun pgp kısmını
+düzenler. Önceki Python aracını kullandıysanız **Import** `~/.config/ops/config.yaml`'ı sizin için okur.
+**Save**'e basana kadar hiçbir şey yazılmaz; önceki dosya `.bak` olarak saklanır. Bütün alanlar
+[examples/pgp.yaml](../examples/pgp.yaml)'da. Eski biçimdeki bir dosya (`product:`, `services:`,
+ortamda `postgres: {…}`) hâlâ okunur ve aynı secret adlarıyla yükseltilir. Settings sayfası dosyayı yeni
+biçimde kaydeder.
 
-**Product.** Uygulamanın adı; pgp'nin yazdığı secret adlarındaki `<app>` da budur.
+Ayarların dört bölümü var: **sunucular**, **sunucu rolleri**, **layout'lar** ve **ürünler**.
 
-**Key Vault.** Kapalı ya da açık, yukarıya bakın. Açıkken her ortamın bir vault'u olmalı.
+**Key Vault.** Kapalı ya da açık, yukarıya bakın. Açıkken her ortamın bir vault'u olmalıdır.
 
-**Environments.** Her ortam için bir blok:
+### Sunucular (servers)
 
-| Alan | Anlamı |
+Her PostgreSQL instance'ı için bir kayıt. Birden çok ürün ve ortam aynı sunucuyu paylaşabilir.
+
+| Alan | Ne olduğu |
 | --- | --- |
+| `vault` | admin parolasının ve sunucu rollerinin parolalarının tutulduğu yer. Varsayılan, sunucuyu kullanan ortamın vault'udur. Farklı vault'lu ortamlar sunucuyu paylaşıyorsa zorunludur |
 | `admin_host`, `admin_port` | pgp'nin admin olarak bağlandığı yer (varsayılan port 5432) |
 | `admin_user` | admin kullanıcı (varsayılan `pgadmin`) |
-| `admin_secret` | admin parolasını tutan Key Vault secret'ının *adı* (varsayılan `platform--postgresql--<env>--admin--Password`) |
-| `admin_password_env` | *Local* modu için: parolayı tutan ortam değişkeninin adı |
+| `admin_secret` | admin parolasını tutan Key Vault secret'ının *adı* (varsayılan `platform--postgresql--<sunucu>--admin--Password`) |
+| `admin_password_env` | *Local* mod için: parolayı tutan ortam değişkeninin adı |
 | `app_host`, `app_port` | servislerin bağlandığı yer, genelde cluster içindeki bir connection pooler |
-| `migration_host`, `migration_port` | hücre migration'larının bağlandığı yer (varsayılan admin host'u) |
-| `otel_name` | `platform--otel--postgres--<otel_name>--password` içindeki ad (varsayılan ortamın adı) |
-| `prod` | çalıştırmadan önce ortamın adını yazmanız istenir; adı `prod` olan ortam her zaman prod sayılır |
+| `migration_host`, `migration_port` | `host: migration` secret'larının bağlandığı yer (varsayılan admin host) |
+| `roles` | bu sunucuda açılacak sunucu rolleri. Her birine isteğe bağlı kendi `secret`'ı ya da `databases`'ı verilebilir |
 
-**Services.** Her servis için bir rol adı (`orders`, `billing_api`: küçük harf, rakam ve `_`). *Scope*,
-servisin secret adlarındaki kısmıdır; varsayılanı `_`'ları `-` yapılmış rol adıdır. Her hücre için ayrı
-veritabanı olan bir serviste **cells**'i işaretleyin; rolleri o zaman `<rol>_<hücre>` olur
-(`billing_api_pool01`). *Extra scopes*, hücre bağlantı cümlesini aynı veritabanını okuyan yardımcı
-servisler için başka scope'lara da yazar.
+### Sunucu rolleri (server_roles)
 
-**Cells.** Hücre adlarının listesi (`root`, `pool-01`).
+Servislerden ayrı, sunucu başına bir kez açılan roller: OpenTelemetry collector için bir izleme
+kullanıcısı, Debezium için bir CDC kullanıcısı ya da salt okunur bir raporlama kullanıcısı gibi. Bir
+sunucu, alacağı rolleri `roles` altında listeler.
 
-Servisleri ve hücreleri sayfada listelemek yerine pgp'yi başka bir repoda tutulan dosyalara
-yönlendirebilirsiniz: `services_file` (aynı biçimde bir `services:` listesi, isteğe bağlı `cells:` olan
-bir YAML) ve `cells_file` (örneğin `{"cells": ["billing_api"]}` biçiminde, hücreli olarak işaretlenecek
-servis rollerini veya scope'larını içeren bir JSON; hücre adları değil). `services_file`, ayarlardaki
-servis ve hücre listesinin yerini alır; kullanıldığında hücre adları onun `cells:` listesinden gelir.
-pgp dosyaları her istekte yeniden okur.
+| Alan | Ne olduğu |
+| --- | --- |
+| `role` | PostgreSQL rolü (`otel_reader`) |
+| `secret` | parolasının secret adı, `{server}` ve `{role}` ile (`platform--otel--postgres--{server}--password`) |
+| `server_grants` | üyesi olduğu yerleşik roller: `pg_monitor`, `pg_read_all_stats`, `pg_read_all_settings`, `pg_read_all_data`, `pg_stat_scan_tables` |
+| `attributes` | `replication` (CDC için; ayrıca `wal_level=logical` gerekir, değilse pgp uyarır) |
+| `settings` | rol ayarları: `statement_timeout`, `idle_in_transaction_session_timeout`, `lock_timeout`, `idle_session_timeout`, `work_mem` |
+| `databases` | sunucudaki bütün servis veritabanları için `"*"`, ya da servis rolleri |
+| `db_privileges` | o veritabanlarında aldığı yetkiler: `connect`, `usage_schema`, `select_tables`, `select_sequences`. Servisin sonradan açtığı tablo ve sequence'lar da kapsanır |
+
+### Layout'lar
+
+Layout, bir servisin veritabanlarına ve bağlantı cümlelerine nasıl eşlendiğini söyler. Yerleşik
+`single` layout'u (varsayılan) rol adında bir veritabanı ve bir `ConnectionStrings--DefaultConnection`
+secret'ı açar. `instances`'ı olan bir layout (hücreler, tenant'lar, shard'lar) her instance için bir rol
+ve veritabanı açar:
+
+| Alan | Ne olduğu |
+| --- | --- |
+| `instances` | instance adları (`root`, `pool-01`) |
+| `db` | rol ve veritabanı adı, `{role}`, `{instance}` ve `{instance:nodash}` ile (`{role}_{instance:nodash}`) |
+| `secrets` | her bağlantı cümlesi için bir kayıt: `key` (`{instance}` ile), `host` (`app` ya da `migration`), `format` (`npgsql` ya da `npgsql-pool`). `extra_scopes`'un kopyaladığı kayıt `primary` olarak işaretlenir; tam olarak bir tane olmalıdır |
+
+### Ürünler (products)
+
+Ürün, secret adlarındaki `<app>`'tir. Ortamları ortak ayarlardan gelir. Burada her ortam kendi
+sunucusunu `postgres` altında belirtir. Başka sunucularda duran servisler için `postgres_servers` altına
+(`{reports: reports-test}`) ek sunucular eklenir.
+
+**Servisler.** Her servisin bir rol adı (`orders`, `billing_api`: küçük harf, rakam ve `_`) vardır. Ayrıca
+şunları taşır:
+
+- `kv_scope`: servisin secret adlarındaki kısmı. Varsayılan, `_`'ı `-` yapılmış rol adıdır.
+- `layout`.
+- `server`: servisin durduğu mantıksal sunucu. Varsayılan, ortamın `postgres`'idir.
+- `extra_scopes`: aynı veritabanını okuyan yardımcı servisler için primary bağlantı cümlesini başka
+  scope'lara da yazar.
+
+`role_prefix` (örneğin `shop_`) ürünün bütün rollerinin başına eklenir. Başka ürünlerle sunucu paylaşan
+ürünler içindir. Bir sunucuda çakışacak adları pgp reddeder.
+
+**Import services from files…** bir `services.yaml`'ı ve `{"cells": ["billing_api"]}` gibi bir JSON'ı bir
+kez okur ve servisleri ürüne koyar. `services.yaml`'da `role`, `kv_scope`, `cells` ve
+`cell_extra_scopes` alanlarını taşıyan bir `services:` listesi, isteğe bağlı olarak da `cells:` bulunur.
+Hücreli servisler, verdiğiniz adlı layout'u alır.
 
 ## pgp neleri oluşturur
 
 Bir ortamdaki her servis için:
 
-- `LOGIN` olan, `CREATEDB` ve `CREATEROLE` olmayan bir rol. Yeni rollere yeni parola verilir; mevcut
-  diğer yetkiler ve rol üyelikleri kaldırılmaz.
-- Aynı adda, o role ait ve `PUBLIC`'ten bütün erişimi alınmış yeni bir veritabanı. Mevcut veritabanının
-  sahibi değiştirilmez, ancak veritabanı yetkileri yeniden uygulanır. `public` şemasının sahibi role
-  çevrilir ve `PUBLIC`'in oluşturma yetkisi kaldırılır; diğer rollere açıkça verilmiş yetkiler kaldırılmaz.
-- OpenTelemetry collector'ın istatistik okuyabilmesi için `otel_reader`'a veritabanında `CONNECT`.
+- `LOGIN` özellikli, `CREATEDB` ve `CREATEROLE` özellikleri olmayan bir rol. Yeni rollere yeni bir
+  parola verilir. pgp mevcut diğer yetkileri ya da üyelikleri kaldırmaz.
+- Aynı adda, sahibi rol olan ve `PUBLIC`'in bütün erişimi kaldırılmış yeni bir veritabanı. Mevcut bir
+  veritabanının sahibini değiştirmez, ama veritabanı yetkilerini yeniden uygular. `public` şemasının
+  sahibini role çevirir ve `PUBLIC`'in create yetkisini kaldırır. Diğer rollere açıkça verilmiş yetkiler
+  silinmez.
+- Veritabanını kapsayan her sunucu rolünün `db_privileges` yetkileri.
 
-Ortam başına bir kez (*infra* ya da *all* scope'u) pgp ayrıca `otel_reader`'ı oluşturur: `pg_monitor`
-yetkisi ve kısa statement timeout'ları olan bir izleme rolü. Önce bunu çalıştırın: bir *service*
-çalıştırması başlamadan `otel_reader`'ın var olup olmadığına bakar.
+Sunucunun her sunucu rolü için (*infra* ya da *all* scope'u) pgp rolü özellikleri, ayarları ve
+yetkileriyle açar ve zaten var olan veritabanlarında yetkilerini verir. Önce bunu çalıştırın. Bir
+*service* çalıştırması, veritabanlarını kapsayan sunucu rollerinin var olup olmadığına başlamadan bakar.
 
-Oluşturulan parolalar 64 rastgele hex karakterdir. pgp rol yönetimi SQL'ini göndermeden önce yerelde
-SCRAM-SHA-256 verifier üretir; böylece SQL düz parola içermez. Veritabanına giriş ve aktarım güvenliği
-PostgreSQL sunucusuna ve ayarlanan `sslmode` değerine bağlıdır.
+Üretilen parolalar 64 rastgele hex karakterdir. pgp, rol yönetimi SQL'ini göndermeden önce
+SCRAM-SHA-256 doğrulayıcısını yerelde oluşturur, böylece bu SQL düz parolayı içermez. Veritabanına giriş
+ve taşıma güvenliği yine de PostgreSQL sunucusuna ve ayarlanan `sslmode`'a bağlıdır.
 
 ## Secret adları
 
-Key Vault açıkken bunlar ortamın vault'una yazılır (`<app>` ürün, `<scope>` servisin scope'u):
+Key Vault açıkken servislerin secret'ları ortamın vault'una yazılır. `<app>` ürün, `<scope>` servisin
+scope'udur, anahtar da layout'tan gelir:
 
 ```text
-<app>-<env>--<scope>--ConnectionStrings--DefaultConnection          tek veritabanlı bir servis
-<app>-<env>--<scope>--ConnectionStrings--Cells--<cell>              bir hücre, app_host üzerinden
-<app>-<env>--<scope>--ConnectionStrings--CellMigrations--<cell>     bir hücre, migration_host üzerinden
-platform--otel--postgres--<otel_name>--password                     otel_reader'ın parolası
+<app>-<env>--<scope>--ConnectionStrings--DefaultConnection          tek veritabanlı servis
+<app>-<env>--<scope>--ConnectionStrings--Cells--<cell>              ör. cells layout'u, app_host üzerinden
+<app>-<env>--<scope>--ConnectionStrings--CellMigrations--<cell>     ör. cells layout'u, migration_host üzerinden
+platform--otel--postgres--<sunucu>--password                        bir sunucu rolü, sunucunun vault'unda
 ```
 
-`DefaultConnection`, `Ssl Mode=VerifyFull` ile bir Npgsql bağlantı cümlesidir; hücre cümlelerinde
-`SSL Mode=Require` ve `cell_pool_size`'dan gelen `Maximum Pool Size` (varsayılan 20) bulunur. Bir secret
-yalnızca değeri değiştiğinde yazılır; tekrar çalıştırmak versiyon biriktirmez.
+`npgsql` biçimi `Ssl Mode=VerifyFull` olan bir Npgsql (.NET) bağlantı cümlesidir. `npgsql-pool` biçiminde
+`SSL Mode=Require` ve `pool_size`'dan gelen `Maximum Pool Size` (varsayılan 20) bulunur. Bir secret yalnızca
+değeri değiştiğinde yazılır, böylece tekrar çalıştırmak sürüm biriktirmez.
 
 ## Status sekmesi
 
-Üstten bir ortam seçin. Key Vault açıkken tablo her servisi ve hücreyi secret'larıyla gösterir: var,
-disable ya da eksik. **Only missing** tamam olanları gizler. Satırları işaretleyip **Fill the form with
-the selected rows** ile tam olarak onları hazırlatabilirsiniz.
+Üstten bir ürün, bir ortam ve ortamın birden çok sunucusu varsa bir sunucu seçin. Key Vault açıkken
+tabloda sunucu rolleri ve her servis ile instance'ın secret'ları görünür: present, disabled ya da
+missing. **Only missing** bitmiş olanları gizler. Satırları işaretleyip **Fill the form with the selected
+rows** ile tam olarak onları hazırlarsınız.
 
-Key Vault yokken pgp neyin var olduğunu secret'lardan anlayamaz. **Check database** admin parolasını
-ister, bağlanır ve hangi rollerin ve veritabanlarının var olduğunu gösterir. Hiçbir şeyi değiştirmez.
+Key Vault olmadan pgp, secret'lardan neyin var olduğunu anlayamaz. **Check database** seçili sunucunun
+admin parolasını ister, bağlanır ve hangi rollerin ve veritabanlarının var olduğunu gösterir. Hiçbir şeyi
+değiştirmez.
 
 ## Hazırlamak
 
-**Provision** sekmesi bir çalıştırma hazırlar:
+**Provision** sekmesi bir ürün, ortam ve sunucu için bir çalıştırma hazırlar:
 
-- **Scope.** İşaretlediğiniz servisler için *service*, yalnızca `otel_reader` için *infra*, her şey için
-  *all*.
-- **Cells.** Hücreli servislerde bütün hücreler ya da seçtikleriniz.
-- **Admin parolası.** *Key Vault* `admin_secret`'ı vault'tan okur, *Type it* sizden ister, *Local* onu
-  pgp'nin kendi ortamındaki, `admin_password_env` ile adı verilen değişkenden alır (değişken
-  tanımlanmamışsa `PGPASSWORD` veya `~/.pgpass` kullanır), *Saved* ise bu
-  bilgisayarda kayıtlı olanı kullanır (aşağıya bakın). Önerilen kaynak Key Vault'tur.
+- **Scope.** İşaretlediğiniz servisler için *service*, yalnızca sunucu rolleri için *infra*. *all* önce
+  sunucu rollerini, sonra ürünün o sunucudaki bütün servislerini hazırlar.
+- **Server roles.** *infra* ve *all* için hepsi ya da seçtikleriniz.
+- **Instances.** Instance'ı olan servislerde hepsi ya da seçtikleriniz.
+- **Admin parolası.** *Key Vault* `admin_secret`'ı sunucunun vault'undan okur. *Type it* parolayı sizden
+  ister. *Local* onu pgp'nin kendi ortamında `admin_password_env` ile adı verilen değişkenden alır;
+  değişken tanımlanmamışsa `PGPASSWORD` veya `~/.pgpass` kullanır. *Saved* bu bilgisayarda kayıtlı olanı
+  kullanır (aşağıya bakın). Önerilen kaynak Key Vault'tur.
 - **Rotate.** Var olsalar da yeni parola alması gereken roller.
 
 **Plan**, çalıştırmanın ne yapacağını hiçbir şeyi değiştirmeden gösterir. Komut satırına benzeyen özet
@@ -189,7 +236,7 @@ Her şeyi elle silmek için: anahtarlıktaki `palamar-pgp` kayıtlarını silin 
 
 ## Çalıştırmalar
 
-**Runs** sekmesi bir çalıştırmayı adım adım, loguyla izler. Her servis ya da hücre bir adımdır. Hata
+**Runs** sekmesi bir çalıştırmayı adım adım, loguyla izler. Her sunucu rolü, servis ya da instance bir adımdır. Hata
 veren adım hatasıyla işaretlenir ve çalıştırma orada durur, böylece bir sorunun üstüne başka bir şey
 yapılmaz. **Stop** o anki adımdan sonra durdurma ister; başarısız bir adım yine de kısmi değişiklikler
 bırakabilir. Aynı çalıştırma yeniden başlatıldığında seçili adımlar yeniden uygulanır ve eksikler

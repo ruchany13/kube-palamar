@@ -21,19 +21,18 @@ products:
         vault: kv-shop-test-01
         kube_context: shop-test
         namespace: shop-test
-        postgres:
-          admin_host: pg-shop-test.example.internal
-          app_host: shop-test-pooler.database.svc.cluster.local
-          app_port: 5432
+        postgres: shop-test         # a server under pgp.servers
       prod:
         vault: kv-shop-prod-01
         kube_context: shop-prod
         namespace: shop-prod
         prod: true
-        postgres:
-          admin_host: pg-shop-prod.example.internal
-          app_host: shop-prod-pooler.database.svc.cluster.local
-          app_port: 5432
+        postgres: shop-prod
+    pgp:                            # the product's services (see examples/pgp.yaml)
+      services:
+        - role: orders
+        - role: billing_api
+          kv_scope: billing
 
 # kvm extras the environments do not already say (all optional).
 # keyvault:
@@ -45,11 +44,15 @@ products:
 helmfile:
   file: ~/src/infra/helmfile/helmfile.yaml.gotmpl
 
-# pgp: which product it provisions, Key Vault on or off, and the services (see examples/pgp.yaml).
+# pgp: Key Vault on or off and the PostgreSQL servers (see examples/pgp.yaml for server roles and layouts).
 pgp:
-  product: shop
   key_vault: true
-  services:
-    - role: orders
-    - role: billing_api
-      kv_scope: billing
+  servers:
+    shop-test:
+      admin_host: pg-shop-test.example.internal
+      app_host: shop-test-pooler.database.svc.cluster.local
+      app_port: 5432
+    shop-prod:
+      admin_host: pg-shop-prod.example.internal
+      app_host: shop-prod-pooler.database.svc.cluster.local
+      app_port: 5432
