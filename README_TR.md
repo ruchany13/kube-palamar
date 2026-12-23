@@ -131,6 +131,7 @@ palamar start | stop | restart     yeniden başlatmaya kadar arka planda çalı�
 palamar status | logs [-F]         durumu gör, logu oku
 palamar service install [--port N] oturum açılınca servis olarak çalıştır
 palamar service uninstall | restart | status
+palamar mcp                        yapay zekâ asistanı için salt okunur MCP sunucusu (yalnızca palamar)
 palamar version
 ```
 
@@ -177,6 +178,17 @@ Kaydet'e basana kadar hiçbir şey yazılmaz. Açıklamalı bir örnek:
 yani hfm, kvm ya da pgp'yi tek başına çalıştırmak eskisi gibi işler. Dosya oluşunca, tek başlarına
 çalışırken de onu okurlar. Loglar ve pid dosyaları `~/.local/state/<araç>/` (veya
 `$XDG_STATE_HOME/<araç>/`) altında tutulur.
+
+## Yapay zekâ asistanı (MCP)
+
+Bilgisayarınızdaki bir yapay zekâ asistanı palamar'a neyin drift'te olduğunu, bir diff'in neyi değiştireceğini veya
+bir ortamda hangi secret'ların eksik olduğunu sorabilir. Salt okunurdur, vault'taki secret değerlerini görmez:
+
+```bash
+claude mcp add palamar -- palamar mcp
+```
+
+Diğer istemciler, araçlar, neyin korunup neyin korunmadığı [MCP rehberinde](docs/mcp_TR.md).
 
 ## Güvenlik
 
