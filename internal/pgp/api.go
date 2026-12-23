@@ -44,14 +44,14 @@ func apiError(err error) error {
 	return err
 }
 
-// Server is the pgp HTTP handler; Drain lets a running step finish when the server stops.
-type Server struct {
+// HTTPServer is the pgp HTTP handler; Drain lets a running step finish when the server stops.
+type HTTPServer struct {
 	http.Handler
 	Jobs *Manager
 }
 
 // Drain implements cli.Drainer.
-func (s *Server) Drain(timeout time.Duration) { s.Jobs.Drain(timeout) }
+func (s *HTTPServer) Drain(timeout time.Duration) { s.Jobs.Drain(timeout) }
 
 type runBody struct {
 	Params
@@ -59,7 +59,7 @@ type runBody struct {
 }
 
 // NewServer wires the pgp API and UI.
-func NewServer(src *Source, jobs *Manager, hosts []string) *Server {
+func NewServer(src *Source, jobs *Manager, hosts []string) *HTTPServer {
 	mux := http.NewServeMux()
 	h := func(pattern string, fallback int, f func(r *http.Request) (any, error)) {
 		mux.Handle(pattern, server.Handler(fallback, func(r *http.Request) (any, error) {
@@ -91,41 +91,88 @@ func NewServer(src *Source, jobs *Manager, hosts []string) *Server {
 
 	h("GET /api/inventory", http.StatusInternalServerError, func(*http.Request) (any, error) { return inventory() })
 
+	productEnv := func(r *http.Request, inv *Inventory) (Product, Env, error) {
+		q := r.URL.Query()
+		prod, env, err := onlyOne(inv, Params{Product: q.Get("product"), Env: q.Get("env")})
+		if err != nil {
+			return Product{}, Env{}, server.NotFound("%s", err.Error())
+		}
+		return prod, env, nil
+	}
+
 	// Which secrets exist in Key Vault: names and the enabled flag only, never values.
 	h("GET /api/status", http.StatusBadGateway, func(r *http.Request) (any, error) {
 		inv, err := inventory()
 		if err != nil {
 			return nil, err
 		}
-		e, ok := inv.Env(r.URL.Query().Get("env"))
-		if !ok {
-			return nil, server.NotFound("Unknown environment: %s.", r.URL.Query().Get("env"))
+		prod, e, err := productEnv(r, inv)
+		if err != nil {
+			return nil, err
+		}
+		row := func(s Secret, state string) map[string]any {
+			return map[string]any{"service": s.Service, "instance": s.Instance, "kind": s.Kind, "name": s.Name, "db": s.DB,
+				"vault": s.Vault, "server": s.Server, "server_role": s.Role, "state": state}
 		}
 		rows := []map[string]any{}
-		expected := inv.ExpectedSecrets(e)
+		expected := inv.ExpectedSecrets(prod, e)
+		base := map[string]any{"product": prod.Name, "env": e.Name, "vault": e.Vault}
 		if !inv.KeyVault || jobs.Vault == nil {
 			for _, s := range expected {
-				rows = append(rows, map[string]any{"service": s.Service, "cell": s.Cell, "kind": s.Kind, "name": s.Name, "db": s.DB, "state": "unknown"})
+				rows = append(rows, row(s, "unknown"))
 			}
-			return map[string]any{"env": e.Name, "vault": nil, "key_vault": false, "fetched": nil, "rows": rows, "admin_secret": nil}, nil
+			base["vault"], base["key_vault"], base["fetched"], base["rows"], base["admin_secrets"] = nil, false, nil, rows, []any{}
+			return base, nil
 		}
-		at, names, err := jobs.Vault.Names(e.Vault, r.URL.Query().Get("refresh") == "true" || r.URL.Query().Get("refresh") == "1")
-		if err != nil {
-			return nil, keyvault.HTTPError(err)
+		refresh := r.URL.Query().Get("refresh") == "true" || r.URL.Query().Get("refresh") == "1"
+		names := map[string]map[string]bool{}
+		var fetched float64
+		read := func(vault string) (map[string]bool, error) {
+			if n, ok := names[vault]; ok {
+				return n, nil
+			}
+			at, n, err := jobs.Vault.Names(vault, refresh)
+			if err != nil {
+				return nil, keyvault.HTTPError(err)
+			}
+			if fetched == 0 || at < fetched {
+				fetched = at
+			}
+			names[vault] = n
+			return n, nil
 		}
 		for _, s := range expected {
+			n, err := read(s.Vault)
+			if err != nil {
+				return nil, err
+			}
 			state := "missing"
-			if enabled, ok := names[s.Name]; ok {
+			if enabled, ok := n[s.Name]; ok {
 				state = map[bool]string{true: "present", false: "disabled"}[enabled]
 			}
-			rows = append(rows, map[string]any{"service": s.Service, "cell": s.Cell, "kind": s.Kind, "name": s.Name, "db": s.DB, "state": state})
+			rows = append(rows, row(s, state))
 		}
-		_, adminExists := names[e.AdminSecret]
-		return map[string]any{"env": e.Name, "vault": e.Vault, "key_vault": true, "fetched": at, "rows": rows,
-			"admin_secret": map[string]any{"name": e.AdminSecret, "exists": adminExists}}, nil
+		admins := []map[string]any{}
+		seen := map[string]bool{}
+		for _, logical := range e.Logicals() {
+			srv, ok := inv.Server(e.ServerFor(logical))
+			if !ok || seen[srv.Name] {
+				continue
+			}
+			seen[srv.Name] = true
+			n, err := read(srv.ServerVault(e))
+			if err != nil {
+				return nil, err
+			}
+			_, exists := n[srv.AdminSecret]
+			admins = append(admins, map[string]any{"server": srv.Name, "logical": logical, "name": srv.AdminSecret,
+				"vault": srv.ServerVault(e), "exists": exists})
+		}
+		base["key_vault"], base["fetched"], base["rows"], base["admin_secrets"] = true, fetched, rows, admins
+		return base, nil
 	})
 
-	// Which roles and databases exist on the server (needs the admin password; changes nothing).
+	// Which roles and databases exist on a server (needs the admin password; changes nothing).
 	h("POST /api/db-status", http.StatusBadGateway, func(r *http.Request) (any, error) {
 		var body runBody
 		if err := server.Decode(r, &body); err != nil {
@@ -135,8 +182,11 @@ func NewServer(src *Source, jobs *Manager, hosts []string) *Server {
 		if err != nil {
 			return nil, err
 		}
-		body.Scope, body.Services, body.Cells, body.Rotate = "all", nil, nil, nil
+		body.Scope, body.Services, body.Instances, body.ServerRoles, body.Rotate = "all", nil, nil, nil, nil
 		pl, err := body.Params.Validate(inv)
+		if err != nil && strings.HasPrefix(err.Error(), "Nothing to do") {
+			return map[string]any{"product": body.Product, "env": body.Env, "server": body.Server, "roles": map[string]any{}, "notes": []string{}}, nil
+		}
 		if err != nil {
 			return nil, server.BadRequest("%s", err.Error())
 		}
@@ -153,32 +203,23 @@ func NewServer(src *Source, jobs *Manager, hosts []string) *Server {
 			return nil, server.Errf(http.StatusBadGateway, "Could not connect as %s: %v", pl.Params.AdminUser, err)
 		}
 		defer admin.Close()
-		var notes []string
+		notes := []string{}
 		rr.remember(func(format string, a ...any) { notes = append(notes, fmt.Sprintf(format, a...)) })
 		out := map[string]map[string]bool{}
-		check := func(role string, db bool) error {
-			if _, ok := out[role]; ok {
-				return nil
-			}
-			re, err := admin.RoleExists(ctx, role)
+		for _, st := range pl.Steps {
+			re, err := admin.RoleExists(ctx, st.Role)
 			if err != nil {
-				return err
-			}
-			de := false
-			if db {
-				if de, err = admin.DatabaseExists(ctx, role); err != nil {
-					return err
-				}
-			}
-			out[role] = map[string]bool{"role": re, "database": de}
-			return nil
-		}
-		for _, s := range inv.ExpectedSecrets(pl.Env) {
-			if err := check(s.DB, s.Service != otelRole); err != nil {
 				return nil, server.Errf(http.StatusBadGateway, "%v", err)
 			}
+			de := false
+			if st.Kind == KindService {
+				if de, err = admin.DatabaseExists(ctx, st.Role); err != nil {
+					return nil, server.Errf(http.StatusBadGateway, "%v", err)
+				}
+			}
+			out[st.Role] = map[string]bool{"role": re, "database": de}
 		}
-		return map[string]any{"env": pl.Env.Name, "roles": out, "notes": notes}, nil
+		return map[string]any{"product": pl.Product.Name, "env": pl.Env.Name, "server": pl.Params.Server, "roles": out, "notes": notes}, nil
 	})
 
 	h("POST /api/plan", http.StatusBadRequest, func(r *http.Request) (any, error) {
@@ -283,6 +324,28 @@ func NewServer(src *Source, jobs *Manager, hosts []string) *Server {
 		}
 		return state()
 	})
+	// Services from the files the earlier settings pointed at (services.yaml, migration overrides JSON).
+	h("POST /api/settings/import-services", http.StatusInternalServerError, func(r *http.Request) (any, error) {
+		var body struct {
+			ServicesFile string `json:"services_file"`
+			CellsFile    string `json:"cells_file"`
+			Layout       string `json:"layout"`
+		}
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		services, instances, err := shared.ImportServices(body.ServicesFile, body.CellsFile, or(body.Layout, "cells"))
+		if err != nil {
+			return nil, err
+		}
+		if services == nil {
+			services = []shared.Service{}
+		}
+		if instances == nil {
+			instances = []string{}
+		}
+		return map[string]any{"services": services, "instances": instances}, nil
+	})
 	h("GET /api/settings/legacy", http.StatusInternalServerError, func(*http.Request) (any, error) {
 		legacy := shared.LegacyPath()
 		v, err := ImportLegacy(legacy)
@@ -363,23 +426,24 @@ func NewServer(src *Source, jobs *Manager, hosts []string) *Server {
 	mux.Handle("GET /kit/", http.StripPrefix("/kit/", server.Static(web.Sub("kit"))))
 	mux.Handle("GET /{$}", server.File(ui, "index.html"))
 	mux.Handle("/api/", server.Handler(http.StatusNotFound, func(*http.Request) (any, error) { return nil, server.NotFound("Not found") }))
-	return &Server{Handler: server.Secure(mux, server.Options{APIHeader: APIHeader, Hosts: hosts}), Jobs: jobs}
+	return &HTTPServer{Handler: server.Secure(mux, server.Options{APIHeader: APIHeader, Hosts: hosts}), Jobs: jobs}
 }
 
 // adminPassword resolves the admin password for a check outside a run.
 func (r *runner) adminPassword(typed string) (string, error) {
-	e, p := r.plan.Env, r.plan.Params
+	e, p := r.plan.Server, r.plan.Params
+	vault := r.plan.ServerVault()
 	switch p.AdminMode {
 	case ModeVault:
 		if r.m.Vault == nil {
 			return "", errors.New("Key Vault is not available.")
 		}
-		v, found, err := r.m.Vault.Get(e.Vault, p.AdminSecret)
+		v, found, err := r.m.Vault.Get(vault, p.AdminSecret)
 		if err != nil {
 			return "", errors.New("Could not read the admin password from Key Vault: " + vaultMsg(err))
 		}
 		if !found || v == "" {
-			return "", errors.New("The admin password secret does not exist (or is empty): " + p.AdminSecret + " in " + e.Vault)
+			return "", errors.New("The admin password secret does not exist (or is empty): " + p.AdminSecret + " in " + vault)
 		}
 		return v, nil
 	case ModeManual:

@@ -239,7 +239,7 @@ func TestSettingsUseSharedFile(t *testing.T) {
 	}
 	sc, _ := src.Shared.Get()
 	prod, _ := sc.Products[0].Envs.Find("prod")
-	if _, ok := sc.Products[0].Envs.Find("stage"); !ok || prod.Postgres == nil {
+	if _, ok := sc.Products[0].Envs.Find("stage"); !ok || prod.Postgres == "" || len(sc.PGP.Servers) == 0 {
 		t.Fatalf("shared file after save: %+v", sc.Products)
 	}
 	kvmFile, _ := os.ReadFile(filepath.Join(dir, "kvm.yaml"))

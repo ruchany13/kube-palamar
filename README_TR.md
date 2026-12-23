@@ -22,8 +22,9 @@ daha rahat bir pencere. Arama, ekleme, güncelleme, disable, silme, geri alma ve
 Hangi secret'ın test, stage ve prod'da olduğunu karşılaştırır, bir secret'ı okuyan ExternalSecret'ları
 bulup hemen senkronize olmaya zorlar.
 
-**pgp (PG Provision Manager).** Her servisin (hücrelere bölünmüş servislerde her hücrenin) PostgreSQL
-rolünü ve veritabanını doğru yetkilerle oluşturur, bağlantı cümlelerini hazırlar. Azure Key Vault açıkken
+**pgp (PG Provision Manager).** Birden çok ürün ve sunucu üzerinde her servisin (hücre ya da
+tenant'lara bölünmüş servislerde her instance'ın) PostgreSQL rolünü ve veritabanını, sunucu başına izleme
+ya da CDC rolleriyle birlikte doğru yetkilerle oluşturur, bağlantı cümlelerini hazırlar. Azure Key Vault açıkken
 admin parolasını vault'tan okur ve bağlantı cümlelerini oraya yazar; kapalıyken hiç Azure gerektirmez ve
 yeni bağlantı cümlelerini sayfada bir kez gösterir.
 
@@ -148,13 +149,16 @@ products:
         vault: kv-shop-test-01
         kube_context: shop-test
         namespace: shop-test
-        postgres: {admin_host: pg-shop-test.example.internal, app_host: shop-test-pooler.db.svc.cluster.local, app_port: 5432}
+        postgres: shop-test     # pgp.servers altındaki bir sunucu
       prod:
         vault: kv-shop-prod-01
         kube_context: shop-prod
         prod: true
 helmfile:
   file: ~/src/infra/helmfile/helmfile.yaml.gotmpl
+pgp:
+  servers:
+    shop-test: {admin_host: pg-shop-test.example.internal, app_host: shop-test-pooler.db.svc.cluster.local, app_port: 5432}
 ```
 
 Bir ortam için girdiğiniz vault, kvm'nin karşılaştırıp yazdığı ve pgp'nin bağlantı cümlelerini

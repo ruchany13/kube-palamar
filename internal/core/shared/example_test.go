@@ -14,7 +14,7 @@ func TestExampleFileIsValid(t *testing.T) {
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if v := c.PGPView(); v.Product != "shop" || len(v.Envs) != 2 || len(c.KVM().Apps) != 1 {
+	if v := c.PGPView(); len(v.Products) != 1 || len(v.Servers) != 2 || len(c.KVM().Apps) != 1 {
 		t.Fatalf("views: %+v", v)
 	}
 }

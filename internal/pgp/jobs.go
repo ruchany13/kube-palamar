@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +33,7 @@ const (
 // StepState is a step's progress: pending | running | ok | error | stopped | not_run.
 type StepState struct {
 	Name   string `json:"name"`
+	Kind   string `json:"kind"`
 	Status string `json:"status"`
 	Error  string `json:"error"`
 	// Rotate: the error is about the stored password; running again with this role rotated fixes it.
@@ -52,7 +54,6 @@ type Job struct {
 	ID            string
 	Params        Params
 	Prod          bool
-	Vault         string
 	Command       string
 	Started       time.Time
 	Ended         time.Time
@@ -88,7 +89,8 @@ func (j *Job) summary() map[string]any {
 		counts[s.Status]++
 	}
 	p := j.Params
-	return map[string]any{"id": j.ID, "env": p.Env, "scope": p.Scope, "services": p.Services, "cells": p.Cells,
+	return map[string]any{"id": j.ID, "product": p.Product, "env": p.Env, "server": p.Server, "scope": p.Scope,
+		"services": p.Services, "instances": p.Instances, "server_roles": p.ServerRoles,
 		"rotate": p.Rotate, "prod": j.Prod, "status": j.Status, "exit_code": j.ExitCode, "started": unix(j.Started),
 		"ended": unix(j.Ended), "stop_requested": j.StopRequested, "counts": counts, "command": j.Command,
 		"credentials": len(j.creds)}
@@ -271,10 +273,10 @@ func (m *Manager) Start(plan *Plan, inv *Inventory, password string) (*Job, erro
 			return nil, errBusy
 		}
 	}
-	j := &Job{ID: newID(), Params: plan.Params, Prod: plan.Env.Prod, Vault: plan.Env.Vault, Command: plan.Summary(),
+	j := &Job{ID: newID(), Params: plan.Params, Prod: plan.Env.Prod, Command: plan.Summary(),
 		Started: time.Now(), Status: "running", done: make(chan struct{})}
 	for _, s := range plan.Steps {
-		j.steps = append(j.steps, StepState{Name: s.Name, Status: "pending"})
+		j.steps = append(j.steps, StepState{Name: s.Name, Kind: s.Kind, Status: "pending"})
 	}
 	if m.Dir != "" {
 		if err := os.MkdirAll(m.Dir, 0o700); err == nil {
@@ -290,6 +292,7 @@ func (m *Manager) Start(plan *Plan, inv *Inventory, password string) (*Job, erro
 	m.mu.Unlock()
 	if inv.KeyVault {
 		m.Vault.Forget(plan.Env.Vault) // the status must be read again after a run writes secrets
+		m.Vault.Forget(plan.ServerVault())
 	}
 	go m.run(j, plan, inv, password)
 	return j, nil
@@ -370,7 +373,7 @@ func (m *Manager) run(j *Job, plan *Plan, inv *Inventory, password string) {
 func vaultMsg(err error) string { return keyvault.Message(err) }
 
 func (r *runner) main(password string) int {
-	j, e, p := r.j, r.plan.Env, r.plan.Params
+	j, srv, p := r.j, r.plan.Server, r.plan.Params
 	for _, l := range strings.Split(r.plan.Text(r.inv), "\n") {
 		j.line("%s", l)
 	}
@@ -391,23 +394,41 @@ func (r *runner) main(password string) int {
 	}
 	cancel()
 	if err != nil {
-		j.line("ERROR: preflight failed (%s@%s:%d): %v", p.AdminUser, e.AdminHost, e.AdminPort, err)
+		j.line("ERROR: preflight failed (%s@%s:%d): %v", p.AdminUser, srv.AdminHost, srv.AdminPort, err)
 		return 1
 	}
 	r.admin = admin
 	defer admin.Close()
 	r.remember(func(format string, a ...any) { j.line(format, a...) })
-	if p.Scope == "service" {
-		ctx, cancel := context.WithTimeout(context.Background(), stepTime)
-		ok, err := admin.RoleExists(ctx, otelRole)
-		cancel()
-		if err != nil {
-			j.line("ERROR: role check: %v", err)
-			return 1
+	// Service databases get privileges for the server roles that cover them, so those roles must exist
+	// (or be made earlier in this run).
+	made := map[string]bool{}
+	for _, st := range r.plan.Steps {
+		if st.Kind == KindServerRole {
+			made[st.ServerRole] = true
 		}
-		if !ok {
-			j.line("ERROR: the otel_reader role is missing; run the infra (or all) scope first.")
-			return 1
+	}
+	checked := map[string]bool{}
+	for _, st := range r.plan.Steps {
+		if st.Kind != KindService {
+			continue
+		}
+		for _, sr := range r.plan.covering(st.Base) {
+			if made[sr.Name] || checked[sr.Name] {
+				continue
+			}
+			checked[sr.Name] = true
+			ctx, cancel := context.WithTimeout(context.Background(), stepTime)
+			ok, err := admin.RoleExists(ctx, sr.Role)
+			cancel()
+			if err != nil {
+				j.line("ERROR: role check: %v", err)
+				return 1
+			}
+			if !ok {
+				j.line("ERROR: the %s server role (%s) is missing on %s; run the infra (or all) scope first.", sr.Name, sr.Role, srv.Name)
+				return 1
+			}
 		}
 	}
 
@@ -446,7 +467,7 @@ func (r *runner) main(password string) int {
 		break
 	}
 	j.line("")
-	j.line("Summary (%s):", e.Name)
+	j.line("Summary (%s/%s on %s):", r.plan.Product.Name, r.plan.Env.Name, srv.Name)
 	for _, l := range results {
 		j.line("  %s", l)
 	}
@@ -454,7 +475,7 @@ func (r *runner) main(password string) int {
 }
 
 func (r *runner) adminInfo(db string) ConnInfo {
-	e := r.plan.Env
+	e := r.plan.Server
 	return ConnInfo{Host: e.AdminHost, Port: e.AdminPort, User: r.plan.Params.AdminUser, Password: r.pw,
 		Database: db, SSLMode: r.inv.SSLMode}
 }
@@ -467,7 +488,8 @@ func (r *runner) login(ctx context.Context, role, pw, db string) error {
 
 // password returns the step's password: a new one when the role is new or rotated, else the one in Key
 // Vault (checked by logging in). Without Key Vault an existing password is unknown and kept ("").
-func (r *runner) password(ctx context.Context, st Step, verifyDB, kvName string, inConnString bool) (string, bool, error) {
+func (r *runner) password(ctx context.Context, st Step, verifyDB string, t target, inConnString bool) (string, bool, error) {
+	kvName := t.name
 	exists, err := r.admin.RoleExists(ctx, st.Role)
 	if err != nil {
 		return "", false, failf("role check: %v", err)
@@ -479,7 +501,7 @@ func (r *runner) password(ctx context.Context, st Step, verifyDB, kvName string,
 	if !r.inv.KeyVault {
 		return "", false, nil
 	}
-	v, found, err := r.m.Vault.Get(r.plan.Env.Vault, kvName)
+	v, found, err := r.m.Vault.Get(t.vault, kvName)
 	if err != nil {
 		return "", false, failf("could not read Key Vault (%s): %s", kvName, vaultMsg(err))
 	}
@@ -503,8 +525,8 @@ func (r *runner) password(ctx context.Context, st Step, verifyDB, kvName string,
 func (r *runner) step(ctx context.Context, st Step) error {
 	targets := r.plan.targets(r.inv, st)
 	verifyDB := "postgres"
-	otel := st.Name == otelRole
-	if !otel {
+	isRole := st.Kind == KindServerRole
+	if !isRole {
 		ok, err := r.admin.DatabaseExists(ctx, st.Role)
 		if err != nil {
 			return failf("database check: %v", err)
@@ -513,7 +535,7 @@ func (r *runner) step(ctx context.Context, st Step) error {
 			verifyDB = st.Role
 		}
 	}
-	pw, isNew, err := r.password(ctx, st, verifyDB, targets[0].name, !otel)
+	pw, isNew, err := r.password(ctx, st, verifyDB, targets[0], !isRole)
 	if err != nil {
 		return err
 	}
@@ -521,9 +543,9 @@ func (r *runner) step(ctx context.Context, st Step) error {
 	if pw != "" {
 		verifier = Verifier(pw)
 	}
-	if otel {
-		if err := r.admin.EnsureOtelReader(ctx, verifier); err != nil {
-			return failf("otel_reader: %v", err)
+	if isRole {
+		if err := r.serverRole(ctx, r.plan.role(st.ServerRole), verifier); err != nil {
+			return err
 		}
 	} else {
 		if err := r.admin.EnsureService(ctx, st.Role, verifier); err != nil {
@@ -532,13 +554,19 @@ func (r *runner) step(ctx context.Context, st Step) error {
 		if err := r.admin.SetupServiceDB(ctx, st.Role); err != nil {
 			return failf("schema grants in %s: %v", st.Role, err)
 		}
+		for _, sr := range r.plan.covering(st.Base) {
+			if err := r.admin.GrantDB(ctx, st.Role, sr.Role, sr.DBPrivileges); err != nil {
+				return failf("%s privileges in %s: %v", sr.Name, st.Role, err)
+			}
+			r.j.line("    %s (%s): %s", sr.Name, sr.Role, strings.Join(sr.DBPrivileges, ", "))
+		}
 	}
 	if pw == "" {
 		r.j.line("    %s exists; its password is kept (Key Vault is off, so it is not known here). Rotate %s to get a connection string.", st.Role, st.Role)
 		return nil
 	}
 	loginDB := st.Role
-	if otel {
+	if isRole {
 		loginDB = "postgres"
 	}
 	if err := r.login(ctx, st.Role, pw, loginDB); err != nil {
@@ -554,7 +582,7 @@ func (r *runner) step(ctx context.Context, st Step) error {
 			r.j.line("    %s: shown once under Credentials", t.name)
 			continue
 		}
-		changed, err := r.m.Vault.Set(r.plan.Env.Vault, t.name, value)
+		changed, err := r.m.Vault.Set(t.vault, t.name, value)
 		if err != nil {
 			if isNew {
 				r.keep(st, targets[i:], pw)
@@ -567,6 +595,40 @@ func (r *runner) step(ctx context.Context, st Step) error {
 		} else {
 			r.j.line("    Key Vault: %s (unchanged)", t.name)
 		}
+	}
+	return nil
+}
+
+// serverRole makes a server role and gives it its privileges in the service databases already on the
+// server, whichever product they belong to.
+func (r *runner) serverRole(ctx context.Context, sr ServerRole, verifier string) error {
+	if slices.Contains(sr.Attributes, "replication") {
+		if lvl, err := r.admin.Setting(ctx, "wal_level"); err == nil && lvl != "logical" {
+			r.j.line("    WARNING: wal_level is %s; logical replication (CDC) needs wal_level = logical, a server parameter pgp does not change.", lvl)
+		}
+	}
+	if err := r.admin.EnsureServerRole(ctx, sr.ServerRole, verifier); err != nil {
+		return failf("%s: %v", sr.Role, err)
+	}
+	n := 0
+	for _, d := range r.inv.ServerDatabases(r.plan.Server.Name) {
+		if !sr.Covers(d.Role) {
+			continue
+		}
+		ok, err := r.admin.DatabaseExists(ctx, d.DB)
+		if err != nil {
+			return failf("database check: %v", err)
+		}
+		if !ok {
+			continue
+		}
+		if err := r.admin.GrantDB(ctx, d.DB, sr.Role, sr.DBPrivileges); err != nil {
+			return failf("privileges in %s: %v", d.DB, err)
+		}
+		n++
+	}
+	if len(sr.DBPrivileges) > 0 {
+		r.j.line("    %s in %d existing database(s)", strings.Join(sr.DBPrivileges, ", "), n)
 	}
 	return nil
 }

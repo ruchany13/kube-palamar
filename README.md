@@ -23,7 +23,8 @@ one or in bulk; compare which secrets exist in test, stage and prod; find the Ex
 secret and make them sync now.
 
 **pgp, the PG Provision Manager.** Creates the PostgreSQL role and database of each service (and of each
-cell, for services split into cells) with the right grants, and builds their connection strings. With
+instance, for services split into cells or tenants) across several products and servers, plus
+per-server roles for monitoring or CDC, with the right grants, and builds their connection strings. With
 Azure Key Vault turned on it reads the admin password from the vault and stores the connection strings
 there; without it, pgp needs no Azure at all and shows new connection strings once in the page.
 
@@ -145,13 +146,16 @@ products:
         vault: kv-shop-test-01
         kube_context: shop-test
         namespace: shop-test
-        postgres: {admin_host: pg-shop-test.example.internal, app_host: shop-test-pooler.db.svc.cluster.local, app_port: 5432}
+        postgres: shop-test     # a server under pgp.servers
       prod:
         vault: kv-shop-prod-01
         kube_context: shop-prod
         prod: true
 helmfile:
   file: ~/src/infra/helmfile/helmfile.yaml.gotmpl
+pgp:
+  servers:
+    shop-test: {admin_host: pg-shop-test.example.internal, app_host: shop-test-pooler.db.svc.cluster.local, app_port: 5432}
 ```
 
 The vault you enter for an environment is what kvm compares and writes to, and where pgp stores the
