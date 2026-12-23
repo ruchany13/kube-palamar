@@ -50,6 +50,15 @@ type Spec struct {
 	Service *service.Manager
 	// EnvPrefixes are kept in the service's environment besides PROG_ (palamar keeps HFM_, KVM_, PGP_).
 	EnvPrefixes []string
+	// Commands are the tool's own commands besides the shared ones.
+	Commands []Command
+}
+
+// Command is an extra command; Run gets the address of the tool's server (http://127.0.0.1:port/) and
+// returns the exit code.
+type Command struct {
+	Name, Help string
+	Run        func(url string) int
 }
 
 func contains(list []string, s string) bool {
@@ -61,11 +70,18 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-func isCommand(s string) bool { return contains(commands, s) }
+func (s Spec) commands() []string {
+	out := append([]string{}, commands...)
+	for _, c := range s.Commands {
+		out = append(out, c.Name)
+	}
+	return out
+}
 
 // Main runs the command line and returns the exit code.
 func Main(s Spec, args []string) int {
 	fs := flag.NewFlagSet(s.Prog, flag.ContinueOnError)
+	isCommand := func(name string) bool { return contains(s.commands(), name) }
 	port := fs.Int("port", s.DefaultPort, "port on 127.0.0.1")
 	open := fs.Bool("open", false, "open the UI in the browser")
 	var follow bool
@@ -81,6 +97,9 @@ func Main(s Spec, args []string) int {
 		fmt.Fprintf(out, "  stop      stop the background server\n  restart   stop, then start\n")
 		fmt.Fprintf(out, "  status    show whether it runs\n  logs      print the log (-F to follow)\n")
 		fmt.Fprintf(out, "  service   install | uninstall | restart | status: run at login as a background service\n")
+		for _, c := range s.Commands {
+			fmt.Fprintf(out, "  %-9s %s\n", c.Name, c.Help)
+		}
 		fmt.Fprintf(out, "  version   print the version\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
@@ -113,7 +132,7 @@ func Main(s Spec, args []string) int {
 		}
 	}
 	if !isCommand(command) {
-		fmt.Fprintf(os.Stderr, "unknown command: %s (one of %s)\n", command, strings.Join(commands, ", "))
+		fmt.Fprintf(os.Stderr, "unknown command: %s (one of %s)\n", command, strings.Join(s.commands(), ", "))
 		return 2
 	}
 	if command == "service" && sub == "" {
@@ -141,6 +160,11 @@ func Main(s Spec, args []string) int {
 		return s.ServeArgs()
 	}
 
+	for _, c := range s.Commands {
+		if c.Name == command {
+			return c.Run(url)
+		}
+	}
 	if command == "service" {
 		return runService(s, svc, sub, *port, extra, url, *open)
 	}

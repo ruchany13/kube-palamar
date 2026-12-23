@@ -2,6 +2,9 @@
 package main
 
 import (
+	"context"
+	"flag"
+	"fmt"
 	"net/http"
 	"os"
 	"strconv"
@@ -13,6 +16,7 @@ import (
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
 	"github.com/ruchany13/kube-palamar/internal/hfm"
 	"github.com/ruchany13/kube-palamar/internal/kvm"
+	"github.com/ruchany13/kube-palamar/internal/mcp"
 	"github.com/ruchany13/kube-palamar/internal/palamar"
 	"github.com/ruchany13/kube-palamar/internal/pgp"
 )
@@ -49,6 +53,7 @@ func main() {
 	set := palamar.Settings{Store: store, Seed: func() (shared.Config, error) {
 		return palamar.Seed(k.Source.OwnView(), p.Source.OwnView(), hfm.LoadConfig().File)
 	}}
+	diffText := false
 	spec := cli.Spec{
 		Prog:        "palamar",
 		Description: "hfm, kvm and pgp together on one port",
@@ -59,6 +64,17 @@ func main() {
 		Hosts:       hosts,
 		EnvPrefixes: []string{"HFM_", "KVM_", "PGP_"},
 		Build:       func() (http.Handler, error) { return palamar.New(tools, set, hosts), nil },
+		Flags: func(fs *flag.FlagSet) {
+			fs.BoolVar(&diffText, "diff-text", false, "mcp: let the assistant read the changed lines of a diff")
+		},
+		Commands: []cli.Command{{Name: "mcp", Help: "read-only MCP server on stdin/stdout for an AI assistant on this computer",
+			Run: func(url string) int {
+				if err := mcp.Serve(context.Background(), mcp.Options{URL: url, Version: cli.Version, DiffText: diffText}); err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					return 1
+				}
+				return 0
+			}}},
 	}
 	os.Exit(cli.Main(spec, os.Args[1:]))
 }

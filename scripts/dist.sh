@@ -17,7 +17,7 @@ for platform in $PLATFORMS; do
   mkdir -p "./dist/${name:?}/docs"
   CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags "$LDFLAGS" -o "./dist/${name}/palamar" ./cmd/palamar
   cp LICENSE README.md examples/palamar.yaml "./dist/${name}/"
-  cp docs/hfm.md docs/kvm.md docs/pgp.md "./dist/${name}/docs/"
+  cp docs/hfm.md docs/kvm.md docs/pgp.md docs/mcp.md "./dist/${name}/docs/"
   tar -C ./dist -czf "./dist/${name}.tar.gz" "${name}"
   rm -r "./dist/${name:?}"
 done
