@@ -129,6 +129,7 @@ palamar start | stop | restart     run in the background until reboot
 palamar status | logs [-F]         check it, read the log
 palamar service install [--port N] run at login as a service
 palamar service uninstall | restart | status
+palamar mcp                        read-only MCP server for an AI assistant (palamar only)
 palamar version
 ```
 
@@ -177,6 +178,17 @@ root of the release archive).
 Without `palamar.yaml` every tool keeps using its own file in `~/.config/palamar/`, so running hfm, kvm or
 pgp on their own works as before. Once it exists, they read it too, also when they run on their own.
 Logs and pid files are kept in `~/.local/state/<tool>/` (or `$XDG_STATE_HOME/<tool>/`).
+
+## AI assistants (MCP)
+
+An AI assistant on your computer can ask palamar what has drifted, what a diff would change or which secrets
+an environment lacks. It is read-only and never sees secret values from the vault:
+
+```bash
+claude mcp add palamar -- palamar mcp
+```
+
+The [MCP guide](docs/mcp.md) covers other clients, the tools and what is and is not protected.
 
 ## Security
 
