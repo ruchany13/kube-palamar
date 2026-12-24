@@ -26,3 +26,34 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test -count=1 ./...
+      - run: go build -trimpath -o palamar.exe ./cmd/palamar
+      - name: Start, open and stop the real binary
+        shell: pwsh
+        run: |
+          function palamar { ./palamar.exe @args; if ($LASTEXITCODE) { throw "palamar $args exited with $LASTEXITCODE" } }
+          palamar version
+          palamar start
+          palamar status
+          $page = Invoke-WebRequest http://127.0.0.1:8760 -TimeoutSec 20
+          if ($page.StatusCode -ne 200) { throw "status $($page.StatusCode)" }
+          palamar logs
+          palamar stop
+          ./palamar.exe status
+          if ($LASTEXITCODE -ne 3) { throw "still running after stop" }
+          exit 0
+      # To try a branch on a real Windows machine without building it.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: palamar-windows-amd64
+          path: palamar.exe
+          retention-days: 7
