@@ -207,12 +207,14 @@ yanlış yazılmış bir parola asla saklanmaz. Sonraki seferde admin parolası 
 
 Nereye gider:
 
-- **İşletim sisteminin anahtarlığı** (varsa varsayılan budur): macOS Keychain, Linux'ta GNOME Keyring ya
+- **İşletim sisteminin anahtarlığı** (varsa varsayılan budur): macOS Keychain, Windows Credential
+  Manager, Linux'ta GNOME Keyring ya
   da KWallet'in Secret Service'i. Her sunucu bir kayıttır: servis `palamar-pgp`, hesap
   `<env>/<admin kullanıcı>@<host>:<port>`. Bunları Keychain Access'te (macOS) ya da Seahorse'ta (GNOME) de
   görüp silebilirsiniz.
 - **Şifreli bir dosya**, anahtarlığa ulaşılamayan yerlerde (örneğin masaüstü olmayan bir Linux sunucu):
-  `~/.local/state/pgp/passwords.enc` (ya da `$XDG_STATE_HOME/pgp/`), izni 0600. XChaCha20-Poly1305 ile,
+  `~/.local/state/pgp/passwords.enc` (ya da `$XDG_STATE_HOME/pgp/`), izni 0600 (Windows'ta
+  dosyayı kullanıcı klasörünüzün izinleri korur). XChaCha20-Poly1305 ile,
   bir master paroladan Argon2id ile türetilen anahtarla şifrelenir (rastgele salt; değiştirilmiş bir dosya
   fark edilir ve reddedilir). İlk seferde pgp sizden bir master parola seçmenizi ister; yeniden
   başlatmadan sonra bir kez sorar. Türetilen anahtar ve çözülmüş parolalar 15 dakika kullanılmayana

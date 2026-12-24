@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -126,7 +127,7 @@ func TestSaveKeepsPortHostsAndOrder(t *testing.T) {
 	if !strings.Contains(string(bak), "kv-old-test") {
 		t.Fatal("the previous file must be kept as .bak")
 	}
-	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+	if info, _ := os.Stat(path); runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v", info.Mode().Perm())
 	}
 	if err := live.Save(Config{ProdVaults: []string{"bad name"}}, ""); err == nil {

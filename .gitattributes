@@ -1,0 +1,2 @@
+# LF everywhere: a Windows checkout would otherwise put CRLF into the embedded web files.
+* text=auto eol=lf

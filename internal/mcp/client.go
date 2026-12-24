@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -94,7 +93,7 @@ func (c *client) call(ctx context.Context, method, path string, query url.Values
 	}
 	req.Header.Set(c.headers[strings.Split(path, "/")[1]], "1")
 	res, err := c.http.Do(req)
-	if errors.Is(err, syscall.ECONNREFUSED) {
+	if errors.Is(err, connRefused) {
 		return fmt.Errorf("palamar is not running on %s; start it with `palamar start` (or pass its --port to `palamar mcp`)", c.base)
 	}
 	if err != nil {

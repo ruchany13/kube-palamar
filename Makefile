@@ -21,7 +21,7 @@ vet:
 lint: vet
 	@test -z "$$(gofmt -l .)" || (echo "gofmt needed:"; gofmt -l .; exit 1)
 
-dist: ## Release archives for linux/darwin amd64/arm64 into dist/
+dist: ## Release archives for linux/darwin/windows amd64/arm64 into dist/
 	VERSION=$(VERSION) ./scripts/dist.sh
 
 notes: ## Preview the release notes of unreleased commits

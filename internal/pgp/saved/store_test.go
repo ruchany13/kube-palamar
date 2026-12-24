@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -122,7 +123,7 @@ func TestKeychainStore(t *testing.T) {
 	if strings.Contains(string(b), "s3cret") {
 		t.Fatal("password in the index")
 	}
-	if fi, _ := os.Stat(s.index()); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(s.index()); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Fatal(fi.Mode())
 	}
 	if err := s.Delete(key); err != nil {
@@ -185,10 +186,10 @@ func TestFileStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	fi, err := os.Stat(s.File())
-	if err != nil || fi.Mode().Perm() != 0o600 {
+	if err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 		t.Fatal(fi, err)
 	}
-	if di, _ := os.Stat(dir); di.Mode().Perm() != 0o700 {
+	if di, _ := os.Stat(dir); runtime.GOOS != "windows" && di.Mode().Perm() != 0o700 {
 		t.Fatal(di.Mode())
 	}
 	raw, _ := os.ReadFile(s.File())
