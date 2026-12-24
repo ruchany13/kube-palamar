@@ -29,7 +29,7 @@ after moving a CLI it needs.
 
 ## Before you start
 
-You need the Azure CLI and a login:
+You need the Azure CLI ([how to install it](../README.md#requirements)) and a login:
 
 ```bash
 az login
