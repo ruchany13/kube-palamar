@@ -38,7 +38,7 @@ func TestParseCRDSpecs(t *testing.T) {
 		"https://example.com/gateway-api/v1.7.0/standard-install.yaml", // extra first
 		"https://example.com/acme/gateway/v9.9.9/deploy/crds.yaml",
 	}, "ngf sources")
-	eq(t, specs["local-op"].Sources, []string{"/repo/helmfile/crds/local.yaml"}, "relative path")
+	eq(t, specs["local-op"].Sources, []string{filepath.FromSlash("/repo/helmfile/crds/local.yaml")}, "relative path")
 	eq(t, specs["local-op"].ForceConflicts, true, "force_conflicts")
 	eq(t, specs["ngf"].ForceConflicts, false, "no force by default")
 	eq(t, crdCommand("c", "apply", []string{"a.yaml"}, true),
@@ -70,6 +70,27 @@ func TestParseKubectlDiff(t *testing.T) {
 	}
 	d2, _ := ParseKubectlDiff(other)
 	eq(t, d2, digest, "digest ignores temp paths")
+}
+
+// GNU diff on Windows paths; a path with a space is quoted, with its backslashes doubled.
+func TestParseKubectlDiffWindowsPaths(t *testing.T) {
+	const file = "/apiextensions.k8s.io.v1.CustomResourceDefinition..widgets.example.com"
+	diff := func(live, merged string) []string {
+		return []string{"diff -u -N " + live + " " + merged, "--- " + live + "\t2026-01-01", "+++ " + merged + "\t2026-01-01",
+			"@@ -1 +1 @@", "-a", "+b"}
+	}
+	for _, f := range []func(n string) string{
+		func(n string) string { return `C:\Users\ali\Temp\` + n + file },
+		func(n string) string { return `"C:\\Users\\Ali Veli\\Temp\\` + n + file + `"` },
+	} {
+		digest, summary := ParseKubectlDiff(diff(f("LIVE-11"), f("MERGED-22")))
+		res := summary["resources"].([]map[string]string)
+		eq(t, len(res), 1, "resources")
+		eq(t, res[0]["name"], "widgets.example.com", "name")
+		eq(t, res[0]["kind"], "CustomResourceDefinition", "kind")
+		again, _ := ParseKubectlDiff(diff(f("LIVE-333"), f("MERGED-4444")))
+		eq(t, again, digest, "digest ignores temp paths")
+	}
 }
 
 func TestCRDRunsOncePerClusterAndApplyFirst(t *testing.T) {
@@ -203,5 +224,5 @@ func TestExampleCRDFileParses(t *testing.T) {
 	}
 	eq(t, len(specs["gateway"].Sources), 2, "gateway sources")
 	eq(t, specs["gateway"].ForceConflicts, true, "gateway force")
-	eq(t, specs["db-operator"].Sources[1], "/repo/crds/acme.io_backups.yaml", "relative source")
+	eq(t, specs["db-operator"].Sources[1], filepath.FromSlash("/repo/crds/acme.io_backups.yaml"), "relative source")
 }

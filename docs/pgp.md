@@ -198,12 +198,13 @@ password is never kept. Next time pick **Saved** as the admin password source.
 
 Where it goes:
 
-- **The OS keychain** (the default when there is one): the macOS Keychain, or on Linux the Secret
-  Service of GNOME Keyring or KWallet. Each server is one item, service `palamar-pgp`, account
+- **The OS keychain** (the default when there is one): the macOS Keychain, the Windows Credential
+  Manager, or on Linux the Secret Service of GNOME Keyring or KWallet. Each server is one item, service `palamar-pgp`, account
   `<env>/<admin user>@<host>:<port>`. You can see and delete them in Keychain Access (macOS) or Seahorse
   (GNOME) as well.
 - **An encrypted file**, where no keychain can be reached (for example a Linux server without a desktop):
-  `~/.local/state/pgp/passwords.enc` (or `$XDG_STATE_HOME/pgp/`), mode 0600. It is encrypted with
+  `~/.local/state/pgp/passwords.enc` (or `$XDG_STATE_HOME/pgp/`), mode 0600 (on
+  Windows the permissions of your user folder protect it). It is encrypted with
   XChaCha20-Poly1305, with a key derived from a master password with Argon2id (random salt; a changed
   file is detected and refused). The first time, pgp asks you to choose the master password; after a
   restart it asks for it once. The derived key and decrypted passwords stay in memory until 15 minutes

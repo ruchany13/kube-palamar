@@ -32,7 +32,7 @@ func SplitChart(chart, expected string) (string, string) {
 }
 
 func chartBasename(chart string) string {
-	chart = strings.TrimRight(chart, "/")
+	chart = strings.TrimRight(filepath.ToSlash(chart), "/")
 	return chart[strings.LastIndex(chart, "/")+1:]
 }
 

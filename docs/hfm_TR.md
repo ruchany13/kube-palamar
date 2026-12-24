@@ -185,7 +185,8 @@ CRD'lerde (sahip `kubectl-client-side-apply`) görülen budur: bunları sizin ku
 çağrısıyla uygulandığından, bir `extra` setindeki ayar bütün release'i kapsar.
 
 Bozuk bir `crds.yaml` diff'i ayrıştırma hatasıyla durdurur; dosya yoksa özellik kapalıdır. CRD kartları
-için `PATH`'te `kubectl` olmalıdır. Aynı örnek [`examples/crds.yaml`](../examples/crds.yaml) içindedir.
+için `PATH`'te `kubectl` olmalıdır. Windows'ta `kubectl diff` ayrıca `PATH`'te bir `diff` programı ister; Git for
+Windows'unki `C:\Program Files\Git\usr\bin` klasöründedir. Aynı örnek [`examples/crds.yaml`](../examples/crds.yaml) içindedir.
 
 ## Updates: yeni chart versiyonları
 
