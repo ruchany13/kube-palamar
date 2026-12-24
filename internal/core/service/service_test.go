@@ -43,7 +43,7 @@ func manager(t *testing.T, goos string) (*Manager, *recorder) {
 }
 
 func unit(home string) Unit {
-	return Unit{Name: "hfm", Exe: "/usr/local/bin/hfm", WorkDir: home, LogFile: filepath.Join(home, "state", "hfm.log"),
+	return Unit{Name: "hfm", Exe: "/usr/local/bin/hfm", WorkDir: home, LogFile: filepath.ToSlash(filepath.Join(home, "state", "hfm.log")),
 		Args: []string{"serve", "--port", "9100", "--file", "/src/my infra/helmfile.yaml"},
 		Env:  map[string]string{"PATH": "/opt/homebrew/bin:/usr/bin", "KUBECONFIG": "/k/a & b"}}
 }
