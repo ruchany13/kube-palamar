@@ -33,13 +33,13 @@ arasında geçiş için bir üst çubuk (Alt+1, Alt+2, Alt+3) ve tek bir ayar do
 ortamlarınızı vault, kube context, namespace ve PostgreSQL sunucusuyla bir kez tanımlarsınız, her araç
 bunu kullanır.
 
-Hepsi macOS ve Linux'ta çalışır.
+Hepsi macOS, Linux ve Windows'ta çalışır.
 
 ## Kurulum
 
-[Releases](https://github.com/ruchany13/kube-palamar/releases) sayfasından hazır derlemeyi alın. Linux ve
-macOS'a, Intel/AMD ve ARM'a uygun birer palamar arşivi var; her birinde binary, İngilizce README,
-`palamar.yaml` ve araçların İngilizce rehberleri bulunur. Aşağıdaki komutlar en son sürümü ve makinenize uygun arşivi
+[Releases](https://github.com/ruchany13/kube-palamar/releases) sayfasından hazır derlemeyi alın. Linux,
+macOS ve Windows'a, Intel/AMD ve ARM'a uygun birer palamar arşivi var; her birinde binary, İngilizce README,
+`palamar.yaml` ve araçların İngilizce rehberleri bulunur. macOS ve Linux'ta aşağıdaki komutlar en son sürümü ve makinenize uygun arşivi
 kendisi seçer:
 
 ```bash
@@ -54,6 +54,22 @@ palamar version
 Komutları `~/Downloads` gibi geçici bir klasörde çalıştırın; arşivi ve açılan klasörü sonra
 silebilirsiniz. Güncellemek için aynı komutlar, ardından `palamar service restart` yeterli.
 
+Windows'ta şunu PowerShell'de çalıştırın, ardından `palamar`'ı bulması için yeni bir terminal açın.
+Güncellemeden önce `palamar stop` çalıştırın, çünkü Windows çalışan bir programın üzerine yazmaz:
+
+```powershell
+$Version = (Invoke-RestMethod https://api.github.com/repos/ruchany13/kube-palamar/releases/latest).tag_name.TrimStart('v')
+$Arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
+$Name = "palamar_${Version}_windows_${Arch}"
+Invoke-WebRequest "https://github.com/ruchany13/kube-palamar/releases/download/v$Version/$Name.zip" -OutFile "$Name.zip"
+Expand-Archive "$Name.zip" -DestinationPath .
+$Bin = "$env:LOCALAPPDATA\Programs\palamar"
+New-Item -ItemType Directory -Force $Bin | Out-Null
+Copy-Item "$Name\palamar.exe" $Bin -Force
+$UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+if ($UserPath -notlike "*$Bin*") { [Environment]::SetEnvironmentVariable('Path', "$UserPath;$Bin", 'User') }
+```
+
 `palamar` binary'si üç aracı da içerir; ilk çalıştırmadaki kurulum ekranından kullandıklarınızı
 seçersiniz. Release'lerde yalnızca palamar var. Bir aracı tek başına çalıştırmak isterseniz, rehberinde
 anlatıldığı gibi Go ile derleyin: [hfm](docs/hfm_TR.md), [kvm](docs/kvm_TR.md), [pgp](docs/pgp_TR.md).
@@ -64,6 +80,8 @@ Takılabileceğiniz birkaç nokta:
   `shasum -a 256 -c checksums.txt --ignore-missing` çalıştırın.
 - `curl` yerine tarayıcıyla indirirseniz macOS dosyayı karantinaya alabilir; bir kez
   `xattr -d com.apple.quarantine /usr/local/bin/palamar` çalıştırmak yeterli.
+- Windows derlemesi imzalı değil; tarayıcıyla indirilen dosya için SmartScreen uyarı verebilir.
+  **Ek bilgi → Yine de çalıştır** ile başlatabilirsiniz.
 - `palamar version` hata veriyorsa `PATH`'inizde aynı adlı eski bir kurulum önce bulunuyordur.
   `type -a palamar` hangisinin çalıştığını gösterir.
 
@@ -121,6 +139,9 @@ Linux'ta `~/.config/systemd/user` altında bir systemd kullanıcı servisi oluş
   veya `az`'ı başka bir yere kurarsanız `palamar service install`'u yeniden çalıştırın.
 - `palamar service status` çalışıp çalışmadığını söyler, `palamar logs -F` logunu takip eder,
   `palamar service uninstall` servisi kaldırır.
+- Windows'ta `palamar service` henüz yok. `palamar start`, terminal kapansa da oturumu kapatana kadar
+  çalışır. Oturum açılışında başlaması için Win+R ile `shell:startup` klasörünü açıp içine
+  `palamar.exe start` komutuna bir kısayol koyun.
 - Masaüstü oturumu olmayan bir Linux sunucuda, kullanıcı servislerinin oturum açık değilken de çalışması
   için bir kez `loginctl enable-linger $USER` çalıştırın.
 
@@ -240,7 +261,7 @@ git checkout main && git pull
 git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
-Ardından GitHub Actions testleri çalıştırır, Linux ve macOS için palamar arşivlerini derler ve release'i
+Ardından GitHub Actions testleri çalıştırır, Linux, macOS ve Windows için palamar arşivlerini derler ve release'i
 notlarıyla birlikte yayınlar. Kararlı sürüm tag'leri `main` üzerinde olmalı; `dev` üzerindeki
 `vX.Y.Z-dev.N` tag'leri ise en son sürüm olarak işaretlenmeyen ön sürümler yayınlar.
 

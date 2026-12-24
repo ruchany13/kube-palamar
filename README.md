@@ -32,13 +32,13 @@ there; without it, pgp needs no Azure at all and shows new connection strings on
 between them (Alt+1, Alt+2, Alt+3) and one settings file. You describe your products and environments
 once, with their vault, kube context, namespace and PostgreSQL server, and every tool uses that.
 
-Everything runs on macOS and Linux.
+Everything runs on macOS, Linux and Windows.
 
 ## Installation
 
 Grab a build from the [Releases](https://github.com/ruchany13/kube-palamar/releases) page. There is a
-palamar archive for Linux and macOS, on Intel/AMD and ARM, each with the binary, this English README,
-`palamar.yaml` and the English tool guides. The snippet below picks the latest release and the right archive for your
+palamar archive for Linux, macOS and Windows, on Intel/AMD and ARM, each with the binary, this English README,
+`palamar.yaml` and the English tool guides. On macOS and Linux, the snippet below picks the latest release and the right archive for your
 machine:
 
 ```bash
@@ -53,6 +53,22 @@ palamar version
 Run it from a scratch directory such as `~/Downloads`; the archive and the unpacked folder can be deleted
 afterwards. Upgrading is the same snippet followed by `palamar service restart`.
 
+On Windows, run this in PowerShell, then open a new terminal so that it finds `palamar`. To upgrade, run
+`palamar stop` first, because Windows does not replace a running program:
+
+```powershell
+$Version = (Invoke-RestMethod https://api.github.com/repos/ruchany13/kube-palamar/releases/latest).tag_name.TrimStart('v')
+$Arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
+$Name = "palamar_${Version}_windows_${Arch}"
+Invoke-WebRequest "https://github.com/ruchany13/kube-palamar/releases/download/v$Version/$Name.zip" -OutFile "$Name.zip"
+Expand-Archive "$Name.zip" -DestinationPath .
+$Bin = "$env:LOCALAPPDATA\Programs\palamar"
+New-Item -ItemType Directory -Force $Bin | Out-Null
+Copy-Item "$Name\palamar.exe" $Bin -Force
+$UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+if ($UserPath -notlike "*$Bin*") { [Environment]::SetEnvironmentVariable('Path', "$UserPath;$Bin", 'User') }
+```
+
 The `palamar` binary contains all three tools; the setup page on the first run lets you pick the ones
 you use. Releases carry only palamar. To run one tool on its own, build it with Go, as its guide shows:
 [hfm](docs/hfm.md), [kvm](docs/kvm.md), [pgp](docs/pgp.md).
@@ -63,6 +79,8 @@ A few things that can trip you up:
   then run `shasum -a 256 -c checksums.txt --ignore-missing`.
 - If you download with a browser instead of `curl`, macOS may quarantine the file;
   `xattr -d com.apple.quarantine /usr/local/bin/palamar` fixes that once.
+- The Windows build is not signed, so SmartScreen may warn about a file downloaded with a browser; **More
+  info → Run anyway** starts it.
 - If `palamar version` prints an error, an older install of the same name comes first in your `PATH`.
   `type -a palamar` shows which one runs.
 
@@ -118,6 +136,9 @@ Pass `--port` to use another port than 8760. On macOS this creates a launchd age
   later install `helmfile` or `az` somewhere else, run `palamar service install` again.
 - `palamar service status` tells you whether it runs, `palamar logs -F` follows its log, and
   `palamar service uninstall` removes it.
+- On Windows there is no `palamar service` yet. `palamar start` keeps running after the terminal closes, until
+  you sign out. To start it at login, press Win+R, open `shell:startup` and put a shortcut to
+  `palamar.exe start` there.
 - On a Linux server without a desktop login, run `loginctl enable-linger $USER` once so that user
   services run without an open session.
 
@@ -234,7 +255,7 @@ git checkout main && git pull
 git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
-GitHub Actions then runs the tests, builds the palamar archives for Linux and macOS and publishes
+GitHub Actions then runs the tests, builds the palamar archives for Linux, macOS and Windows and publishes
 the release with its notes. Stable tags must be on `main`; `vX.Y.Z-dev.N` tags on `dev` publish
 pre-releases that are not marked as latest.
 
