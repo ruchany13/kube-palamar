@@ -29,8 +29,8 @@ after moving a CLI it needs.
 
 ## Before you start
 
-You need `helmfile`, `helm` and the [helm-diff](https://github.com/databus23/helm-diff) plugin
-(`helm plugin install https://github.com/databus23/helm-diff`), plus kube contexts for your clusters.
+You need `helmfile`, `helm` and the [helm-diff](https://github.com/databus23/helm-diff) plugin,
+plus kube contexts for your clusters. [Requirements](../README.md#requirements) shows how to install them.
 
 hfm sends each release to the cluster helmfile would use: the release's `kubeContext`, or else
 `helmDefaults.kubeContext`. If neither is set, releases go to your *current* context, so with more than

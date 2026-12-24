@@ -31,8 +31,8 @@ Tek başına hfm'de de palamar'daki komutlar var: `hfm [serve]`, `start | stop |
 ## Başlamadan önce
 
 `helmfile`, `helm` ve [helm-diff](https://github.com/databus23/helm-diff) eklentisi
-(`helm plugin install https://github.com/databus23/helm-diff`) ile cluster'larınızın kube context'leri
-gerekir.
+ile cluster'larınızın kube context'leri gerekir. Kurulumları [Gereksinimler](../README_TR.md#gereksinimler)
+bölümünde.
 
 hfm her release'i helmfile'ın kullanacağı cluster'a gönderir: release'in `kubeContext`'i, yoksa
 `helmDefaults.kubeContext`. İkisi de yoksa release'ler o an aktif olan context'e gider. Birden fazla
