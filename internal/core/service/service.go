@@ -20,7 +20,7 @@ import (
 )
 
 // ErrUnsupported is returned on systems without launchd or systemd support here.
-var ErrUnsupported = errors.New("background services are supported on macOS (launchd) and Linux (systemd)")
+var ErrUnsupported = errors.New("background services are supported on macOS (launchd) and Linux (systemd); on Windows use `start`")
 
 // Unit describes the service to install.
 type Unit struct {
@@ -71,7 +71,8 @@ func (m *Manager) Path(name string) string {
 	return filepath.Join(m.Config, "systemd", "user", m.Label(name))
 }
 
-func (m *Manager) supported() error {
+// Supported returns ErrUnsupported where services cannot be installed.
+func (m *Manager) Supported() error {
 	if m.OS != "darwin" && m.OS != "linux" {
 		return ErrUnsupported
 	}
@@ -80,7 +81,7 @@ func (m *Manager) supported() error {
 
 // Installed reports whether the service file exists.
 func (m *Manager) Installed(name string) bool {
-	if m.supported() != nil {
+	if m.Supported() != nil {
 		return false
 	}
 	_, err := os.Stat(m.Path(name))
@@ -117,7 +118,7 @@ func (m *Manager) run(name string, args ...string) error {
 
 // Install writes the service file and (re)starts the service.
 func (m *Manager) Install(u Unit) error {
-	if err := m.supported(); err != nil {
+	if err := m.Supported(); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(u.LogFile), 0o700); err != nil {
@@ -149,7 +150,7 @@ func (m *Manager) Install(u Unit) error {
 
 // Uninstall stops the service and removes its file.
 func (m *Manager) Uninstall(name string) error {
-	if err := m.supported(); err != nil {
+	if err := m.Supported(); err != nil {
 		return err
 	}
 	if m.OS == "darwin" {
@@ -168,7 +169,7 @@ func (m *Manager) Uninstall(name string) error {
 
 // Restart restarts the service, e.g. after the binary was upgraded.
 func (m *Manager) Restart(name string) error {
-	if err := m.supported(); err != nil {
+	if err := m.Supported(); err != nil {
 		return err
 	}
 	if m.OS == "darwin" {
@@ -179,7 +180,7 @@ func (m *Manager) Restart(name string) error {
 
 // Running reports whether the service manager says the service runs.
 func (m *Manager) Running(name string) bool {
-	if m.supported() != nil {
+	if m.Supported() != nil {
 		return false
 	}
 	if m.OS == "darwin" {

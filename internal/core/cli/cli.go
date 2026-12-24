@@ -216,6 +216,7 @@ func serve(s Spec, port int, open bool, url string) int {
 		fmt.Fprintf(os.Stderr, "Port %d is in use; stop the other process or pass --port.\n", port)
 		return 1
 	}
+	stopRequests := daemon.StopRequests(s.Prog) // before Build, which can take minutes
 	handler, err := s.Build()
 	if err != nil {
 		ln.Close()
@@ -230,7 +231,10 @@ func serve(s Spec, port int, open bool, url string) int {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	go func() {
-		<-stop
+		select {
+		case <-stop:
+		case <-stopRequests:
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)
@@ -261,6 +265,9 @@ func runService(s Spec, svc *service.Manager, sub string, port int, extra func()
 	}
 	switch sub {
 	case "install":
+		if err := svc.Supported(); err != nil { // before a running server is stopped
+			return fail(err)
+		}
 		installed := svc.Installed(s.Prog)
 		if !installed {
 			s.Daemon.Stop() // a `start`ed server would hold the port
@@ -345,11 +352,13 @@ func waitReady(s Spec, port int, url string, open bool) int {
 
 // OpenBrowser opens url with the desktop's default browser.
 func OpenBrowser(url string) {
-	name := "xdg-open"
-	if runtime.GOOS == "darwin" {
-		name = "open"
+	cmd := exec.Command("xdg-open", url)
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", url)
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
 	}
-	cmd := exec.Command(name, url)
 	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
 	_ = cmd.Start()
 }
