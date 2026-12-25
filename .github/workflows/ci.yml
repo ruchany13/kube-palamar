@@ -57,3 +57,75 @@ jobs:
           name: palamar-windows-amd64
           path: palamar.exe
           retention-days: 7
+
+  test-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go test -count=1 ./...
+      - run: go build -trimpath -o palamar ./cmd/palamar
+      - name: Start, open and stop the real binary
+        run: |
+          ./palamar version
+          ./palamar start
+          ./palamar status
+          curl -fsS --max-time 20 -o /dev/null http://127.0.0.1:8760
+          ./palamar logs
+          ./palamar stop
+          code=0; ./palamar status || code=$?
+          [ "$code" -eq 3 ] || { echo "status after stop: $code, want 3"; exit 1; }
+
+  # The hfm and kvm pages in a real browser, on palamar-demo's made-up data.
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - run: npm ci
+        working-directory: e2e
+      - run: npx playwright install --with-deps --only-shell chromium
+        working-directory: e2e
+      - run: npm test
+        working-directory: e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          retention-days: 7
+
+  # scripts/dist.sh otherwise runs only when a release is tagged. One .tar.gz and one .zip platform cover it.
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: ./scripts/dist.sh
+        env:
+          VERSION: v0.0.0-ci
+          PLATFORMS: linux/amd64 windows/amd64
+      - name: The archives are complete and the binary runs
+        run: |
+          cd dist
+          shasum -a 256 -c checksums.txt
+          tar -xzf palamar_0.0.0-ci_linux_amd64.tar.gz
+          unzip -q palamar_0.0.0-ci_windows_amd64.zip
+          ./palamar_0.0.0-ci_linux_amd64/palamar version | grep -Fx "palamar v0.0.0-ci"
+          test -f palamar_0.0.0-ci_windows_amd64/palamar.exe
+          for d in palamar_0.0.0-ci_*_amd64; do
+            for f in LICENSE README.md palamar.yaml docs/hfm.md docs/kvm.md docs/pgp.md docs/mcp.md; do test -f "$d/$f"; done
+          done

@@ -1,0 +1,24 @@
+name: vulnerabilities
+
+# Known vulnerabilities in Go and the modules that this code really calls. A new one can appear without a
+# change here, so it also runs weekly, and it is not part of ci: it can fail on an unrelated pull request.
+# To fix one, raise the toolchain line or the module in go.mod.
+on:
+  pull_request:
+    branches: [main, dev]
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
