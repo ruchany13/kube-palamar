@@ -142,7 +142,7 @@ Takılabileceğiniz birkaç nokta:
 - `palamar version` hata veriyorsa `PATH`'inizde aynı adlı eski bir kurulum önce bulunuyordur.
   `type -a palamar` hangisinin çalıştığını gösterir.
 
-Go 1.25 veya daha yenisi kuruluysa `go install github.com/ruchany13/kube-palamar/cmd/palamar@latest` da
+Go 1.26 veya daha yenisi kuruluysa `go install github.com/ruchany13/kube-palamar/cmd/palamar@latest` da
 olur; `make build` ise her şeyi kaynaktan `bin/` altına derler.
 
 ## İlk çalıştırma
@@ -289,6 +289,7 @@ Araçlar, aynı zamanda internette gezindiğiniz bir dizüstünde güvenle çal�
 ```bash
 make test     # go test -race ./...
 make lint     # go vet ve gofmt kontrolü
+make e2e      # demo verisiyle tarayıcı testleri (Node.js gerekir)
 make build    # binary'ler bin/ altında
 make notes    # release notlarını önizle (git-cliff gerekir)
 ```
