@@ -31,8 +31,8 @@ Tek başına hfm'de de palamar'daki komutlar var: `hfm [serve]`, `start | stop |
 ## Başlamadan önce
 
 `helmfile`, `helm` ve [helm-diff](https://github.com/databus23/helm-diff) eklentisi
-(`helm plugin install https://github.com/databus23/helm-diff`) ile cluster'larınızın kube context'leri
-gerekir.
+ile cluster'larınızın kube context'leri gerekir. Kurulumları [Gereksinimler](../README_TR.md#gereksinimler)
+bölümünde.
 
 hfm her release'i helmfile'ın kullanacağı cluster'a gönderir: release'in `kubeContext`'i, yoksa
 `helmDefaults.kubeContext`. İkisi de yoksa release'ler o an aktif olan context'e gider. Birden fazla
@@ -185,7 +185,8 @@ CRD'lerde (sahip `kubectl-client-side-apply`) görülen budur: bunları sizin ku
 çağrısıyla uygulandığından, bir `extra` setindeki ayar bütün release'i kapsar.
 
 Bozuk bir `crds.yaml` diff'i ayrıştırma hatasıyla durdurur; dosya yoksa özellik kapalıdır. CRD kartları
-için `PATH`'te `kubectl` olmalıdır. Aynı örnek [`examples/crds.yaml`](../examples/crds.yaml) içindedir.
+için `PATH`'te `kubectl` olmalıdır. Windows'ta `kubectl diff` ayrıca `PATH`'te bir `diff` programı ister; Git for
+Windows'unki `C:\Program Files\Git\usr\bin` klasöründedir. Aynı örnek [`examples/crds.yaml`](../examples/crds.yaml) içindedir.
 
 ## Updates: yeni chart versiyonları
 

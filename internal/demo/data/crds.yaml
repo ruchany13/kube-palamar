@@ -1,0 +1,5 @@
+# CRDs of the demo gateway; cluster.yaml says which version each cluster has.
+gateway:
+  ref: v1.7.0
+  sources:
+    - crds/gateway-{ref}.yaml

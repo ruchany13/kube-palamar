@@ -132,10 +132,11 @@ func crdInstallation(context, release string) string {
 
 var (
 	// kubectl diff writes each object to a temporary LIVE-/MERGED- directory; the paths differ per run.
-	crdTempPathRE = regexp.MustCompile(`\S*/(LIVE|MERGED)-\d+/`)
+	// On Windows they have backslashes, and diff quotes a path with a space in it.
+	crdTempPathRE = regexp.MustCompile(`(?:"[^"]*|\S*)[/\\](?:LIVE|MERGED)-\d+[/\\]+`)
 	// The diffed file is named group.version.Kind.namespace.name, e.g.
 	// apiextensions.k8s.io.v1.CustomResourceDefinition..gateways.gateway.networking.k8s.io
-	crdFileRE = regexp.MustCompile(`^diff -u -N \S*/LIVE-\d+/\S*?\.([A-Z][A-Za-z0-9]*)\.([^.\s]*)\.(\S+) `)
+	crdFileRE = regexp.MustCompile(`^diff -u -N (?:"[^"]*|\S*)[/\\]LIVE-\d+[/\\]+\S*?\.([A-Z][A-Za-z0-9]*)\.([^.\s]*)\.([^\s"]+)"? `)
 )
 
 // ParseKubectlDiff summarizes `kubectl diff` output like ParseDiff does for helmfile: the body without the

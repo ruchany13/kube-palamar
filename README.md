@@ -32,13 +32,69 @@ there; without it, pgp needs no Azure at all and shows new connection strings on
 between them (Alt+1, Alt+2, Alt+3) and one settings file. You describe your products and environments
 once, with their vault, kube context, namespace and PostgreSQL server, and every tool uses that.
 
-Everything runs on macOS and Linux.
+Everything runs on macOS, Linux and Windows.
+
+## Requirements
+
+palamar itself is a single binary with nothing to install around it. The tools do their work with commands
+that must be on your `PATH`, so you only need the ones for the tools you use:
+
+| Tool | Needs | Optional |
+|---|---|---|
+| **hfm** | `helmfile`, `helm`, the `helm-diff` plugin, a kubeconfig with your clusters | `kubectl`: skips clusters that do not answer instead of waiting for a timeout. Required for the CRDs in a `crds.yaml` |
+| **kvm** | Azure CLI (`az`) and `az login` | `kubectl`: finds and syncs ExternalSecrets |
+| **pgp** | network access to your PostgreSQL servers (16 or newer) | Azure CLI and `az login`: only with Key Vault turned on |
+
+```powershell
+# Windows (PowerShell)
+winget install Helm.Helm
+winget install Kubernetes.kubectl
+winget install Microsoft.AzureCLI
+winget install Git.Git          # for the diff command, see below
+scoop install helmfile          # https://scoop.sh
+```
+
+```bash
+# macOS (Homebrew)
+brew install helm helmfile kubernetes-cli
+brew install --cask azure-cli
+```
+
+On Linux, follow the official pages: [helm](https://helm.sh/docs/intro/install/),
+[helmfile](https://github.com/helmfile/helmfile#installation),
+[kubectl](https://kubernetes.io/docs/tasks/tools/),
+[Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli-linux).
+
+For hfm, then add the [helm-diff](https://github.com/databus23/helm-diff#install) plugin:
+
+```bash
+helm plugin install https://github.com/databus23/helm-diff --verify=false
+```
+
+Helm 4 refuses to install a plugin from a git address without `--verify=false`, which skips the signature
+check; the helm-diff page shows how to install a verified copy. Helm 3 does not know the flag, so leave it out.
+
+On Windows, comparing CRDs also needs a `diff` command. Git for Windows has one; add
+`C:\Program Files\Git\usr\bin` to your `PATH`.
+
+Open a new terminal and check what you installed:
+
+```bash
+helmfile --version
+helm version
+helm plugin list      # lists diff
+kubectl version --client
+az version
+```
+
+palamar's setup page shows the same at a glance. If you install a command while palamar runs, open a new
+terminal and run `palamar restart`; if it runs as a service, run `palamar service install` again.
 
 ## Installation
 
 Grab a build from the [Releases](https://github.com/ruchany13/kube-palamar/releases) page. There is a
-palamar archive for Linux and macOS, on Intel/AMD and ARM, each with the binary, this English README,
-`palamar.yaml` and the English tool guides. The snippet below picks the latest release and the right archive for your
+palamar archive for Linux, macOS and Windows, on Intel/AMD and ARM, each with the binary, this English README,
+`palamar.yaml` and the English tool guides. On macOS and Linux, the snippet below picks the latest release and the right archive for your
 machine:
 
 ```bash
@@ -53,6 +109,22 @@ palamar version
 Run it from a scratch directory such as `~/Downloads`; the archive and the unpacked folder can be deleted
 afterwards. Upgrading is the same snippet followed by `palamar service restart`.
 
+On Windows, run this in PowerShell, then open a new terminal so that it finds `palamar`. To upgrade, run
+`palamar stop` first, because Windows does not replace a running program:
+
+```powershell
+$Version = (Invoke-RestMethod https://api.github.com/repos/ruchany13/kube-palamar/releases/latest).tag_name.TrimStart('v')
+$Arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
+$Name = "palamar_${Version}_windows_${Arch}"
+Invoke-WebRequest "https://github.com/ruchany13/kube-palamar/releases/download/v$Version/$Name.zip" -OutFile "$Name.zip"
+Expand-Archive "$Name.zip" -DestinationPath .
+$Bin = "$env:LOCALAPPDATA\Programs\palamar"
+New-Item -ItemType Directory -Force $Bin | Out-Null
+Copy-Item "$Name\palamar.exe" $Bin -Force
+$UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+if ($UserPath -notlike "*$Bin*") { [Environment]::SetEnvironmentVariable('Path', "$UserPath;$Bin", 'User') }
+```
+
 The `palamar` binary contains all three tools; the setup page on the first run lets you pick the ones
 you use. Releases carry only palamar. To run one tool on its own, build it with Go, as its guide shows:
 [hfm](docs/hfm.md), [kvm](docs/kvm.md), [pgp](docs/pgp.md).
@@ -63,6 +135,8 @@ A few things that can trip you up:
   then run `shasum -a 256 -c checksums.txt --ignore-missing`.
 - If you download with a browser instead of `curl`, macOS may quarantine the file;
   `xattr -d com.apple.quarantine /usr/local/bin/palamar` fixes that once.
+- The Windows build is not signed, so SmartScreen may warn about a file downloaded with a browser; **More
+  info → Run anyway** starts it.
 - If `palamar version` prints an error, an older install of the same name comes first in your `PATH`.
   `type -a palamar` shows which one runs.
 
@@ -89,13 +163,7 @@ page is there at once; hfm takes a little longer because it renders every enviro
 first. A tool that cannot start (hfm without a helmfile, say) shows why on its card, and **↻ Retry**
 tries again once you have fixed it, without restarting palamar.
 
-What each tool needs:
-
-- hfm: `helmfile`, `helm`, the `helm-diff` plugin and your kube contexts. `kubectl` is optional; with it,
-  hfm skips clusters that do not answer instead of waiting for them to time out, and it is needed for the
-  CRDs that a `crds.yaml` next to the helmfile lists.
-- kvm: the Azure CLI and `az login`. `kubectl` is optional.
-- pgp: network access to your PostgreSQL servers. Azure only if you turn Key Vault on.
+If a command is missing, see [Requirements](#requirements).
 
 Then open **⚙ Shared settings** (top right) and tell palamar about your products, unless setup already
 brought them over from your earlier files. The guides walk
@@ -118,6 +186,9 @@ Pass `--port` to use another port than 8760. On macOS this creates a launchd age
   later install `helmfile` or `az` somewhere else, run `palamar service install` again.
 - `palamar service status` tells you whether it runs, `palamar logs -F` follows its log, and
   `palamar service uninstall` removes it.
+- On Windows there is no `palamar service` yet. `palamar start` keeps running after the terminal closes, until
+  you sign out. To start it at login, press Win+R, open `shell:startup` and put a shortcut to
+  `palamar.exe start` there.
 - On a Linux server without a desktop login, run `loginctl enable-linger $USER` once so that user
   services run without an open session.
 
@@ -215,6 +286,19 @@ make build    # binaries in bin/
 make notes    # preview the release notes (needs git-cliff)
 ```
 
+To try the pages without a cluster or an Azure login, run the demo server:
+
+```bash
+make demo                                  # http://127.0.0.1:8770
+go run ./cmd/palamar-demo --dir ./tmp-demo # keep and edit the demo files in a directory of your own
+```
+
+It is hfm and kvm on a made-up helmfile, clusters and Key Vaults from `internal/demo/data`. It never runs
+`helmfile`, `helm`, `kubectl` or `az`, so it cannot reach a real cluster or vault. Diff, apply, version
+updates and secret changes work and are forgotten when it stops. `cluster.yaml` (deployed releases, chart
+versions) and `azure.yaml` (vaults, secrets) set the cases to show. Files you edit with `--dir` are read at
+the next start. Never put real names or values into `internal/demo/data`. pgp is not in the demo.
+
 `cmd/<tool>` holds the entry points, `internal/<tool>` the logic and API of each tool, `internal/palamar`
 the combined server, `internal/core` the parts every tool shares (command line, background service,
 hardened HTTP server, settings files, Key Vault client) and `web/` the embedded pages. A new tool gets
@@ -234,7 +318,7 @@ git checkout main && git pull
 git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
-GitHub Actions then runs the tests, builds the palamar archives for Linux and macOS and publishes
+GitHub Actions then runs the tests, builds the palamar archives for Linux, macOS and Windows and publishes
 the release with its notes. Stable tags must be on `main`; `vX.Y.Z-dev.N` tags on `dev` publish
 pre-releases that are not marked as latest.
 

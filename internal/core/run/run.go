@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -67,7 +66,13 @@ func (e *Exec) Run(cmd []string, cwd string, timeout time.Duration) Result {
 	c := e.command(ctx, cmd, cwd)
 	var stdout, stderr bytes.Buffer
 	c.Stdout, c.Stderr = &stdout, &stderr
-	err := c.Run()
+	p := newProc(c)
+	defer p.close()
+	err := c.Start()
+	if err == nil {
+		p.started(c)
+		err = c.Wait()
+	}
 	if errors.Is(err, exec.ErrNotFound) {
 		return Result{Code: 127, Stderr: cmd[0] + " not found."}
 	}
@@ -77,14 +82,12 @@ func (e *Exec) Run(cmd []string, cwd string, timeout time.Duration) Result {
 	return Result{Code: exitCode(err), Stdout: StripANSI(stdout.String()), Stderr: StripANSI(stderr.String())}
 }
 
-type proc struct{ p *os.Process }
-
-func (p proc) Terminate() { _ = p.p.Signal(syscall.SIGTERM) }
-
 func (e *Exec) Stream(cmd []string, cwd string, onLine func(string), onStart func(Process)) int {
 	c := e.command(context.Background(), cmd, cwd)
 	pr, pw := io.Pipe()
 	c.Stdout, c.Stderr = pw, pw
+	p := newProc(c)
+	defer p.close()
 	if err := c.Start(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			onLine(cmd[0] + " not found.")
@@ -93,8 +96,9 @@ func (e *Exec) Stream(cmd []string, cwd string, onLine func(string), onStart fun
 		onLine(err.Error())
 		return 127
 	}
+	p.started(c)
 	if onStart != nil {
-		onStart(proc{c.Process})
+		onStart(p)
 	}
 	done := make(chan error, 1)
 	go func() {

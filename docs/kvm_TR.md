@@ -30,7 +30,7 @@ Tek başına kvm'de de palamar'daki komutlar var: `kvm [serve]`, `start | stop |
 
 ## Başlamadan önce
 
-Azure CLI ve bir oturum gerekir:
+Azure CLI ([kurulumu](../README_TR.md#gereksinimler)) ve bir oturum gerekir:
 
 ```bash
 az login

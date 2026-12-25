@@ -1,18 +1,19 @@
 // Package daemon runs a local web UI in the background: start / stop / restart / status / logs.
 //
 // The server is started as a detached child (its own session) running "<binary> serve ...", with output
-// appended to a log file; a pid file records it. Stop signals the child's process group.
+// appended to a log file; a pid file records it. Stop asks it to exit (a signal to its process group, or an
+// event on Windows) and kills it when it does not.
 package daemon
 
 import (
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/ruchany13/kube-palamar/internal/core/config"
@@ -52,15 +53,10 @@ func (d *Daemon) pid() int {
 	if err != nil || pid <= 0 {
 		return 0
 	}
-	out, err := exec.Command("ps", "-p", strconv.Itoa(pid), "-o", "command=").Output()
-	if err != nil {
+	if !isServer(d.Name, pid) {
 		return 0
 	}
-	// Guard against pid reuse: the process must still be our server.
-	if cmd := string(out); strings.Contains(cmd, d.Name) && strings.Contains(cmd, " serve") {
-		return pid
-	}
-	return 0
+	return pid
 }
 
 // Start runs "<this binary> serve --port N args..." in the background and waits until the port opens.
@@ -92,7 +88,7 @@ func (d *Daemon) Start(port int, args []string, url string) int {
 	cmd := exec.Command(exe, append([]string{"serve", "--port", strconv.Itoa(port)}, args...)...)
 	cmd.Stdout, cmd.Stderr = log, log
 	cmd.Dir, _ = os.UserHomeDir()
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	detach(cmd)
 	if err := cmd.Start(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -120,11 +116,6 @@ func (d *Daemon) Start(port int, args []string, url string) int {
 	return 1
 }
 
-func alive(pid int) bool {
-	err := syscall.Kill(pid, 0)
-	return err == nil || err == syscall.EPERM
-}
-
 func (d *Daemon) Stop() int {
 	pid := d.pid()
 	if pid == 0 {
@@ -132,17 +123,9 @@ func (d *Daemon) Stop() int {
 		fmt.Printf("%s is not running.\n", d.Name)
 		return 0
 	}
-	_ = syscall.Kill(-pid, syscall.SIGTERM)
-	stopped := false
-	for i := 0; i < 40; i++ {
-		if !alive(pid) {
-			stopped = true
-			break
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
-	if !stopped {
-		_ = syscall.Kill(-pid, syscall.SIGKILL)
+	if err := stopServer(d.Name, pid, 10*time.Second); err != nil {
+		fmt.Fprintf(os.Stderr, "Could not stop %s (pid %d): %v\n", d.Name, pid, err)
+		return 1
 	}
 	os.Remove(d.pidFile())
 	fmt.Printf("%s stopped.\n", d.Name)
@@ -168,13 +151,13 @@ func (d *Daemon) Logs(follow bool) int {
 		fmt.Println("No log file yet.")
 		return 0
 	}
+	fmt.Println(d.Tail(50))
 	if follow {
-		tail, err := exec.LookPath("tail")
-		if err == nil {
-			_ = syscall.Exec(tail, []string{"tail", "-n", "50", "-f", d.LogFile()}, os.Environ())
+		if err := followFile(d.LogFile(), os.Stdout, nil); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
 		}
 	}
-	fmt.Println(d.Tail(50))
 	return 0
 }
 
@@ -189,4 +172,35 @@ func (d *Daemon) Tail(n int) string {
 		lines = lines[len(lines)-n:]
 	}
 	return strings.Join(lines, "\n")
+}
+
+// followFile copies what is appended to path to w, like tail -f, until stop closes. A file that got
+// shorter was truncated and is read from the start.
+func followFile(path string, w io.Writer, stop <-chan struct{}) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	pos, err := f.Seek(0, io.SeekEnd)
+	if err != nil {
+		return err
+	}
+	for {
+		if info, err := f.Stat(); err == nil && info.Size() < pos {
+			if pos, err = f.Seek(0, io.SeekStart); err != nil {
+				return err
+			}
+		}
+		n, err := io.Copy(w, f)
+		if err != nil {
+			return err
+		}
+		pos += n
+		select {
+		case <-stop:
+			return nil
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
 }

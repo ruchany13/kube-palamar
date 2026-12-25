@@ -33,13 +33,70 @@ arasında geçiş için bir üst çubuk (Alt+1, Alt+2, Alt+3) ve tek bir ayar do
 ortamlarınızı vault, kube context, namespace ve PostgreSQL sunucusuyla bir kez tanımlarsınız, her araç
 bunu kullanır.
 
-Hepsi macOS ve Linux'ta çalışır.
+Hepsi macOS, Linux ve Windows'ta çalışır.
+
+## Gereksinimler
+
+palamar tek bir binary'dir, yanında başka bir şey kurmanız gerekmez. Araçlar ise işlerini `PATH`'inizde
+olması gereken komutlarla yapar; yalnızca kullandığınız araçların komutlarını kurmanız yeterli:
+
+| Araç | Gerekli | İsteğe bağlı |
+|---|---|---|
+| **hfm** | `helmfile`, `helm`, `helm-diff` eklentisi, cluster'larınızı içeren bir kubeconfig | `kubectl`: cevap vermeyen cluster'ları zaman aşımını beklemeden atlar. `crds.yaml`'daki CRD'ler için gereklidir |
+| **kvm** | Azure CLI (`az`) ve `az login` | `kubectl`: ExternalSecret'ları bulur ve senkronlar |
+| **pgp** | PostgreSQL sunucularınıza (16 veya daha yenisi) ağ erişimi | Azure CLI ve `az login`: yalnızca Key Vault açıksa |
+
+```powershell
+# Windows (PowerShell)
+winget install Helm.Helm
+winget install Kubernetes.kubectl
+winget install Microsoft.AzureCLI
+winget install Git.Git          # diff komutu için, aşağıya bakın
+scoop install helmfile          # https://scoop.sh
+```
+
+```bash
+# macOS (Homebrew)
+brew install helm helmfile kubernetes-cli
+brew install --cask azure-cli
+```
+
+Linux'ta resmi sayfaları izleyin: [helm](https://helm.sh/docs/intro/install/),
+[helmfile](https://github.com/helmfile/helmfile#installation),
+[kubectl](https://kubernetes.io/docs/tasks/tools/),
+[Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli-linux).
+
+hfm için ardından [helm-diff](https://github.com/databus23/helm-diff#install) eklentisini kurun:
+
+```bash
+helm plugin install https://github.com/databus23/helm-diff --verify=false
+```
+
+Helm 4, git adresinden eklenti kurarken `--verify=false` ister; bu seçenek imza kontrolünü atlar. İmzası
+doğrulanmış kurulum helm-diff sayfasında anlatılıyor. Helm 3 bu seçeneği tanımaz, orada yazmayın.
+
+Windows'ta CRD karşılaştırması ayrıca bir `diff` komutu ister. Git for Windows ile gelir;
+`C:\Program Files\Git\usr\bin` klasörünü `PATH`'inize ekleyin.
+
+Yeni bir terminal açıp kurduklarınızı kontrol edin:
+
+```bash
+helmfile --version
+helm version
+helm plugin list      # diff listelenmeli
+kubectl version --client
+az version
+```
+
+palamar'ın kurulum ekranı da aynısını bir bakışta gösterir. palamar çalışırken yeni bir komut kurarsanız
+yeni bir terminal açıp `palamar restart` çalıştırın; servis olarak çalışıyorsa `palamar service install`'u
+yeniden çalıştırın.
 
 ## Kurulum
 
-[Releases](https://github.com/ruchany13/kube-palamar/releases) sayfasından hazır derlemeyi alın. Linux ve
-macOS'a, Intel/AMD ve ARM'a uygun birer palamar arşivi var; her birinde binary, İngilizce README,
-`palamar.yaml` ve araçların İngilizce rehberleri bulunur. Aşağıdaki komutlar en son sürümü ve makinenize uygun arşivi
+[Releases](https://github.com/ruchany13/kube-palamar/releases) sayfasından hazır derlemeyi alın. Linux,
+macOS ve Windows'a, Intel/AMD ve ARM'a uygun birer palamar arşivi var; her birinde binary, İngilizce README,
+`palamar.yaml` ve araçların İngilizce rehberleri bulunur. macOS ve Linux'ta aşağıdaki komutlar en son sürümü ve makinenize uygun arşivi
 kendisi seçer:
 
 ```bash
@@ -54,6 +111,22 @@ palamar version
 Komutları `~/Downloads` gibi geçici bir klasörde çalıştırın; arşivi ve açılan klasörü sonra
 silebilirsiniz. Güncellemek için aynı komutlar, ardından `palamar service restart` yeterli.
 
+Windows'ta şunu PowerShell'de çalıştırın, ardından `palamar`'ı bulması için yeni bir terminal açın.
+Güncellemeden önce `palamar stop` çalıştırın, çünkü Windows çalışan bir programın üzerine yazmaz:
+
+```powershell
+$Version = (Invoke-RestMethod https://api.github.com/repos/ruchany13/kube-palamar/releases/latest).tag_name.TrimStart('v')
+$Arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
+$Name = "palamar_${Version}_windows_${Arch}"
+Invoke-WebRequest "https://github.com/ruchany13/kube-palamar/releases/download/v$Version/$Name.zip" -OutFile "$Name.zip"
+Expand-Archive "$Name.zip" -DestinationPath .
+$Bin = "$env:LOCALAPPDATA\Programs\palamar"
+New-Item -ItemType Directory -Force $Bin | Out-Null
+Copy-Item "$Name\palamar.exe" $Bin -Force
+$UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+if ($UserPath -notlike "*$Bin*") { [Environment]::SetEnvironmentVariable('Path', "$UserPath;$Bin", 'User') }
+```
+
 `palamar` binary'si üç aracı da içerir; ilk çalıştırmadaki kurulum ekranından kullandıklarınızı
 seçersiniz. Release'lerde yalnızca palamar var. Bir aracı tek başına çalıştırmak isterseniz, rehberinde
 anlatıldığı gibi Go ile derleyin: [hfm](docs/hfm_TR.md), [kvm](docs/kvm_TR.md), [pgp](docs/pgp_TR.md).
@@ -64,6 +137,8 @@ Takılabileceğiniz birkaç nokta:
   `shasum -a 256 -c checksums.txt --ignore-missing` çalıştırın.
 - `curl` yerine tarayıcıyla indirirseniz macOS dosyayı karantinaya alabilir; bir kez
   `xattr -d com.apple.quarantine /usr/local/bin/palamar` çalıştırmak yeterli.
+- Windows derlemesi imzalı değil; tarayıcıyla indirilen dosya için SmartScreen uyarı verebilir.
+  **Ek bilgi → Yine de çalıştır** ile başlatabilirsiniz.
 - `palamar version` hata veriyorsa `PATH`'inizde aynı adlı eski bir kurulum önce bulunuyordur.
   `type -a palamar` hangisinin çalıştığını gösterir.
 
@@ -91,13 +166,7 @@ başlar, sayfa hemen açılır; hfm biraz daha uzun sürer çünkü önce helmfi
 eder. Başlayamayan bir araç (helmfile'ı olmayan hfm gibi) nedenini kartında gösterir; sorunu
 düzelttikten sonra **↻ Retry**, palamar'ı yeniden başlatmadan tekrar dener.
 
-Her aracın ihtiyacı:
-
-- hfm: `helmfile`, `helm`, `helm-diff` eklentisi ve kube context'leriniz. `kubectl` isteğe bağlı;
-  varsa hfm cevap vermeyen cluster'ları zaman aşımını beklemeden atlar; helmfile'ın yanındaki bir
-  `crds.yaml`'ın listelediği CRD'ler için ise gereklidir.
-- kvm: Azure CLI ve `az login`. `kubectl` isteğe bağlı.
-- pgp: PostgreSQL sunucularınıza ağ erişimi. Azure yalnızca Key Vault'u açarsanız.
+Eksik bir komut varsa [Gereksinimler](#gereksinimler) bölümüne bakın.
 
 Kurulum ürünlerinizi eski dosyalarınızdan getirmediyse, sağ üstteki **⚙ Shared settings**'i açıp
 palamar'a ürünlerinizi tanıtın. Araçların her birini
@@ -121,6 +190,9 @@ Linux'ta `~/.config/systemd/user` altında bir systemd kullanıcı servisi oluş
   veya `az`'ı başka bir yere kurarsanız `palamar service install`'u yeniden çalıştırın.
 - `palamar service status` çalışıp çalışmadığını söyler, `palamar logs -F` logunu takip eder,
   `palamar service uninstall` servisi kaldırır.
+- Windows'ta `palamar service` henüz yok. `palamar start`, terminal kapansa da oturumu kapatana kadar
+  çalışır. Oturum açılışında başlaması için Win+R ile `shell:startup` klasörünü açıp içine
+  `palamar.exe start` komutuna bir kısayol koyun.
 - Masaüstü oturumu olmayan bir Linux sunucuda, kullanıcı servislerinin oturum açık değilken de çalışması
   için bir kez `loginctl enable-linger $USER` çalıştırın.
 
@@ -221,6 +293,20 @@ make build    # binary'ler bin/ altında
 make notes    # release notlarını önizle (git-cliff gerekir)
 ```
 
+Sayfaları cluster veya Azure oturumu olmadan denemek için demo sunucusunu çalıştırın:
+
+```bash
+make demo                                  # http://127.0.0.1:8770
+go run ./cmd/palamar-demo --dir ./tmp-demo # demo dosyalarını kendi dizininizde tutup düzenleyin
+```
+
+Demo, `internal/demo/data` içindeki uydurma helmfile, cluster ve Key Vault'larla çalışan hfm ve kvm'dir.
+`helmfile`, `helm`, `kubectl` veya `az` çalıştırmaz, bu yüzden gerçek bir cluster'a ya da vault'a erişemez.
+Diff, apply, sürüm güncelleme ve secret değişiklikleri çalışır, sunucu durunca unutulur. Gösterilecek
+durumları `cluster.yaml` (kurulu release'ler, chart sürümleri) ve `azure.yaml` (vault'lar, secret'lar)
+belirler. `--dir` ile düzenlediğiniz dosyalar bir sonraki başlatmada okunur. `internal/demo/data` içine
+gerçek isim veya değer koymayın. pgp demoda yoktur.
+
 `cmd/<araç>` giriş noktalarını, `internal/<araç>` her aracın mantığını ve API'sini, `internal/palamar`
 birleşik sunucuyu, `internal/core` bütün araçların paylaştığı kısımları (komut satırı, arka plan servisi,
 sıkılaştırılmış HTTP sunucusu, ayar dosyaları, Key Vault istemcisi), `web/` ise gömülü sayfaları içerir.
@@ -240,7 +326,7 @@ git checkout main && git pull
 git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
-Ardından GitHub Actions testleri çalıştırır, Linux ve macOS için palamar arşivlerini derler ve release'i
+Ardından GitHub Actions testleri çalıştırır, Linux, macOS ve Windows için palamar arşivlerini derler ve release'i
 notlarıyla birlikte yayınlar. Kararlı sürüm tag'leri `main` üzerinde olmalı; `dev` üzerindeki
 `vX.Y.Z-dev.N` tag'leri ise en son sürüm olarak işaretlenmeyen ön sürümler yayınlar.
 
