@@ -293,6 +293,20 @@ make build    # binary'ler bin/ altında
 make notes    # release notlarını önizle (git-cliff gerekir)
 ```
 
+Sayfaları cluster veya Azure oturumu olmadan denemek için demo sunucusunu çalıştırın:
+
+```bash
+make demo                                  # http://127.0.0.1:8770
+go run ./cmd/palamar-demo --dir ./tmp-demo # demo dosyalarını kendi dizininizde tutup düzenleyin
+```
+
+Demo, `internal/demo/data` içindeki uydurma helmfile, cluster ve Key Vault'larla çalışan hfm ve kvm'dir.
+`helmfile`, `helm`, `kubectl` veya `az` çalıştırmaz, bu yüzden gerçek bir cluster'a ya da vault'a erişemez.
+Diff, apply, sürüm güncelleme ve secret değişiklikleri çalışır, sunucu durunca unutulur. Gösterilecek
+durumları `cluster.yaml` (kurulu release'ler, chart sürümleri) ve `azure.yaml` (vault'lar, secret'lar)
+belirler. `--dir` ile düzenlediğiniz dosyalar bir sonraki başlatmada okunur. `internal/demo/data` içine
+gerçek isim veya değer koymayın. pgp demoda yoktur.
+
 `cmd/<araç>` giriş noktalarını, `internal/<araç>` her aracın mantığını ve API'sini, `internal/palamar`
 birleşik sunucuyu, `internal/core` bütün araçların paylaştığı kısımları (komut satırı, arka plan servisi,
 sıkılaştırılmış HTTP sunucusu, ayar dosyaları, Key Vault istemcisi), `web/` ise gömülü sayfaları içerir.

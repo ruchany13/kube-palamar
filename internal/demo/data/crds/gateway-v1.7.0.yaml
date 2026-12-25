@@ -1,0 +1,33 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: gateways.demo.example.com
+  annotations:
+    demo.example.com/bundle-version: v1.7.0
+spec:
+  group: demo.example.com
+  names: {kind: Gateway, plural: gateways}
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema: {type: object}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: routes.demo.example.com
+  annotations:
+    demo.example.com/bundle-version: v1.7.0
+spec:
+  group: demo.example.com
+  names: {kind: Route, plural: routes}
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema: {type: object}

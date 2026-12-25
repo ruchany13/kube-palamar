@@ -1,0 +1,55 @@
+# What the fake helm and kubectl answer. Read once at start; "applies" only change it in memory.
+
+# Published versions of the charts in the helmfile (newest first is not required).
+charts:
+  oci://registry.example.com/charts/gateway:
+    - {version: 2.6.7, app_version: "2.6"}
+    - {version: 2.7.0, app_version: "2.7", values: {replicas: 1, service: {type: ClusterIP, port: 443}, http3: false}}
+    - {version: 3.0.0-rc.1, app_version: "3.0"}
+  demo/logs-standalone:
+    - {version: 1.0.0, app_version: "0.10"}
+    - {version: 1.1.0, app_version: "0.11"}
+  demo/logs:
+    - version: 2.0.0
+      app_version: "0.10"
+      values: {retentionDays: 7, storage: {size: 10Gi}, legacyIndex: false}
+    - version: 2.1.0
+      app_version: "0.11"
+      values: {retentionDays: 30, storage: {size: 10Gi}, compaction: {enabled: true}}
+    - version: 3.0.0
+      app_version: "1.0"
+      values: {retention: {days: 30}, storage: {size: 10Gi}}
+  demo/metrics:
+    - {version: 5.1.0, app_version: "3.1"}
+
+# Every installed release of the helmfile is deployed as the helmfile wants it, except for what
+# `releases` lists: version, status, missing, values (dotted keys; null: not in the cluster) and
+# apply_error (its apply fails with this message).
+contexts:
+  demo-test:
+    releases:
+      gateway-test/gateway: {version: 2.6.6}
+      logs-stage/logs: {missing: true}
+      shop-test/shop-api: {values: {image.tag: 1.7.2, logLevel: null}}
+      metrics-stage/metrics:
+        values: {resources.memory: 256Mi}
+        apply_error: 'UPGRADE FAILED: context deadline exceeded while waiting for metrics-stage/metrics'
+    crds:
+      gateways.demo.example.com: v1.5.1 # routes.demo.example.com is missing: the diff adds it
+    vaults: [kv-demo-test-01, kv-demo-stage-01]
+    external_secrets:
+      - {namespace: shop-test, name: shop-api, target: shop-api-secrets, keys: [shop-test--api--ConnectionStrings--Default, shop-test--api--Stripe--ApiKey]}
+      - {namespace: shop-test, name: shared, target: shared-secrets, regexp: ^shop-test--common--}
+      - {namespace: shop-stage, name: shop-api, target: shop-api-secrets, keys: [shop-stage--api--ConnectionStrings--Default, shop-stage--api--Stripe--ApiKey], error: "secret shop-stage--api--Stripe--ApiKey does not exist"}
+  demo-prod:
+    releases:
+      shop-prod/shop-api: {values: {replicas: 3}}
+      metrics-prod/metrics: {status: failed}
+    crds:
+      gateways.demo.example.com: v1.7.0
+      routes.demo.example.com: v1.7.0
+    vaults: [kv-demo-prod-01]
+    external_secrets:
+      - {namespace: shop-prod, name: shop-api, target: shop-api-secrets, keys: [shop-prod--api--ConnectionStrings--Default, shop-prod--api--Stripe--ApiKey]}
+  demo-dr:
+    down: true
