@@ -35,6 +35,63 @@ bunu kullanır.
 
 Hepsi macOS, Linux ve Windows'ta çalışır.
 
+## Gereksinimler
+
+palamar tek bir binary'dir, yanında başka bir şey kurmanız gerekmez. Araçlar ise işlerini `PATH`'inizde
+olması gereken komutlarla yapar; yalnızca kullandığınız araçların komutlarını kurmanız yeterli:
+
+| Araç | Gerekli | İsteğe bağlı |
+|---|---|---|
+| **hfm** | `helmfile`, `helm`, `helm-diff` eklentisi, cluster'larınızı içeren bir kubeconfig | `kubectl`: cevap vermeyen cluster'ları zaman aşımını beklemeden atlar. `crds.yaml`'daki CRD'ler için gereklidir |
+| **kvm** | Azure CLI (`az`) ve `az login` | `kubectl`: ExternalSecret'ları bulur ve senkronlar |
+| **pgp** | PostgreSQL sunucularınıza (16 veya daha yenisi) ağ erişimi | Azure CLI ve `az login`: yalnızca Key Vault açıksa |
+
+```powershell
+# Windows (PowerShell)
+winget install Helm.Helm
+winget install Kubernetes.kubectl
+winget install Microsoft.AzureCLI
+winget install Git.Git          # diff komutu için, aşağıya bakın
+scoop install helmfile          # https://scoop.sh
+```
+
+```bash
+# macOS (Homebrew)
+brew install helm helmfile kubernetes-cli
+brew install --cask azure-cli
+```
+
+Linux'ta resmi sayfaları izleyin: [helm](https://helm.sh/docs/intro/install/),
+[helmfile](https://github.com/helmfile/helmfile#installation),
+[kubectl](https://kubernetes.io/docs/tasks/tools/),
+[Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli-linux).
+
+hfm için ardından [helm-diff](https://github.com/databus23/helm-diff#install) eklentisini kurun:
+
+```bash
+helm plugin install https://github.com/databus23/helm-diff --verify=false
+```
+
+Helm 4, git adresinden eklenti kurarken `--verify=false` ister; bu seçenek imza kontrolünü atlar. İmzası
+doğrulanmış kurulum helm-diff sayfasında anlatılıyor. Helm 3 bu seçeneği tanımaz, orada yazmayın.
+
+Windows'ta CRD karşılaştırması ayrıca bir `diff` komutu ister. Git for Windows ile gelir;
+`C:\Program Files\Git\usr\bin` klasörünü `PATH`'inize ekleyin.
+
+Yeni bir terminal açıp kurduklarınızı kontrol edin:
+
+```bash
+helmfile --version
+helm version
+helm plugin list      # diff listelenmeli
+kubectl version --client
+az version
+```
+
+palamar'ın kurulum ekranı da aynısını bir bakışta gösterir. palamar çalışırken yeni bir komut kurarsanız
+yeni bir terminal açıp `palamar restart` çalıştırın; servis olarak çalışıyorsa `palamar service install`'u
+yeniden çalıştırın.
+
 ## Kurulum
 
 [Releases](https://github.com/ruchany13/kube-palamar/releases) sayfasından hazır derlemeyi alın. Linux,
@@ -109,13 +166,7 @@ başlar, sayfa hemen açılır; hfm biraz daha uzun sürer çünkü önce helmfi
 eder. Başlayamayan bir araç (helmfile'ı olmayan hfm gibi) nedenini kartında gösterir; sorunu
 düzelttikten sonra **↻ Retry**, palamar'ı yeniden başlatmadan tekrar dener.
 
-Her aracın ihtiyacı:
-
-- hfm: `helmfile`, `helm`, `helm-diff` eklentisi ve kube context'leriniz. `kubectl` isteğe bağlı;
-  varsa hfm cevap vermeyen cluster'ları zaman aşımını beklemeden atlar; helmfile'ın yanındaki bir
-  `crds.yaml`'ın listelediği CRD'ler için ise gereklidir.
-- kvm: Azure CLI ve `az login`. `kubectl` isteğe bağlı.
-- pgp: PostgreSQL sunucularınıza ağ erişimi. Azure yalnızca Key Vault'u açarsanız.
+Eksik bir komut varsa [Gereksinimler](#gereksinimler) bölümüne bakın.
 
 Kurulum ürünlerinizi eski dosyalarınızdan getirmediyse, sağ üstteki **⚙ Shared settings**'i açıp
 palamar'a ürünlerinizi tanıtın. Araçların her birini
@@ -241,6 +292,20 @@ make lint     # go vet ve gofmt kontrolü
 make build    # binary'ler bin/ altında
 make notes    # release notlarını önizle (git-cliff gerekir)
 ```
+
+Sayfaları cluster veya Azure oturumu olmadan denemek için demo sunucusunu çalıştırın:
+
+```bash
+make demo                                  # http://127.0.0.1:8770
+go run ./cmd/palamar-demo --dir ./tmp-demo # demo dosyalarını kendi dizininizde tutup düzenleyin
+```
+
+Demo, `internal/demo/data` içindeki uydurma helmfile, cluster ve Key Vault'larla çalışan hfm ve kvm'dir.
+`helmfile`, `helm`, `kubectl` veya `az` çalıştırmaz, bu yüzden gerçek bir cluster'a ya da vault'a erişemez.
+Diff, apply, sürüm güncelleme ve secret değişiklikleri çalışır, sunucu durunca unutulur. Gösterilecek
+durumları `cluster.yaml` (kurulu release'ler, chart sürümleri) ve `azure.yaml` (vault'lar, secret'lar)
+belirler. `--dir` ile düzenlediğiniz dosyalar bir sonraki başlatmada okunur. `internal/demo/data` içine
+gerçek isim veya değer koymayın. pgp demoda yoktur.
 
 `cmd/<araç>` giriş noktalarını, `internal/<araç>` her aracın mantığını ve API'sini, `internal/palamar`
 birleşik sunucuyu, `internal/core` bütün araçların paylaştığı kısımları (komut satırı, arka plan servisi,

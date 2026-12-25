@@ -34,6 +34,62 @@ once, with their vault, kube context, namespace and PostgreSQL server, and every
 
 Everything runs on macOS, Linux and Windows.
 
+## Requirements
+
+palamar itself is a single binary with nothing to install around it. The tools do their work with commands
+that must be on your `PATH`, so you only need the ones for the tools you use:
+
+| Tool | Needs | Optional |
+|---|---|---|
+| **hfm** | `helmfile`, `helm`, the `helm-diff` plugin, a kubeconfig with your clusters | `kubectl`: skips clusters that do not answer instead of waiting for a timeout. Required for the CRDs in a `crds.yaml` |
+| **kvm** | Azure CLI (`az`) and `az login` | `kubectl`: finds and syncs ExternalSecrets |
+| **pgp** | network access to your PostgreSQL servers (16 or newer) | Azure CLI and `az login`: only with Key Vault turned on |
+
+```powershell
+# Windows (PowerShell)
+winget install Helm.Helm
+winget install Kubernetes.kubectl
+winget install Microsoft.AzureCLI
+winget install Git.Git          # for the diff command, see below
+scoop install helmfile          # https://scoop.sh
+```
+
+```bash
+# macOS (Homebrew)
+brew install helm helmfile kubernetes-cli
+brew install --cask azure-cli
+```
+
+On Linux, follow the official pages: [helm](https://helm.sh/docs/intro/install/),
+[helmfile](https://github.com/helmfile/helmfile#installation),
+[kubectl](https://kubernetes.io/docs/tasks/tools/),
+[Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli-linux).
+
+For hfm, then add the [helm-diff](https://github.com/databus23/helm-diff#install) plugin:
+
+```bash
+helm plugin install https://github.com/databus23/helm-diff --verify=false
+```
+
+Helm 4 refuses to install a plugin from a git address without `--verify=false`, which skips the signature
+check; the helm-diff page shows how to install a verified copy. Helm 3 does not know the flag, so leave it out.
+
+On Windows, comparing CRDs also needs a `diff` command. Git for Windows has one; add
+`C:\Program Files\Git\usr\bin` to your `PATH`.
+
+Open a new terminal and check what you installed:
+
+```bash
+helmfile --version
+helm version
+helm plugin list      # lists diff
+kubectl version --client
+az version
+```
+
+palamar's setup page shows the same at a glance. If you install a command while palamar runs, open a new
+terminal and run `palamar restart`; if it runs as a service, run `palamar service install` again.
+
 ## Installation
 
 Grab a build from the [Releases](https://github.com/ruchany13/kube-palamar/releases) page. There is a
@@ -107,13 +163,7 @@ page is there at once; hfm takes a little longer because it renders every enviro
 first. A tool that cannot start (hfm without a helmfile, say) shows why on its card, and **↻ Retry**
 tries again once you have fixed it, without restarting palamar.
 
-What each tool needs:
-
-- hfm: `helmfile`, `helm`, the `helm-diff` plugin and your kube contexts. `kubectl` is optional; with it,
-  hfm skips clusters that do not answer instead of waiting for them to time out, and it is needed for the
-  CRDs that a `crds.yaml` next to the helmfile lists.
-- kvm: the Azure CLI and `az login`. `kubectl` is optional.
-- pgp: network access to your PostgreSQL servers. Azure only if you turn Key Vault on.
+If a command is missing, see [Requirements](#requirements).
 
 Then open **⚙ Shared settings** (top right) and tell palamar about your products, unless setup already
 brought them over from your earlier files. The guides walk
@@ -235,6 +285,19 @@ make lint     # go vet and a gofmt check
 make build    # binaries in bin/
 make notes    # preview the release notes (needs git-cliff)
 ```
+
+To try the pages without a cluster or an Azure login, run the demo server:
+
+```bash
+make demo                                  # http://127.0.0.1:8770
+go run ./cmd/palamar-demo --dir ./tmp-demo # keep and edit the demo files in a directory of your own
+```
+
+It is hfm and kvm on a made-up helmfile, clusters and Key Vaults from `internal/demo/data`. It never runs
+`helmfile`, `helm`, `kubectl` or `az`, so it cannot reach a real cluster or vault. Diff, apply, version
+updates and secret changes work and are forgotten when it stops. `cluster.yaml` (deployed releases, chart
+versions) and `azure.yaml` (vaults, secrets) set the cases to show. Files you edit with `--dir` are read at
+the next start. Never put real names or values into `internal/demo/data`. pgp is not in the demo.
 
 `cmd/<tool>` holds the entry points, `internal/<tool>` the logic and API of each tool, `internal/palamar`
 the combined server, `internal/core` the parts every tool shares (command line, background service,
