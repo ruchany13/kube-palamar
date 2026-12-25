@@ -13,7 +13,7 @@ This guide walks through a normal day with hfm.
 
 hfm ships inside `palamar` (see the [README](../README.md)), where it runs under
 http://127.0.0.1:8760/hfm/ next to the other tools.
-Releases carry only palamar. To run hfm on its own, build it with Go 1.25 or newer:
+Releases carry only palamar. To run hfm on its own, build it with Go 1.26 or newer:
 
 ```bash
 go install github.com/ruchany13/kube-palamar/cmd/hfm@latest

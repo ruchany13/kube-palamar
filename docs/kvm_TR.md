@@ -13,7 +13,7 @@ Bu rehber kvm ile neler yapabileceğinizi anlatıyor.
 
 kvm, `palamar`'ın içinde gelir ([README](../README_TR.md)); orada diğer araçların yanında
 http://127.0.0.1:8760/kvm/ altında çalışır.
-Release'lerde yalnızca palamar var. kvm'yi tek başına çalıştırmak için Go 1.25 veya daha yenisiyle
+Release'lerde yalnızca palamar var. kvm'yi tek başına çalıştırmak için Go 1.26 veya daha yenisiyle
 derleyin:
 
 ```bash

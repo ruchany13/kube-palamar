@@ -4,7 +4,7 @@ LDFLAGS := -s -w -X github.com/ruchany13/kube-palamar/internal/core/cli.Version=
 
 PORT    ?= 8770
 
-.PHONY: build demo install test vet lint dist notes clean
+.PHONY: build demo e2e install test vet lint dist notes clean
 
 build: ## Build all tools into bin/
 	@mkdir -p bin
@@ -19,6 +19,9 @@ install: ## go install all tools into $GOBIN
 
 test:
 	go test -race -count=1 ./...
+
+e2e: ## Test the pages in a browser against the demo server (needs Node.js)
+	cd e2e && npm ci && npx playwright install --only-shell chromium && npm test
 
 vet:
 	go vet ./...

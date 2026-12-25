@@ -140,7 +140,7 @@ A few things that can trip you up:
 - If `palamar version` prints an error, an older install of the same name comes first in your `PATH`.
   `type -a palamar` shows which one runs.
 
-With Go 1.25 or newer, `go install github.com/ruchany13/kube-palamar/cmd/palamar@latest` works as well,
+With Go 1.26 or newer, `go install github.com/ruchany13/kube-palamar/cmd/palamar@latest` works as well,
 and `make build` builds everything from source into `bin/`.
 
 ## Getting started
@@ -282,6 +282,7 @@ The tools are built to be safe on a laptop that also browses the web:
 ```bash
 make test     # go test -race ./...
 make lint     # go vet and a gofmt check
+make e2e      # browser tests on the demo data (needs Node.js)
 make build    # binaries in bin/
 make notes    # preview the release notes (needs git-cliff)
 ```
