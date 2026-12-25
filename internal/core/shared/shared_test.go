@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -286,7 +287,7 @@ func TestSaveConflictBackupAndKeepsPort(t *testing.T) {
 		t.Fatal("backup must hold the previous file")
 	}
 	info, _ := os.Stat(s.File())
-	if info.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v", info.Mode())
 	}
 }

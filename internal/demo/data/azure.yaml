@@ -1,0 +1,61 @@
+# The fake Azure of palamar-demo: subscriptions, Key Vaults and secrets. None of these values is a real
+# credential. Read once at start; changes made in the page stay in memory.
+subscriptions:
+  - id: 00000000-0000-0000-0000-000000000001
+    name: demo-nonprod
+    tenant: 00000000-0000-0000-0000-0000000000aa
+    default: true
+    vaults:
+      - name: kv-demo-test-01
+        resource_group: rg-demo-test
+        location: westeurope
+        rbac: true
+        retention_days: 7
+        secrets:
+          - {name: shop-test--common--Redis--Host, value: redis.test.example.internal, age_days: 200}
+          - name: shop-test--api--ConnectionStrings--Default
+            value: Host=pg.test.example.internal;Database=shop;Username=shop;Password=demo
+            old_values: [Host=old-pg.test.example.internal;Database=shop;Username=shop;Password=demo]
+            content_type: text/plain
+            tags: {owner: shop-team}
+            age_days: 90
+          - {name: shop-test--api--Stripe--ApiKey, value: demo-value, age_days: 30, expires_in_days: 10}
+          - {name: shop-test--api--FeatureFlags, value: '{"newCheckout": true}', content_type: application/json, age_days: 3}
+          - {name: shop-test--worker--Queue--Url, value: "amqp://queue.test.example.internal", age_days: 60}
+          - {name: shop-test--worker--Old--Token, value: demo-value, age_days: 400, expires_in_days: -20, disabled: true}
+          - {name: platform--grafana--admin, value: demo-value, age_days: 120}
+          - {name: manual-note, value: does not follow the naming convention, age_days: 500}
+        deleted:
+          - {name: shop-test--api--Legacy--Key, value: demo-value, deleted_days_ago: 2}
+      - name: kv-demo-stage-01
+        resource_group: rg-demo-stage
+        location: westeurope
+        rbac: true
+        retention_days: 7
+        secrets: # Stripe--ApiKey is missing on purpose
+          - {name: shop-stage--common--Redis--Host, value: redis.stage.example.internal, age_days: 180}
+          - {name: shop-stage--api--ConnectionStrings--Default, value: Host=pg.stage.example.internal;Database=shop;Username=shop;Password=demo, age_days: 90}
+          - {name: shop-stage--worker--Queue--Url, value: "amqp://queue.stage.example.internal", age_days: 60}
+  - id: 00000000-0000-0000-0000-000000000002
+    name: demo-prod
+    tenant: 00000000-0000-0000-0000-0000000000aa
+    vaults:
+      - name: kv-demo-prod-01
+        resource_group: rg-demo-prod
+        location: westeurope
+        rbac: true
+        purge_protection: true
+        retention_days: 90
+        secrets:
+          - {name: shop-prod--common--Redis--Host, value: redis.prod.example.internal, age_days: 180}
+          - {name: shop-prod--api--ConnectionStrings--Default, value: Host=pg.prod.example.internal;Database=shop;Username=shop;Password=demo, age_days: 90}
+          - {name: shop-prod--api--Stripe--ApiKey, value: demo-value, age_days: 30, expires_in_days: 300}
+          - {name: shop-prod--worker--Queue--Url, value: "amqp://queue.prod.example.internal", age_days: 60}
+        deleted:
+          - {name: shop-prod--api--Legacy--Key, value: demo-value, deleted_days_ago: 30}
+      - name: kv-demo-locked-01 # listed, but reading it is refused
+        resource_group: rg-demo-prod
+        location: westeurope
+        rbac: true
+        retention_days: 90
+        denied: true

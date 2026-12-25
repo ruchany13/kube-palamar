@@ -51,7 +51,7 @@ func newEnv(t *testing.T) *env {
 	e := &env{store: shared.NewStore(filepath.Join(dir, "palamar.yaml")), tool: &fakeTool{}, dir: dir, gate: make(chan struct{})}
 	tools := []Tool{
 		{Name: "aaa", Title: "Fake A", Icon: "A", Build: func(h []string) (http.Handler, error) { e.tool.hosts = h; return e.tool, nil },
-			Needs: []Need{{Cmd: "sh"}, {Cmd: "no-such-command-palamar", Optional: true}}},
+			Needs: []Need{{Cmd: "go"}, {Cmd: "no-such-command-palamar", Optional: true}}},
 		{Name: "bbb", Title: "Fake B", Icon: "B", Build: func([]string) (http.Handler, error) { return nil, errors.New("no Helmfile found") }},
 		{Name: "ccc", Title: "Fake C", Icon: "C", Build: func([]string) (http.Handler, error) { <-e.gate; return e.tool, nil }},
 	}

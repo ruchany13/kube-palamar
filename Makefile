@@ -2,12 +2,17 @@ TOOLS   := hfm kvm pgp palamar
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X github.com/ruchany13/kube-palamar/internal/core/cli.Version=$(VERSION)
 
-.PHONY: build install test vet lint dist notes clean
+PORT    ?= 8770
+
+.PHONY: build demo install test vet lint dist notes clean
 
 build: ## Build all tools into bin/
 	@mkdir -p bin
 	@for t in $(TOOLS); do go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$$t ./cmd/$$t || exit 1; done
 	@ls bin
+
+demo: ## Run hfm and kvm on made-up data (no cluster or Azure needed)
+	go run ./cmd/palamar-demo --port $(PORT)
 
 install: ## go install all tools into $GOBIN
 	@for t in $(TOOLS); do go install -trimpath -ldflags "$(LDFLAGS)" ./cmd/$$t || exit 1; done
@@ -21,7 +26,7 @@ vet:
 lint: vet
 	@test -z "$$(gofmt -l .)" || (echo "gofmt needed:"; gofmt -l .; exit 1)
 
-dist: ## Release archives for linux/darwin amd64/arm64 into dist/
+dist: ## Release archives for linux/darwin/windows amd64/arm64 into dist/
 	VERSION=$(VERSION) ./scripts/dist.sh
 
 notes: ## Preview the release notes of unreleased commits

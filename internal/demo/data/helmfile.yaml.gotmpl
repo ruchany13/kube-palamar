@@ -1,0 +1,70 @@
+# Demo helmfile of palamar-demo: every name, chart and cluster here is made up.
+environments:
+  test:
+    values:
+      - cluster: demo-test
+        tier: test
+  stage:
+    values:
+      - cluster: demo-test
+        tier: test
+  prod:
+    values:
+      - cluster: demo-prod
+        tier: prod
+  dr: # its cluster never answers (cluster.yaml)
+    values:
+      - cluster: demo-dr
+        tier: prod
+---
+repositories:
+  - name: demo
+    url: https://charts.example.com
+
+helmDefaults:
+  kubeContext: {{ .Environment.Values.cluster }}
+
+releases:
+  - name: gateway
+    namespace: gateway-{{ .Environment.Name }}
+    chart: oci://registry.example.com/charts/gateway
+    version: 2.6.7
+    values:
+      - values/gateway.yaml
+
+  - name: logs # single node
+    namespace: logs-{{ .Environment.Name }}
+    chart: demo/logs-standalone
+    version: "1.0.0" # pinned
+    installed: {{ eq .Environment.Values.tier "test" }}
+    values:
+      - values/logs.yaml
+
+  - name: logs-ha # production
+    namespace: logs-{{ .Environment.Name }}
+    chart: demo/logs
+    version: 2.0.0
+    installed: {{ eq .Environment.Values.tier "prod" }}
+    values:
+      - values/logs.yaml
+
+  - name: metrics
+    namespace: metrics-{{ .Environment.Name }}
+    chart: demo/metrics
+    version: 5.1.0
+    values:
+      - values/metrics.yaml
+
+  - name: shop-api
+    namespace: shop-{{ .Environment.Name }}
+    chart: ./charts/shop-api
+    needs:
+      - gateway-{{ .Environment.Name }}/gateway
+    values:
+      - values/shop-api.yaml
+      - values/{{ if eq .Environment.Name "dr" }}prod{{ else }}{{ .Environment.Name }}{{ end }}/shop-api.yaml
+
+  - name: redis-ui
+    namespace: tools-{{ .Environment.Name }}
+    chart: ./kustomize/redis-ui
+    installed: {{ eq .Environment.Values.tier "test" }}

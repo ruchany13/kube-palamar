@@ -29,8 +29,8 @@ after moving a CLI it needs.
 
 ## Before you start
 
-You need `helmfile`, `helm` and the [helm-diff](https://github.com/databus23/helm-diff) plugin
-(`helm plugin install https://github.com/databus23/helm-diff`), plus kube contexts for your clusters.
+You need `helmfile`, `helm` and the [helm-diff](https://github.com/databus23/helm-diff) plugin,
+plus kube contexts for your clusters. [Requirements](../README.md#requirements) shows how to install them.
 
 hfm sends each release to the cluster helmfile would use: the release's `kubeContext`, or else
 `helmDefaults.kubeContext`. If neither is set, releases go to your *current* context, so with more than
@@ -183,7 +183,8 @@ them, set the flag for that release; otherwise find out who owns the field first
 release, so the flag on an `extra` set applies to the whole release.
 
 A broken `crds.yaml` fails the diff with its parse error; a missing one turns the feature off. hfm needs
-`kubectl` on the `PATH` for CRD cards. [`examples/crds.yaml`](../examples/crds.yaml) has the same example.
+`kubectl` on the `PATH` for CRD cards. On Windows `kubectl diff` also needs a `diff` program on the `PATH`;
+Git for Windows has one in `C:\Program Files\Git\usr\bin`. [`examples/crds.yaml`](../examples/crds.yaml) has the same example.
 
 ## Updates: new chart versions
 

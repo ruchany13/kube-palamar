@@ -1,5 +1,5 @@
 // Package saved keeps admin passwords on this computer, encrypted: in the OS keychain (macOS Keychain,
-// the Secret Service of GNOME Keyring or KWallet on Linux) or, where there is none, in a file encrypted
+// Windows Credential Manager, the Secret Service of GNOME Keyring or KWallet on Linux) or, where there is none, in a file encrypted
 // with a key derived from a master password. The master password and the key live in memory only and
 // are dropped after an idle time. Saved passwords are read by the server; they never go back to the
 // browser.
@@ -52,7 +52,8 @@ type Backend interface {
 	Delete(service, user string) error
 }
 
-// Keyring is the OS keychain through go-keyring (no cgo: /usr/bin/security on macOS, D-Bus on Linux).
+// Keyring is the OS keychain through go-keyring (no cgo: /usr/bin/security on macOS, D-Bus on Linux,
+// the Credential Manager API on Windows).
 type Keyring struct{}
 
 func ringErr(err error) error {
