@@ -59,7 +59,7 @@ jobs:
           retention-days: 7
 
   test-macos:
-    runs-on: macos-latest
+    runs-on: macos-15-intel # macos-latest (arm64) jobs were cancelled after 15 minutes without a runner
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
