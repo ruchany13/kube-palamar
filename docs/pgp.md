@@ -44,7 +44,7 @@ You need:
 - Network access to each PostgreSQL server from your machine (VPN, a tunnel or a private endpoint).
 - PostgreSQL 16 or newer, and an admin user with `CREATEROLE` and `CREATEDB` (on Azure Database for
   PostgreSQL the server admin has both).
-- For Key Vault mode only: the Azure CLI, `az login`, and permission to read and write secrets in the
+- For Key Vault mode only: the Azure CLI ([how to install it](../README.md#requirements)), `az login`, and permission to read and write secrets in the
   environments' vaults.
 
 pgp talks to PostgreSQL directly; it does not need `psql` or any other tool.

@@ -45,7 +45,7 @@ Gerekenler:
 - Makinenizden her PostgreSQL sunucusuna ağ erişimi (VPN, tünel ya da private endpoint).
 - PostgreSQL 16 veya daha yenisi ve `CREATEROLE` ile `CREATEDB` yetkisi olan bir admin kullanıcı (Azure
   Database for PostgreSQL'de sunucu admin'inde ikisi de var).
-- Yalnızca Key Vault modu için: Azure CLI, `az login` ve ortamların vault'larında secret okuma-yazma
+- Yalnızca Key Vault modu için: Azure CLI ([kurulumu](../README_TR.md#gereksinimler)), `az login` ve ortamların vault'larında secret okuma-yazma
   yetkisi.
 
 pgp PostgreSQL ile doğrudan konuşur; `psql` ya da başka bir araca ihtiyaç duymaz.

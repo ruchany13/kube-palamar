@@ -1,0 +1,19 @@
+# Shared settings of palamar-demo. The helmfile path is always the helmfile next to this file.
+products:
+  shop:
+    environments:
+      test:
+        vault: kv-demo-test-01
+        kube_context: demo-test
+        namespace: shop-test
+      stage:
+        vault: kv-demo-stage-01
+        kube_context: demo-test
+        namespace: shop-stage
+      prod:
+        vault: kv-demo-prod-01
+        kube_context: demo-prod
+        namespace: shop-prod
+        prod: true
+keyvault:
+  non_prod_vaults: [kv-demo-stage-01] # its name alone counts as production
