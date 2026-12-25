@@ -1,0 +1,4 @@
+image:
+  tag: latest
+replicas: 1
+logLevel: info

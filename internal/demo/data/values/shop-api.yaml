@@ -1,0 +1,4 @@
+image:
+  tag: 1.8.0
+replicas: 1
+logLevel: info

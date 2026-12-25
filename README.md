@@ -286,6 +286,19 @@ make build    # binaries in bin/
 make notes    # preview the release notes (needs git-cliff)
 ```
 
+To try the pages without a cluster or an Azure login, run the demo server:
+
+```bash
+make demo                                  # http://127.0.0.1:8770
+go run ./cmd/palamar-demo --dir ./tmp-demo # keep and edit the demo files in a directory of your own
+```
+
+It is hfm and kvm on a made-up helmfile, clusters and Key Vaults from `internal/demo/data`. It never runs
+`helmfile`, `helm`, `kubectl` or `az`, so it cannot reach a real cluster or vault. Diff, apply, version
+updates and secret changes work and are forgotten when it stops. `cluster.yaml` (deployed releases, chart
+versions) and `azure.yaml` (vaults, secrets) set the cases to show. Files you edit with `--dir` are read at
+the next start. Never put real names or values into `internal/demo/data`. pgp is not in the demo.
+
 `cmd/<tool>` holds the entry points, `internal/<tool>` the logic and API of each tool, `internal/palamar`
 the combined server, `internal/core` the parts every tool shares (command line, background service,
 hardened HTTP server, settings files, Key Vault client) and `web/` the embedded pages. A new tool gets

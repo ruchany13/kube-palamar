@@ -1,0 +1,4 @@
+retentionDays: 14
+storage:
+  size: 20Gi
+legacyIndex: true # removed in logs 2.1.0: shows up in the values comparison
