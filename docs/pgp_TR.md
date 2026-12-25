@@ -24,7 +24,7 @@ Bu rehber ikisini de anlatıyor.
 
 pgp, `palamar`'ın içinde gelir ([README](../README_TR.md)); orada diğer araçların yanında
 http://127.0.0.1:8760/pgp/ altında çalışır.
-Release'lerde yalnızca palamar var. pgp'yi tek başına çalıştırmak için Go 1.25 veya daha yenisiyle
+Release'lerde yalnızca palamar var. pgp'yi tek başına çalıştırmak için Go 1.26 veya daha yenisiyle
 derleyin:
 
 ```bash
