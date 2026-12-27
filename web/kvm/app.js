@@ -21,6 +21,7 @@ function h(tag, attrs = {}, ...children) {
     if (k === "class") el.className = v;
     else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else if (k === "checked" || k === "disabled" || k === "value") el[k] = v;
+    else if (k === "style") el.style.cssText = v; // the page's CSP blocks a style attribute
     else el.setAttribute(k, v === true ? "" : v);
   }
   for (const c of children.flat()) {

@@ -13,7 +13,7 @@ This guide walks through what you can do with it.
 
 kvm ships inside `palamar` (see the [README](../README.md)), where it runs under
 http://127.0.0.1:8760/kvm/ next to the other tools.
-Releases carry only palamar. To run kvm on its own, build it with Go 1.25 or newer:
+Releases carry only palamar. To run kvm on its own, build it with Go 1.26 or newer:
 
 ```bash
 go install github.com/ruchany13/kube-palamar/cmd/kvm@latest

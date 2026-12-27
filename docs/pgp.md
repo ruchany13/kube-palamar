@@ -24,7 +24,7 @@ This guide walks through both.
 
 pgp ships inside `palamar` (see the [README](../README.md)), where it runs under
 http://127.0.0.1:8760/pgp/ next to the other tools.
-Releases carry only palamar. To run pgp on its own, build it with Go 1.25 or newer:
+Releases carry only palamar. To run pgp on its own, build it with Go 1.26 or newer:
 
 ```bash
 go install github.com/ruchany13/kube-palamar/cmd/pgp@latest

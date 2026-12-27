@@ -1,0 +1,7 @@
+{
+  "name": "palamar-e2e",
+  "private": true,
+  "description": "Browser tests of the hfm and kvm pages against palamar-demo",
+  "scripts": { "test": "playwright test" },
+  "devDependencies": { "@playwright/test": "1.66.1" }
+}
