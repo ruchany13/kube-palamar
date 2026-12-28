@@ -293,5 +293,19 @@
   "{0} Earlier scale sets ({1})": "{0} Eski scale set'ler ({1})",
   "disks: {0}": "disk: {0}",
   "No longer in Azure": "Artık Azure'da olmayanlar",
-  ": these resources cost money in the months read, but Azure does not list them any more, almost always because they were deleted. The day is shown when Azure still knew it, otherwise the last month with a charge.": ": bu kaynaklar için okunan aylarda ücret ödenmiş, ama Azure onları artık listelemiyor; neredeyse her zaman silinmişlerdir. Azure hâlâ biliyorsa silindiği gün, bilmiyorsa ücret yazılan son ay gösterilir."
+  ": these resources cost money in the months read, but Azure does not list them any more, almost always because they were deleted. The day is shown when Azure still knew it, otherwise the last month with a charge.": ": bu kaynaklar için okunan aylarda ücret ödenmiş, ama Azure onları artık listelemiyor; neredeyse her zaman silinmişlerdir. Azure hâlâ biliyorsa silindiği gün, bilmiyorsa ücret yazılan son ay gösterilir.",
+  "{0} of last month from reservations": "geçen ayın {0} kadarı rezervasyondan",
+  "paid {0} last month · {1} of {2} {3} used": "geçen ay {0} ödendi · {2} adet {3} rezervasyonun ortalama {1} tanesi kullanıldı",
+  "The columns are the part that nothing used. The rest is in the cost of what used it.": "Sütunlar hiçbir kaynağın kullanmadığı kısmı gösterir. Kalanı, onu kullanan kaynakların maliyetindedir.",
+  "Azure's portal shows this part at the reservation, not here.": "Azure portalı bu kısmı burada değil, rezervasyonun kendisinde gösterir.",
+  " The machines include their share of the reservations that cover them.": " Makinelerin maliyetine, onları karşılayan rezervasyondan düşen pay dahildir.",
+  "The price of a reservation is in the cost of what used it, by the hours Azure bills. Only what nothing used is a cost of its own. The total is that of the bill.": "Rezervasyonun ücreti, Azure'un faturaladığı saatlere göre onu kullanan kaynakların maliyetine eklenir. Yalnızca kullanılmayan kısım ayrı bir maliyettir. Toplam, faturadaki toplamdır.",
+  "Unused reservations": "Kullanılmayan rezervasyon",
+  "The price of a reservation is in the cost of the clusters and databases that used it. The amounts here were paid for, but nothing in the subscriptions shown used them.": "Rezervasyonun ücreti, onu kullanan cluster ve veritabanlarının maliyetindedir. Buradaki tutarlar ödenmiş ama gösterilen aboneliklerde hiçbir kaynak kullanmamıştır.",
+  "What used them could not be read, so their price is not shared out: %s": "Rezervasyonları hangi kaynakların kullandığı okunamadı, bu yüzden ücretleri dağıtılmadı: {0}",
+  "Less than %d%% was used in %s. The amounts are the part that nothing in these subscriptions used.": "{1} ayında %{0} oranından az kullanıldılar. Tutarlar, bu aboneliklerde hiçbir kaynağın kullanmadığı kısımdır.",
+  "%s of %s %s used": "{1} adet {2} rezervasyonun ortalama {0} tanesi kullanıldı",
+  "Reservations cost %s in %s. %s (%s) of that was not used by these subscriptions; the rest is in the cost of what used it.": "{1} ayında rezervasyonlara {0} ödendi. Bunun {2} kadarını ({3}) bu abonelikler kullanmadı; kalanı, kullanan kaynakların maliyetindedir.",
+  "From reservations": "Rezervasyondan gelen",
+  "Paid for the reservation": "Rezervasyona ödenen"
 });

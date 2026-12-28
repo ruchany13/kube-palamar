@@ -91,21 +91,36 @@ Click a pool to see its machines, which Azure keeps in a scale set, and the disk
 same through upgrades and autoscaling. If the pool was deleted and made again, the ones before are under **Earlier scale
 sets**, with their own disks. The number beside **Disks of the nodes** counts every disk that was charged in the
 months bgm read, not the disks that exist: each new node gets its own OS disk, and the autoscaler and upgrades replace
-nodes. Nodes that a reservation covers cost little or nothing here, because the
-reservation is a cost of its own.
+nodes. The machines include their share of the [reservations](#reservations) that
+cover them.
 
 A PostgreSQL flexible server also shows CPU, memory, storage and
 connections of the last 30 days: the average (the bar), and the highest value of any hour (the mark).
 
 ## Reservations
 
-A reservation is charged to one subscription, but its discount may be used by another one in the tenant. Azure does
-not list reservations as resources, so bgm shows the orders it finds in the costs: what each one covers and its
+A reservation is a promise to Azure to use a kind of machine or database for one or three years, for a lower price.
+You pay it every month, used or not, and what it covers is then charged at zero. In the portal that makes a cluster
+look cheap and the reservation expensive.
+
+bgm puts the price where it was used. Azure bills how many hours of a reservation every resource used, and bgm divides
+the month's price by them: a cluster, a node pool or a database shows its full cost, with a line that says how much of
+it comes from reservations. What nothing used stays under **Unused reservations**: that is money for nothing.
+
+- Nothing is added or lost. The total is that of the bill, and so is that of each subscription.
+- A reservation of a VM size covers its own size first and then the other sizes of the same series, by their cores.
+- A reservation may be paid by one subscription and used by another. Show both together to see it where it was used.
+  In a single subscription, what others used counts as unused.
+- A reservation that was paid up front for all its years is not divided, because its price belongs to no month. Nor is
+  one with only one monthly payment so far.
+- In the month so far the unused part is too high by a day or two, because Azure reports usage late.
+
+Azure does not list reservations as resources, so bgm shows the orders it finds in the costs: what each one covers and its
 term come from the bill and need no other role.
 
 Quantity, expiry date, renewal and how much of it was used in the last 7 and 30 days need the **Reservations
 Reader** role in the tenant, or Reader on the reservation order. Someone who is Reservations Administrator or User
-Access Administrator there can give it. Without it the **Reservation** page says what is missing, and everything
+Access Administrator there can give it. Without it the **Unused reservations** page says what is missing, and everything
 else works.
 
 ## Report
@@ -138,15 +153,16 @@ The files hold the names, IDs and costs of your resources, so mind who you send 
 ## Are the numbers right?
 
 bgm shows the *actual cost*, before tax, in the billing currency. To compare, open **Cost analysis** in the
-Azure portal for the same subscription and month and choose **Actual cost**. Reservations count in the month
-they were bought. Azure adds charges with a delay, so the current month and the first days after a month's
+Azure portal for the same subscription and month and choose **Actual cost**. The totals are the same. A single
+resource can cost more in bgm, by its share of [reservations](#reservations), which its page names. Azure adds charges with a delay, so the current month and the first days after a month's
 end still change.
 
 ## What is stored
 
 Costs are kept in `~/.local/state/bgm/costs` (or `$XDG_STATE_HOME/bgm/costs`), readable only by you: the IDs of
 resources and their amounts per month. A finished month is read once more after it has settled, five days into the
-next month, and never again. The days on which resources were deleted are kept there as well. Other months are read at most once a day, or when you press **↻ Refresh**, but not more
+next month, and never again. The days on which resources were deleted and the
+hours of reservations they used are kept there as well. Other months are read at most once a day, or when you press **↻ Refresh**, but not more
 than every 15 minutes. Delete the directory to start over.
 
 ## When something is missing

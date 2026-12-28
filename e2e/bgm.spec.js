@@ -108,19 +108,26 @@ test("what is no longer in Azure shares a row that opens into it", async ({ page
   await expect(rows(page)).toHaveCount(5);
 });
 
-test("reservations show what they cover, and a warning when the login may not read them", async ({ page }) => {
+test("reservations are in the cost of what used them, and a warning when the login may not read them", async ({ page }) => {
   await open(page, "demo-nonprod");
-  await rows(page).getByRole("link", { name: "Reservation" }).click();
+  // 923 from the bill and 54 of the 90 for the reservation: it used 1.2 of 2 machines. The total is still the bill's.
+  const aks = rows(page).filter({ has: page.getByRole("link", { name: "AKS" }) });
+  await expect(aks).toContainText("977");
+  await expect(aks).toContainText("€54 of last month from reservations");
+  await expect(page.locator("#tiles")).toContainText("2,153");
+  await rows(page).getByRole("link", { name: "Unused reservations" }).click();
+  await expect(page.locator("#tiles")).toContainText("36");
   const row = rows(page).filter({ hasText: "Standard_D4ds_v5" });
   await expect(row).toContainText("1 Year");
   await expect(row).toContainText("61%");
-  await expect(page.locator("#kind-notes")).toContainText("may be used by another one");
+  await expect(row).toContainText("paid €90 last month · 1.2 of 2 D4ds v5 used");
+  await expect(page.locator("#kind-notes")).toContainText("in the cost of the clusters and databases that used it");
   await expect(page.locator("#kind-notes")).not.toContainText("Reservations Reader");
   await page.getByRole("button", { name: "← All resources" }).click();
   await expect(page.locator("#kind-notes")).toBeEmpty();
 
   await open(page, "demo-prod");
-  await rows(page).getByRole("link", { name: "Reservation" }).click();
+  await rows(page).getByRole("link", { name: "Unused reservations" }).click();
   await expect(rows(page).filter({ hasText: "Standard_D8ds_v5" })).toContainText("3 Years");
   await expect(page.locator("#kind-notes")).toContainText("Reservations Reader");
 });
@@ -164,8 +171,9 @@ test("the report says what was spent and what changed", async ({ page }) => {
   await expect(report).toContainText("Azure cost report", { timeout: 15_000 });
   await expect(report).toContainText("The last 6 months cost €29,760 together");
   await expect(report).toContainText("demo-prod has the largest share of the subscriptions: 68%.");
+  await expect(report).toContainText("Reservations cost €400 in Nov 2026. €36 (9%) of that was not used");
   const part = (title) => report.locator("section").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
-  await expect(part("What changed").locator("tr").filter({ hasText: "aks-demo-test" }).first()).toContainText("+€138");
+  await expect(part("What changed").locator("tr").filter({ hasText: "aks-demo-test" }).first()).toContainText("+€125");
   await expect(part("Worth a look")).toContainText("Disks no node uses (1)");
   await expect(part("Worth a look")).toContainText("does not renew");
   await expect(part("Cost by kind").locator("tr.total")).toContainText("€29,760");
@@ -193,10 +201,10 @@ test("after the report every page has its own numbers", async ({ page }) => {
   await rows(page).filter({ hasText: "aks-demo-test" }).click();
   await expect(page.locator("#page-title")).toHaveText("aks-demo-test");
   // Last month, the month so far and six months, as in the chart below them.
-  await expect(page.locator("#tiles .v")).toHaveText(["€923", "€809", "€4,477", "€746"]);
-  await expect(page.locator("#item .chart b").nth(5)).toHaveText("€923");
+  await expect(page.locator("#tiles .v")).toHaveText(["€977", "€863", "€4,824", "€804"]);
+  await expect(page.locator("#item .chart b").nth(5)).toHaveText("€977");
   await page.getByRole("button", { name: "3 months" }).click();
-  await expect(page.locator("#tiles .v")).toHaveText(["€923", "€809", "€2,470", "€823"]);
+  await expect(page.locator("#tiles .v")).toHaveText(["€977", "€863", "€2,659", "€886"]);
 
   await pick(page, "demo-prod");
   await expect(page.locator("#tiles")).toContainText("3,353");

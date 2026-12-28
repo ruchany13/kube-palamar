@@ -264,6 +264,10 @@ func workbook(r Report, name func(string) string) []sheet {
 		head = append(head, bold(l.M(f)))
 		res.widths = append(res.widths, 20)
 	}
+	if v.Spread {
+		head = append(head, bold(l.T("From reservations")+p.unit()), bold(l.T("Paid for the reservation")+p.unit()))
+		res.widths = append(res.widths, 22, 26)
+	}
 	res.widths = append(res.widths, 14, 14, 44, 60)
 	res.table(append(head, say("Last charge"), say("Deleted on"), say("Type"), say("ID")))
 	for _, it := range items {
@@ -277,6 +281,16 @@ func workbook(r Report, name func(string) string) []sheet {
 		row := cells([]any{labels[it.Kind], it.Name, name(it.Subscription), it.ResourceGroup, it.Location, listed}, p.amounts(it.Cost))
 		for _, f := range facts {
 			row = append(row, factValue(l, it.fact(f)))
+		}
+		if v.Spread {
+			share, paid := any(nil), any(nil)
+			if it.Reserved != nil && p.known(p.months...) {
+				share = amount(p.sum(it.Reserved))
+			}
+			if it.Reservation != nil && p.known(p.months...) {
+				paid = amount(p.sum(it.Reservation.Paid))
+			}
+			row = append(row, share, paid)
 		}
 		charged, deleted := "", ""
 		if !it.Listed && it.Kind != kindUnassigned {

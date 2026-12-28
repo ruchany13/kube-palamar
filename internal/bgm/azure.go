@@ -108,6 +108,7 @@ type Backend interface {
 	// NodePools is the usage of a cluster by the name of its node pools.
 	NodePools(ctx context.Context, clusterID string, from, to time.Time) (map[string]PoolUsage, error)
 	Reservations(ctx context.Context) ([]Reservation, error)
+	Covered(ctx context.Context, subscription string, first, last time.Time) ([]Covered, error)
 	Products(ctx context.Context, subscription string, first, last time.Time) (map[string]string, error)
 	// Deletions are those of the last days, by lowercase ID; Deleted looks further back for one resource and
 	// returns the zero time when nothing is known.

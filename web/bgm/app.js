@@ -292,7 +292,7 @@ function renderKinds() {
     class: sub ? "child" : "",
     click: openRow(kindHash(k.key)),
     cells: [h("td", {}, h("a", { class: "link", href: kindHash(k.key) }, M(k.label)),
-      h("div", { class: "about" }, M(k.group))),
+      h("div", { class: "about" }, [M(k.group), fromReservations(k)].filter(Boolean).join(" · "))),
     { n: k.count || "—" }, ...row(k.cost, true)],
   });
   // Kinds that cost nothing in any month shown share a row. A month that is not read yet may still have a cost.
@@ -333,6 +333,18 @@ const badges = (i) => [
 
 const factValue = (v) => (/^[\d.]+%$/.test(v) ? percent(v.slice(0, -1)) : M(v));
 
+/** The share of reservations in a cost, for the line under a name. */
+function fromReservations(x) {
+  const v = x.reserved?.[cols().last] || 0;
+  return S.data.spread && ready(cols().last) && v >= 0.5 ? T`${money(v)} of last month from reservations` : "";
+}
+/** An order: what was paid, and how many of that size were used on average. */
+function orderUse(i) {
+  const r = i.reservation, m = cols().last;
+  if (!r || !r.bought[m]) return "";
+  return T`paid ${money(r.paid[m])} last month · ${num(r.used[m], "")} of ${num(r.bought[m], "")} ${r.meter} used`;
+}
+
 /** What a resource is, in one line under its name. */
 function summary(i) {
   const plain = ["Namespace", "Cluster", "Size", "SKU", "Term"], left = ["Disk", "Node resource group", "Reservation", "Applies to"];
@@ -342,7 +354,7 @@ function summary(i) {
     if (d.name === "High availability") return d.value === "Disabled" ? T("no high availability") : T`high availability: ${d.value}`;
     return `${M(d.name)}: ${factValue(d.value)}`;
   });
-  return [several() ? subName(i.subscription) : "", ...(list.length ? list : [i.resource_group])].filter(Boolean).join(" · ");
+  return [orderUse(i), several() ? subName(i.subscription) : "", ...(list.length ? list : [i.resource_group]), fromReservations(i)].filter(Boolean).join(" · ");
 }
 
 /** The months as small columns: the shape at a glance, the amounts in the tooltip and on the resource's own page. */
@@ -407,13 +419,20 @@ function renderItems(kind) {
 // ---- one resource -------------------------------------------------------------
 const card = (name, ...children) => h("section", { class: "card" }, h("h3", {}, name), ...children);
 
+/** Under the chart: which part of it the portal shows at the reservation instead. */
+function reservedNote(i) {
+  const note = i.reservation ? T("The columns are the part that nothing used. The rest is in the cost of what used it.") + (orderUse(i) ? ` ${M("Last month")}: ${orderUse(i)}.` : "")
+    : fromReservations(i) ? `${fromReservations(i)}. ${T("Azure's portal shows this part at the reservation, not here.")}` : "";
+  return note ? h("p", { class: "muted" }, note) : "";
+}
+
 function renderItem(i) {
   const facts = [...i.details.map((d) => [M(d.name), factValue(d.value)]), [T("Subscription"), several() ? subName(i.subscription) : ""], [T("Resource group"), i.resource_group], [T("Location"), i.location], [T("Type"), i.type],
     ...(i.listed || i.kind === "unassigned" ? [] : [[T("Deleted on"), i.deleted ? dayName(i.deleted) : T("not known")], [T("Last charge"), monthName(S.data.months[lastCharge(i.cost)])]])].filter(([, v]) => v);
   const id = i.id.startsWith("/") ? i.id : "";
   $("#item").replaceChildren(
     h("div", { class: "cards" },
-      h("div", {}, card(T("Cost per month"), chart(i.cost)), ...(i.usage && !i.pools ? [usageCard(i)] : [])),
+      h("div", {}, card(T("Cost per month"), chart(i.cost), reservedNote(i)), ...(i.usage && !i.pools ? [usageCard(i)] : [])),
       card(T("Properties"), h("dl", { class: "kv" }, facts.map(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]).flat()),
         id && h("details", { class: "id" }, h("summary", {}, T("Azure resource ID")), h("p", {}, id),
           h("button", { class: "btn sm", onclick: (e) => copy(e.target, id) }, T("Copy"))))),
@@ -479,7 +498,7 @@ function poolLines(p, key) {
   const amountOf = (list) => (list.length > 2 * p.nodes && p.listed ? T`${list.length} disks in ${read} months, most of nodes that are gone` : T`${list.length} disks in ${read} months`);
   const show = "old " + key, on = S.open.has(show);
   return [
-    ...sets.filter((x) => !earlier.includes(x)).map((x) => row(T("Machines"), [muted(x.name), x.listed ? "" : goneBadge(x)], x.cost)),
+    ...sets.filter((x) => !earlier.includes(x)).map((x) => row(T("Machines"), [muted([x.name, fromReservations(x)].filter(Boolean).join(" · ")), x.listed ? "" : goneBadge(x)], x.cost)),
     ...(own.length ? [row(T("Disks of the nodes"), muted(amountOf(own), DISKS), addUp(own))] : []),
     ...p.parts.filter((x) => x.label !== SCALE_SET && x.label !== DISK).map((x) => row(x.name, x.listed ? "" : goneBadge(x), x.cost)),
     ...(old.length ? [row(h("button", { class: "link", "aria-expanded": String(on), title: EARLIER }, T`${on ? "▾" : "▸"} Earlier scale sets (${old.length})`), "",
@@ -513,12 +532,13 @@ function poolsCard(i) {
       ...load(p), wide && h("td", {}, spark(p.cost)), ...partAmounts(p.cost)),
     ...(on ? poolLines(p, key) : [])];
   });
-  const reserved = S.data.kinds.some((k) => k.key === "reservation");
+  const reserved = !S.data.spread && S.data.kinds.some((k) => k.key === "reservation");
   return card(T("Node pools"),
     u.error ? h("div", { class: "note err" }, T`Nodes, CPU and memory could not be read: ${M(u.error)}`) : "",
     h("div", { class: "scroll" }, h("table", { class: "grid parts pools" }, h("thead", {}, h("tr", {}, h("th", {}, T("Pool")), h("th", {}, u.days ? T`Nodes, ${u.days} days` : T("Nodes")), h("th", {}, "CPU"), h("th", {}, T("Memory")),
       wide && h("th", {}, T("Per month")), ...partHeads())), h("tbody", {}, body))),
     h("p", { class: "muted" }, T("CPU and memory: the bar is the average of the pool's nodes, the mark the highest value of one node. The values are Azure's and can pass 100%."),
+      S.data.spread && fromReservations(i) ? T(" The machines include their share of the reservations that cover them.") : "",
       reserved ? [T(" Nodes that a reservation covers cost little or nothing here. The reservation has "), h("a", { href: kindHash("reservation") }, T("a row of its own")), "."] : ""));
 }
 
@@ -679,7 +699,7 @@ function renderReport() {
       h("li", {}, T("The amounts are the actual cost, as in the Azure portal's Cost analysis with the view set to Actual cost. Azure adds charges with a delay of up to a day or two.")),
       h("li", {}, T`${name(c.cur)} is not finished. It is in no total and no average.`),
       wide && h("li", {}, T("A resource younger than the period counts as zero in the months before it, so its average is lower than what it costs per month today.")),
-      h("li", {}, T("A reservation is a cost of its own. What it covers costs little or nothing where it is used.")),
+      h("li", {}, r.spread ? T("The price of a reservation is in the cost of what used it, by the hours Azure bills. Only what nothing used is a cost of its own. The total is that of the bill.") : T("A reservation is a cost of its own. What it covers costs little or nothing where it is used.")),
       h("li", {}, T("Deleted and probably deleted: Azure still has a cost for the resource in these months but does not list it any more.")),
       h("li", {}, T("The Excel file has every resource, also those without a cost, and every deleted disk.")))));
 }

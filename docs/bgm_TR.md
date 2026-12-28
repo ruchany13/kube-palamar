@@ -98,20 +98,36 @@ autoscaler scale set'i değiştirmez. Pool silinip yeniden oluşturulduysa önce
 scale set'ler** satırındadır.
 **Node diskleri** satırındaki sayı şu an var olan diskleri değil, okunan aylarda ücreti yazılan bütün diskleri sayar: her
 yeni node kendi OS diskiyle gelir, autoscaler ve sürüm yükseltmeleri de node'ları yeniler.
-Rezervasyonun karşıladığı node'lar burada çok az tutar ya da hiç tutmaz, çünkü rezervasyon ayrı bir maliyettir.
+Makinelerin maliyetine, onları karşılayan [rezervasyonlardan](#rezervasyonlar) düşen pay dahildir.
 
 PostgreSQL flexible server'larda son 30 günün CPU, bellek,
 disk ve bağlantı değerleri de görünür: ortalama (çubuk) ve herhangi bir saatteki en yüksek değer (çizgi).
 
 ## Rezervasyonlar
 
-Rezervasyonun ücreti tek bir aboneliğe yazılır, ama indirimini tenant'taki başka bir abonelik kullanıyor olabilir.
+Rezervasyon, bir makine ya da veritabanı türünü bir ya da üç yıl kullanacağınıza dair Azure'a verdiğiniz sözdür;
+karşılığında daha düşük fiyat ödersiniz. Ücreti kullansanız da kullanmasanız da her ay alınır, karşıladığı kaynaklar ise
+sıfır tutar. Bu yüzden portalda cluster ucuz, rezervasyon pahalı görünür.
+
+bgm ücreti kullanıldığı yere yazar. Azure, her kaynağın bir rezervasyonu kaç saat kullandığını faturada bildirir; bgm
+aylık ücreti bu saatlere böler. Böylece cluster, node pool ya da veritabanı gerçek maliyetiyle görünür, yanında bunun ne
+kadarının rezervasyondan geldiği yazar. Hiçbir kaynağın kullanmadığı kısım **Kullanılmayan rezervasyon** satırında kalır:
+bu, boşa ödenen paradır.
+
+- Hiçbir tutar eklenmez ya da kaybolmaz. Genel toplam da aboneliklerin toplamları da faturadakiyle aynıdır.
+- Bir VM boyutunun rezervasyonu önce kendi boyutunu, sonra aynı serinin diğer boyutlarını çekirdek sayısına göre karşılar.
+- Ücreti bir abonelik öderken başka bir abonelik kullanıyor olabilir. Kullanıldığı yerde görmek için ikisini birlikte
+  açın. Tek abonelikte, diğerlerinin kullandığı kısım kullanılmamış sayılır.
+- Bütün yılların ücreti peşin ödenmişse bölünmez, çünkü o ücret tek bir aya ait değildir. Henüz tek aylık ödemesi olan
+  rezervasyon da bölünmez.
+- Bitmemiş ayda kullanılmayan kısım bir iki günlük fazla görünür, çünkü Azure kullanımı gecikmeli bildirir.
+
 Azure rezervasyonları kaynak olarak listelemez; bgm maliyetlerde bulduğu siparişleri gösterir. Neyi kapsadıkları ve
 süreleri faturadan gelir, ek rol gerektirmez.
 
 Adet, bitiş tarihi, yenileme ve son 7 ile 30 günde ne kadarının kullanıldığı için tenant'ta **Reservations Reader**
 rolü ya da rezervasyon siparişinde Reader gerekir. Bu rolü orada Reservations Administrator veya User Access
-Administrator olan biri verebilir. Rol yoksa **Rezervasyon** sayfası neyin eksik olduğunu yazar, kalan her şey çalışır.
+Administrator olan biri verebilir. Rol yoksa **Kullanılmayan rezervasyon** sayfası neyin eksik olduğunu yazar, kalan her şey çalışır.
 
 ## Rapor
 
@@ -143,15 +159,16 @@ Dosyalarda kaynaklarınızın adları, ID'leri ve maliyetleri bulunur; kime gön
 ## Rakamlar doğru mu?
 
 bgm, vergiler hariç *gerçek maliyeti* (actual cost) fatura para biriminde gösterir. Karşılaştırmak için Azure
-portalında aynı abonelik ve ay için **Cost analysis**'i açıp **Actual cost**'u seçin. Rezervasyonlar satın
-alındıkları aya yazılır. Azure ücretleri gecikmeli ekler; içinde bulunulan ay ve biten ayın ilk günleri bu
+portalında aynı abonelik ve ay için **Cost analysis**'i açıp **Actual cost**'u seçin. Toplamlar aynıdır. Tek bir
+kaynak, [rezervasyonlardan](#rezervasyonlar) düşen payı kadar bgm'de daha pahalı görünebilir; sayfasında bu pay yazar. Azure ücretleri gecikmeli ekler; içinde bulunulan ay ve biten ayın ilk günleri bu
 yüzden değişebilir.
 
 ## Ne saklanır
 
 Maliyetler `~/.local/state/bgm/costs` (ya da `$XDG_STATE_HOME/bgm/costs`) altında, yalnızca sizin okuyabileceğiniz
 şekilde tutulur: kaynakların ID'leri ve aylık tutarları. Biten bir ay, sonraki ayın beşinci gününden sonra son bir
-kez okunur, bir daha okunmaz. Kaynakların silindiği günler de burada tutulur. Diğer aylar günde en fazla bir kez ya da **↻ Yenile**'ye basınca okunur, ama 15 dakikadan
+kez okunur, bir daha okunmaz. Kaynakların silindiği günler ve kullandıkları
+rezervasyon saatleri de burada tutulur. Diğer aylar günde en fazla bir kez ya da **↻ Yenile**'ye basınca okunur, ama 15 dakikadan
 sık okunmaz. Baştan başlamak için klasörü silin.
 
 ## Bir şey eksikse

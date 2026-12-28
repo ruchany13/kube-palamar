@@ -161,6 +161,9 @@ type fakeBackend struct {
 	productErr     error
 	productsAsked  []string
 
+	covered      map[string][]Covered // by month
+	coveredAsked []string
+	coveredErr   error
 	recent       map[string]time.Time
 	deleted      map[string]time.Time
 	deletedAsked []string
@@ -206,6 +209,12 @@ func (f *fakeBackend) Products(_ context.Context, _ string, first, last time.Tim
 	return f.products, f.productErr
 }
 
+func (f *fakeBackend) Covered(_ context.Context, _ string, first, _ time.Time) ([]Covered, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.coveredAsked = append(f.coveredAsked, first.Format("2006-01"))
+	return f.covered[first.Format("2006-01")], f.coveredErr
+}
 func (f *fakeBackend) Deletions(context.Context, string) (map[string]time.Time, error) {
 	return f.recent, nil
 }

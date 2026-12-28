@@ -23,7 +23,9 @@ type Part struct {
 	Listed bool `json:"listed"`
 	// Deleted is when it was deleted, if Azure still said so.
 	Deleted *time.Time `json:"deleted,omitempty"`
-	id      string     // lowercase
+	// Reserved is the part of Cost that is its share of reservations.
+	Reserved []float64 `json:"reserved,omitempty"`
+	id       string    // lowercase
 }
 
 // Item is one resource, or one group of charges without a resource.
@@ -41,6 +43,10 @@ type Item struct {
 	Listed        bool      `json:"listed"`
 	Usage         bool      `json:"usage"` // GET api/usage has metrics for it
 	Subscription  string    `json:"subscription"`
+	// Reserved is the part of Cost that is its share of reservations.
+	Reserved []float64 `json:"reserved,omitempty"`
+	// Reservation is set for an order whose price was handed on; its Cost is then what nothing used.
+	Reservation *Reserved `json:"reservation,omitempty"`
 	// Deleted is when it was deleted, if Azure still said so.
 	Deleted *time.Time `json:"deleted,omitempty"`
 }
@@ -53,8 +59,9 @@ type KindRow struct {
 	Count    int       `json:"count"`    // resources that exist
 	Unlisted int       `json:"unlisted"` // charges whose resource does not exist any more
 	Cost     []float64 `json:"cost"`
-	Info     string    `json:"info,omitempty"`    // what to know about the kind
-	Warning  string    `json:"warning,omitempty"` // what could not be read about it
+	Reserved []float64 `json:"reserved,omitempty"` // the part of Cost that is its share of reservations
+	Info     string    `json:"info,omitempty"`     // what to know about the kind
+	Warning  string    `json:"warning,omitempty"`  // what could not be read about it
 }
 
 func (i *Item) detail(name, value string) {
