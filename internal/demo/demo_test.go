@@ -36,7 +36,7 @@ func start(t *testing.T) *client {
 func (c *client) call(status int, method, path, body, confirm string, out any) {
 	c.t.Helper()
 	r := httptest.NewRequest(method, "http://127.0.0.1"+path, strings.NewReader(body))
-	for _, tool := range []string{"X-HFM", "X-KVM"} {
+	for _, tool := range []string{"X-HFM", "X-KVM", "X-BGM"} {
 		r.Header.Set(tool, "1")
 		if confirm != "" {
 			r.Header.Set(tool+"-Confirm", confirm)
@@ -313,5 +313,70 @@ func TestEditedFilesAreKept(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "helmfile.yaml.gotmpl")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestBudget(t *testing.T) {
+	c := start(t)
+	type view struct {
+		Loading bool
+		Error   string
+		Notes   []string
+		Months  []struct{ State, Error string }
+		Kinds   []struct {
+			Key             string
+			Count, Unlisted int
+			Cost            []float64
+		}
+		Items []struct{ Name, Kind string }
+	}
+	read := func(sub string) view {
+		var v view
+		for i := 0; i < 500; i++ {
+			v = view{}
+			c.call(200, "GET", "/bgm/api/inventory?subscription="+sub, "", "", &v)
+			if !v.Loading {
+				return v
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("the inventory did not finish")
+		return v
+	}
+	v := read("00000000-0000-0000-0000-000000000001")
+	if v.Error != "" || len(v.Notes) != 0 || len(v.Months) != 7 {
+		t.Fatalf("%+v", v)
+	}
+	// Every amount of budget.yaml is on the page, once.
+	b, err := loadBudget("data/budget.yaml", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for m := range v.Months {
+		want, got := 0.0, 0.0
+		for _, r := range append(b.file.Subscriptions[0].Resources, b.file.Subscriptions[0].Charges...) {
+			if m < len(r.Cost) {
+				want += r.Cost[m]
+			}
+		}
+		for _, k := range v.Kinds {
+			got += k.Cost[m]
+		}
+		if d := want - got; d > 1e-6 || d < -1e-6 {
+			t.Errorf("month %d: %v on the page, %v in the file", m, got, want)
+		}
+	}
+	counts := map[string][2]int{}
+	for _, k := range v.Kinds {
+		counts[k.Key] = [2]int{k.Count, k.Unlisted}
+	}
+	for key, want := range map[string][2]int{"aks": {1, 0}, "pvc": {4, 1}, "postgresql": {2, 0}, "vnet": {2, 0}, "vm": {0, 1}, "disk": {0, 0}} {
+		if counts[key] != want {
+			t.Errorf("%s: %v, want %v", key, counts[key], want)
+		}
+	}
+	v = read("00000000-0000-0000-0000-000000000003")
+	if len(v.Kinds) != 2 || v.Months[0].State != "error" {
+		t.Errorf("without cost access: %+v", v)
 	}
 }

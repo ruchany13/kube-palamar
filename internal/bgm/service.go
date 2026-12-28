@@ -1,0 +1,283 @@
+package bgm
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ruchany13/kube-palamar/internal/core/keyvault"
+	"github.com/ruchany13/kube-palamar/internal/core/server"
+)
+
+// Month is one cost column.
+type Month struct {
+	Key     string     `json:"key"` // 2026-11
+	Current bool       `json:"current"`
+	State   string     `json:"state"` // loading, ok, error
+	Error   string     `json:"error,omitempty"`
+	Fetched *time.Time `json:"fetched"`
+}
+
+// View is everything the pages show of a subscription. It is served while costs are still being read.
+type View struct {
+	Subscription string    `json:"subscription"`
+	Loading      bool      `json:"loading"`
+	Error        string    `json:"error,omitempty"` // the resources could not be read
+	Notes        []string  `json:"notes"`
+	Currency     string    `json:"currency"`
+	Months       []Month   `json:"months"`
+	Kinds        []KindRow `json:"kinds"`
+	Items        []*Item   `json:"items"`
+}
+
+// scan is one reading of a subscription.
+type scan struct {
+	mu        sync.Mutex
+	started   time.Time
+	resources []Resource
+	listed    bool
+	err       string
+	volumes   map[string]Volume
+	notes     []string
+	first     []time.Time
+	months    []Month
+	costs     []*MonthCost
+	done      bool
+}
+
+// Service reads subscriptions in the background and keeps the last reading of each.
+type Service struct {
+	backend Backend
+	kube    *Kube
+	cache   cache
+	now     func() time.Time
+	mu      sync.Mutex
+	scans   map[string]*scan
+	usage   map[string]Usage
+}
+
+// NewService keeps costs under dir.
+func NewService(b Backend, k *Kube, dir string) *Service {
+	return &Service{backend: b, kube: k, cache: cache{dir}, now: time.Now, scans: map[string]*scan{}, usage: map[string]Usage{}}
+}
+
+const (
+	scanTimeout = 20 * time.Minute
+	rescanAfter = 6 * time.Hour
+	usageFor    = time.Hour
+)
+
+func message(err error) string { return keyvault.HTTPError(err).Error() }
+
+// Inventory returns what is known now, and starts reading when nothing is, when it is old or on refresh.
+func (s *Service) Inventory(subscription string, refresh bool) View {
+	s.mu.Lock()
+	sc := s.scans[subscription]
+	if sc == nil || (sc.finished() && (refresh || s.now().Sub(sc.started) > rescanAfter)) {
+		sc = s.start(subscription, refresh)
+		s.scans[subscription] = sc
+	}
+	s.mu.Unlock()
+	return sc.view(subscription)
+}
+
+func (sc *scan) finished() bool {
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	return sc.done
+}
+
+func (s *Service) start(subscription string, refresh bool) *scan {
+	now := s.now()
+	sc := &scan{started: now, first: monthStarts(now)}
+	sc.costs = make([]*MonthCost, len(sc.first))
+	for i, f := range sc.first {
+		sc.months = append(sc.months, Month{Key: f.Format("2006-01"), Current: i == len(sc.first)-1, State: "loading"})
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), scanTimeout)
+		defer cancel()
+		var wg sync.WaitGroup
+		wg.Add(3)
+		go func() {
+			defer wg.Done()
+			res, err := s.backend.Resources(ctx, subscription)
+			sc.mu.Lock()
+			defer sc.mu.Unlock()
+			sc.resources, sc.listed = res, true
+			if err != nil {
+				sc.err = message(err)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			v, notes := s.kube.Volumes()
+			sc.mu.Lock()
+			defer sc.mu.Unlock()
+			sc.volumes, sc.notes = v, append(sc.notes, notes...)
+		}()
+		go func() {
+			defer wg.Done()
+			s.readCosts(ctx, sc, subscription, refresh)
+		}()
+		wg.Wait()
+		sc.mu.Lock()
+		sc.done = true
+		sc.mu.Unlock()
+	}()
+	return sc
+}
+
+// readCosts fills the months one after another: the last finished one, the current one, then backwards.
+func (s *Service) readCosts(ctx context.Context, sc *scan, subscription string, refresh bool) {
+	n := len(sc.first)
+	order := []int{n - 2, n - 1}
+	for i := n - 3; i >= 0; i-- {
+		order = append(order, i)
+	}
+	set := func(i int, m *savedMonth, err string) {
+		sc.mu.Lock()
+		defer sc.mu.Unlock()
+		if m != nil {
+			fetched := m.Fetched
+			sc.costs[i], sc.months[i].Fetched, sc.months[i].State = &m.MonthCost, &fetched, "ok"
+			if err != "" {
+				sc.notes = append(sc.notes, fmt.Sprintf("%s is from %s; reading it again failed: %s",
+					sc.months[i].Key, fetched.Local().Format("2006-01-02 15:04"), err))
+			}
+			return
+		}
+		sc.months[i].State, sc.months[i].Error = "error", err
+	}
+	failed := "" // a reason that applies to every month, so the others are not tried
+	for _, i := range order {
+		saved := s.cache.load(subscription, sc.first[i])
+		if saved.usable(sc.first[i], s.now(), refresh) {
+			set(i, saved, "")
+			continue
+		}
+		if failed != "" {
+			set(i, saved, failed)
+			continue
+		}
+		last := sc.first[i].AddDate(0, 1, -1)
+		if i == n-1 {
+			last = s.now().UTC()
+		}
+		cost, err := s.backend.Costs(ctx, subscription, sc.first[i], last)
+		if err != nil {
+			msg := message(err)
+			var throttled *Throttled
+			status := server.StatusOf(keyvault.HTTPError(err), 0)
+			switch {
+			case status == http.StatusForbidden:
+				msg = "Costs need the Cost Management Reader role on the subscription. " + msg
+				failed = msg
+			case status == http.StatusUnauthorized || errors.As(err, &throttled) || ctx.Err() != nil:
+				failed = msg
+			}
+			set(i, saved, msg)
+			continue
+		}
+		m := savedMonth{Fetched: s.now().UTC(), MonthCost: cost}
+		if err := s.cache.save(subscription, sc.first[i], m); err != nil {
+			fmt.Fprintf(os.Stderr, "bgm: costs are not kept: %v\n", err)
+		}
+		set(i, &m, "")
+	}
+}
+
+func (sc *scan) view(subscription string) View {
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	v := View{Subscription: subscription, Loading: !sc.done, Error: sc.err, Notes: append([]string{}, sc.notes...),
+		Months: append([]Month{}, sc.months...), Kinds: []KindRow{}, Items: []*Item{}}
+	if !sc.listed || sc.err != "" {
+		return v
+	}
+	costs := append([]*MonthCost{}, sc.costs...)
+	for i, c := range costs {
+		if c == nil || c.Currency == "" {
+			continue
+		}
+		if v.Currency == "" {
+			v.Currency = c.Currency
+		} else if c.Currency != v.Currency {
+			// The billing currency changed: months in another one cannot be added to the rest.
+			v.Months[i].State, v.Months[i].Error = "error", "This month was billed in "+c.Currency+"."
+			costs[i] = nil
+		}
+	}
+	v.Kinds, v.Items = group(sc.resources, sc.volumes, costs)
+	return v
+}
+
+// Metric is one line of a resource's usage.
+type Metric struct {
+	Label string `json:"label"`
+	Unit  string `json:"unit"`
+	Stat
+}
+
+// Usage is how much of a resource was used.
+type Usage struct {
+	Days    int       `json:"days"`
+	At      time.Time `json:"at"`
+	Metrics []Metric  `json:"metrics"`
+}
+
+const usageDays = 30
+
+var postgresMetrics = []struct{ name, label, unit string }{
+	{"cpu_percent", "CPU", "%"},
+	{"memory_percent", "Memory", "%"},
+	{"storage_percent", "Storage", "%"},
+	{"active_connections", "Connections", ""},
+}
+
+// Usage reads the metrics of a resource of the subscription's inventory. Only IDs Azure listed are
+// accepted: the ID becomes part of a request that carries the user's token.
+func (s *Service) Usage(ctx context.Context, subscription, id string) (Usage, error) {
+	s.mu.Lock()
+	sc := s.scans[subscription]
+	cached, ok := s.usage[strings.ToLower(id)]
+	s.mu.Unlock()
+	known := ""
+	if sc != nil {
+		sc.mu.Lock()
+		for _, r := range sc.resources {
+			if strings.EqualFold(r.ID, id) && strings.EqualFold(r.Type, typePostgres) {
+				known = r.ID
+			}
+		}
+		sc.mu.Unlock()
+	}
+	if known == "" {
+		return Usage{}, server.NotFound("No PostgreSQL server with this ID in the subscription.")
+	}
+	now := s.now()
+	if ok && now.Sub(cached.At) < usageFor {
+		return cached, nil
+	}
+	names := make([]string, len(postgresMetrics))
+	for i, m := range postgresMetrics {
+		names[i] = m.name
+	}
+	stats, err := s.backend.Metrics(ctx, known, names, now.AddDate(0, 0, -usageDays), now)
+	if err != nil {
+		return Usage{}, err
+	}
+	u := Usage{Days: usageDays, At: now}
+	for _, m := range postgresMetrics {
+		u.Metrics = append(u.Metrics, Metric{Label: m.label, Unit: m.unit, Stat: stats[m.name]})
+	}
+	s.mu.Lock()
+	s.usage[strings.ToLower(id)] = u
+	s.mu.Unlock()
+	return u, nil
+}

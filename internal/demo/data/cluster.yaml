@@ -37,6 +37,10 @@ contexts:
     crds:
       gateways.demo.example.com: v1.5.1 # routes.demo.example.com is missing: the diff adds it
     vaults: [kv-demo-test-01, kv-demo-stage-01]
+    volumes:
+      - {claim: data-kafka-0, namespace: shop-test, phase: Bound, disk: /subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/MC_rg-demo-test_aks-demo-test_westeurope/providers/Microsoft.Compute/disks/pvc-0a1}
+      - {claim: data-old-search-0, namespace: shop-stage, phase: Released, disk: /subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/MC_rg-demo-test_aks-demo-test_westeurope/providers/Microsoft.Compute/disks/pvc-0a3}
+      - {claim: reports, namespace: shop-test, phase: Bound, disk: /subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-demo-test/providers/Microsoft.Compute/disks/disk-imported}
     external_secrets:
       - {namespace: shop-test, name: shop-api, target: shop-api-secrets, keys: [shop-test--api--ConnectionStrings--Default, shop-test--api--Stripe--ApiKey]}
       - {namespace: shop-test, name: shared, target: shared-secrets, regexp: ^shop-test--common--}

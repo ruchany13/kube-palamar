@@ -175,7 +175,7 @@ type Helmfile struct {
 type Config struct {
 	Port  int      `yaml:"port,omitempty" json:"-"`
 	Hosts []string `yaml:"hosts,omitempty" json:"-"`
-	// Tools are the tools palamar shows (hfm, kvm, pgp); none listed means all of them.
+	// Tools are the tools palamar shows (hfm, kvm, pgp, bgm); none listed means all of them.
 	Tools    []string `yaml:"tools,omitempty" json:"tools"`
 	Products Products `yaml:"products,omitempty" json:"products"`
 	Keyvault Keyvault `yaml:"keyvault,omitempty" json:"keyvault"`
