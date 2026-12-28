@@ -1,4 +1,4 @@
-// palamar-demo is palamar's hfm and kvm on made-up data, for trying the pages and testing against a running
+// palamar-demo is palamar's hfm, kvm and bgm on made-up data, for trying the pages and testing against a running
 // server without a cluster or Azure. It is a development tool and is not part of the releases.
 package main
 
@@ -31,7 +31,7 @@ func realMain() int {
 	}()
 	return cli.Main(cli.Spec{
 		Prog:        "palamar-demo",
-		Description: "hfm and kvm on made-up data; no cluster or Azure needed",
+		Description: "hfm, kvm and bgm on made-up data; no cluster or Azure needed",
 		Title:       "palamar-demo",
 		Daemon:      daemon.New("palamar-demo", 30*time.Second),
 		DefaultPort: defaultPort,

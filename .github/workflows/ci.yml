@@ -78,7 +78,7 @@ jobs:
           code=0; ./palamar status || code=$?
           [ "$code" -eq 3 ] || { echo "status after stop: $code, want 3"; exit 1; }
 
-  # The hfm and kvm pages in a real browser, on palamar-demo's made-up data.
+  # The hfm, kvm and bgm pages in a real browser, on palamar-demo's made-up data.
   browser:
     runs-on: ubuntu-latest
     steps:
@@ -127,5 +127,5 @@ jobs:
           ./palamar_0.0.0-ci_linux_amd64/palamar version | grep -Fx "palamar v0.0.0-ci"
           test -f palamar_0.0.0-ci_windows_amd64/palamar.exe
           for d in palamar_0.0.0-ci_*_amd64; do
-            for f in LICENSE README.md palamar.yaml docs/hfm.md docs/kvm.md docs/pgp.md docs/mcp.md; do test -f "$d/$f"; done
+            for f in LICENSE README.md palamar.yaml docs/hfm.md docs/kvm.md docs/pgp.md docs/bgm.md docs/mcp.md; do test -f "$d/$f"; done
           done
