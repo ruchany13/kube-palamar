@@ -25,8 +25,9 @@ const (
 
 func testResources() []Resource {
 	return []Resource{
-		{ID: rg + "Microsoft.ContainerService/managedClusters/aks", Name: "aks", Type: "microsoft.containerservice/managedclusters", ResourceGroup: "rg", NodeGroup: "MC_rg_aks"},
-		{ID: node + "Microsoft.Compute/virtualMachineScaleSets/pool", Name: "pool", Type: "Microsoft.Compute/virtualMachineScaleSets", ResourceGroup: "mc_rg_aks"},
+		{ID: rg + "Microsoft.ContainerService/managedClusters/aks", Name: "aks", Type: "microsoft.containerservice/managedclusters", ResourceGroup: "rg", NodeGroup: "MC_rg_aks",
+			NodePools: []AgentPool{{Name: "apps", VM: "D4", Count: 2, Autoscale: true, Min: 2, Max: 6}}},
+		{ID: node + "Microsoft.Compute/virtualMachineScaleSets/pool", Name: "pool", Type: "Microsoft.Compute/virtualMachineScaleSets", ResourceGroup: "mc_rg_aks", NodePool: "apps", Capacity: 3},
 		{ID: node + "Microsoft.Compute/disks/pvc-1", Name: "pvc-1", Type: "Microsoft.Compute/disks", ResourceGroup: "MC_rg_aks", PVC: "data-0", PVCNamespace: "shop", DiskGB: 128},
 		{ID: rg + "Microsoft.Compute/disks/byhand", Name: "byhand", Type: "Microsoft.Compute/disks", ResourceGroup: "rg"},
 		{ID: rg + "Microsoft.Compute/disks/plain", Name: "plain", Type: "Microsoft.Compute/disks", ResourceGroup: "rg"},
@@ -92,7 +93,7 @@ func TestGroupPutsEveryChargeInOneRow(t *testing.T) {
 		count, unlisted int
 		cost            float64
 	}{kindAKS: {1, 0, 363}, kindPVC: {2, 1, 31}, "disk": {1, 0, 0}, kindPostgres: {2, 1, 151}, "vnet": {1, 0, 0},
-		kindUnassigned: {0, 0, 23}, "microsoft.security/pricings": {0, 1, 15}} {
+		kindUnassigned: {0, 0, 23}, "microsoft.security/pricings": {1, 0, 15}} {
 		if r := row(rows, key); r.Count != w.count || r.Unlisted != w.unlisted || math.Abs(r.Cost[1]-w.cost) > 1e-9 {
 			t.Errorf("%s: %+v, want %+v", key, r, w)
 		}
@@ -112,6 +113,17 @@ func TestGroupPutsEveryChargeInOneRow(t *testing.T) {
 	}
 	if pg := find(items, "pg1"); pg.Cost[1] != 111 || !pg.Usage {
 		t.Errorf("%+v", pg)
+	}
+}
+
+func TestKindsOutsideTheSubscription(t *testing.T) {
+	month := &MonthCost{Rows: []CostRow{
+		{"/providers/microsoft.capacity/reservationorders/r1", "microsoft.capacity/reservationorders", 40},
+		{strings.ToLower(rg + "Microsoft.SaaS/resources/queue"), "", 5},
+	}}
+	rows, _ := group(nil, nil, []*MonthCost{month})
+	if len(rows) != 2 || rows[0].Label != "Reservation" || rows[0].Count != 1 || rows[0].Unlisted != 0 || rows[1].Label != "Marketplace SaaS" {
+		t.Errorf("%+v", rows)
 	}
 }
 
@@ -141,6 +153,13 @@ type fakeBackend struct {
 	asked     []string // months, in order
 	metrics   int
 	costErr   func(month string) error
+
+	charges        []CostRow // in every month, besides pg1
+	reservations   []Reservation
+	reservationErr error
+	products       map[string]string
+	productErr     error
+	productsAsked  []string
 }
 
 func (f *fakeBackend) Subscriptions(context.Context) ([]Subscription, error) {
@@ -156,12 +175,30 @@ func (f *fakeBackend) Costs(_ context.Context, _ string, first, last time.Time) 
 			return MonthCost{}, err
 		}
 	}
-	return MonthCost{Currency: "EUR", Rows: []CostRow{{ID: strings.ToLower(rg + "Microsoft.DBforPostgreSQL/flexibleServers/pg1"), Cost: 10}}}, nil
+	return MonthCost{Currency: "EUR", Rows: append([]CostRow{{ID: strings.ToLower(rg + "Microsoft.DBforPostgreSQL/flexibleServers/pg1"), Cost: 10}}, f.charges...)}, nil
 }
 func (f *fakeBackend) Metrics(context.Context, string, []string, time.Time, time.Time) (map[string]Stat, error) {
+	f.mu.Lock()
 	f.metrics++
+	f.mu.Unlock()
 	v := 5.0
 	return map[string]Stat{"cpu_percent": {Average: &v, Peak: &v}}, nil
+}
+
+func (f *fakeBackend) NodePools(context.Context, string, time.Time, time.Time) (map[string]PoolUsage, error) {
+	f.mu.Lock()
+	f.metrics++
+	f.mu.Unlock()
+	v := 2.5
+	return map[string]PoolUsage{"apps": {Nodes: Stat{Average: &v, Peak: &v}}}, nil
+}
+
+func (f *fakeBackend) Reservations(context.Context) ([]Reservation, error) {
+	return f.reservations, f.reservationErr
+}
+func (f *fakeBackend) Products(_ context.Context, _ string, first, last time.Time) (map[string]string, error) {
+	f.productsAsked = append(f.productsAsked, first.Format("2006-01-02")+".."+last.Format("2006-01-02"))
+	return f.products, f.productErr
 }
 
 func (f *fakeBackend) take() []string {
@@ -174,13 +211,13 @@ func (f *fakeBackend) take() []string {
 
 func wait(t *testing.T, s *Service, refresh bool) View {
 	t.Helper()
-	v := s.Inventory(sub, refresh)
+	v := s.Views([]string{sub}, refresh)
 	for i := 0; v.Loading; i++ {
 		if i > 1000 {
 			t.Fatal("the scan did not finish")
 		}
 		time.Sleep(2 * time.Millisecond)
-		v = s.Inventory(sub, false)
+		v = s.Views([]string{sub}, false)
 	}
 	return v
 }
@@ -299,6 +336,11 @@ func TestAPI(t *testing.T) {
 	}
 	if code, _ := call("GET", pg+"other", true); code != http.StatusNotFound || f.metrics != 1 {
 		t.Errorf("usage of an unlisted server: %d", code)
+	}
+	var u Usage
+	code, body := call("GET", "/api/usage?subscription="+sub+"&id="+rg+"Microsoft.ContainerService/managedClusters/aks", true)
+	if err := json.Unmarshal([]byte(body), &u); code != 200 || err != nil || len(u.Metrics) != 0 || *u.Pools["apps"].Nodes.Average != 2.5 {
+		t.Errorf("usage of a cluster: %d %s", code, body)
 	}
 	for _, m := range []string{"POST", "PUT", "DELETE"} {
 		if code, _ := call(m, "/api/inventory?subscription="+sub, true); code < 400 {

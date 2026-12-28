@@ -2,13 +2,14 @@
 
 Türkçe | [English](bgm.md)
 
-bgm bir Azure aboneliği hakkında iki soruyu cevaplar: içinde ne var ve ne kadara mal oluyor? Yüzlerce
+bgm Azure abonelikleriniz hakkında iki soruyu cevaplar: içlerinde ne var ve ne kadara mal oluyor? Yüzlerce
 kaynağın listesi yerine her tür için tek satır görürsünüz (AKS, PostgreSQL, PVC, Redis, virtual network…):
 kaç adet olduğu ve son bir, üç ya da altı aydaki maliyeti. Satıra tıklayınca arkasındaki kaynaklar açılır.
 
 bgm yalnızca okur. Azure'da ve cluster'larınızda hiçbir şeyi değiştirmez, ikisine de bir şey kurulmaz.
 
-Bu ilk sürümdür. Neyin büyük ya da boşta olduğuna dair öneriler henüz yok.
+Neye ne kadar harcandığını ve neyin değiştiğini tek sayfada anlatan bir [rapor](#rapor) da verir; PDF ya da Excel
+olarak kaydedilir. bgm maliyet tahmini yapmaz, neyin gereğinden büyük olduğuna dair öneriler de henüz yok.
 
 ## Başlamadan önce
 
@@ -21,8 +22,9 @@ Azure CLI, `az login` ve abonelikte iki rol gerekir:
 
 | Rol | Ne için |
 |---|---|
-| Reader | kaynaklar ve PostgreSQL sunucularının kullanımı |
+| Reader | kaynaklar, cluster'ların ve PostgreSQL sunucularının kullanımı |
 | Cost Management Reader | maliyetler. Yoksa kaynaklar tutarsız listelenir |
+| Reservations Reader (isteğe bağlı, tenant'ta) | [rezervasyonların](#rezervasyonlar) bitiş tarihi ve kullanımı |
 
 bgm, giriş yaptığınız tenant'ın aboneliklerini gösterir. Başka bir tenant için
 `az login --tenant <tenant>` çalıştırın.
@@ -33,15 +35,25 @@ diskleri ve PVC'si silinmiş volume'ları (`Released`) da bulur.
 
 ## İlk sayfa
 
-Bir abonelik ve dönem seçin. Önce kaynaklar gelir, maliyetler ay ay eklenir. İlk seferinde bu birkaç dakika
-sürebilir, çünkü Azure maliyetlerin ne sıklıkta okunabileceğini sınırlar. Sonraki açılışlar hızlıdır.
+Bir ya da birden çok abonelik ve bir dönem seçin. **All … subscriptions** düğmesi hepsini birlikte gösterir.
+Yanındaki menüde ada tıklamak yalnızca o aboneliği açar; üç ya da daha çok abonelikte birkaçını işaretleyip
+**Show**'a da basabilirsiniz. Birlikte görünümde sayfa seçilenleri toplar, en üstte her birinin maliyetini verir ve
+her kaynağın altına hangi abonelikte olduğunu yazar. Maliyetini okuyamadığınız ya da başka para biriminde
+faturalanan abonelik toplama girmez, sayfa bunu belirtir.
+
+Önce kaynaklar gelir, maliyetler ay ay eklenir. İlk seferinde bu abonelik başına birkaç dakika sürebilir, çünkü
+Azure maliyetlerin ne sıklıkta okunabileceğini sınırlar. Sonraki açılışlar hızlıdır.
 
 - **Last month** biten son aydır; **Trend** onu bir önceki ayla karşılaştırır.
 - **This month so far** bitmemiş aydır ve dönem toplamına hiçbir zaman katılmaz.
-- **Only with a cost**, virtual network gibi ücretsiz türleri gizler.
+- **6-month average** (ya da 3-month), dönem toplamının ay sayısına bölümüdür. Dönemden yeni bir kaynak, var olmadığı
+  aylarda sıfır sayılır; bu yüzden ortalaması bugünkü aylık maliyetinden düşük çıkar.
+- **Share**, türün dönem toplamındaki payıdır.
+- Virtual network gibi ücretsiz türler **Without a cost** satırında toplanır; görmek için tıklayın.
+  **Only with a cost** onları tümüyle gizler.
 - bgm'nin adını bilmediği türler Azure'daki tür adıyla gösterilir, hiçbir şey dışarıda kalmaz.
 
-Her tutar tam olarak bir satırdadır, yani satırların toplamı aboneliğin toplamını verir. Üç satırın
+Her tutar tam olarak bir satırdadır, yani satırların toplamı genel toplamı verir. Üç satırın
 açıklaması:
 
 - **AKS**, cluster'ın node resource group'undaki her şeyi (node'lar, load balancer'lar, public IP'ler) ve
@@ -51,14 +63,64 @@ açıklaması:
   account** satırındadırlar.
 - **Not tied to a resource**, Azure'un kaynak belirtmediği ücretlerdir (ör. marketplace).
 
-**not listed**, ücreti olan ama Azure'un listelemediği kaynağı gösterir: sonradan silinmiştir ya da Defender
-for Cloud gibi bir plandır.
+**Deleted** (silinmiş) ve **probably deleted** (büyük olasılıkla silinmiş), Azure'un bu aylarda ücret yazdığı ama
+artık listelemediği kaynağı gösterir: para harcanmıştır, kaynak şu anda yoktur. Disklerde bu kesindir, çünkü Azure
+her diski listeler. Diğer türlerde bazılarını listelemeyebilir, bu yüzden *probably* yazar.
 
 ## Detaylar
 
-Bir türe tıklayınca kaynakları aylara göre, bir kaynağa tıklayınca özellikleri açılır. PostgreSQL flexible
-server'larda son 30 günün CPU, bellek, disk ve bağlantı değerleri de görünür: ortalama ve herhangi bir
-saatteki en yüksek değer.
+Bir türe tıklayınca kaynakları açılır. Her adın altında ne olduğu yazar: PVC'de namespace, cluster ve boyut,
+PostgreSQL'de sürüm ve boyut. Küçük sütunlar aylarını gösterir, sonuncusu bitmemiş aydır; tutarlar için fareyi
+üzerinde tutun. Sarı etiket bakılması gereken bir durumdur. Örneğin **Unattached** diski hiçbir node kullanmıyordur
+ama ücreti işler. Silinmiş diskler tek satırda toplanır; tek tek görmek için o satıra tıklayın.
+
+Bir kaynağa tıklayınca kendi sayfası açılır: her ayın maliyeti, özellikleri ve cluster ise türlerine göre
+parçaları. Parçaları tek tek görmek için türüne tıklayın. Geri dönmek için **Esc**, üstteki düğme ya da tarayıcının
+geri düğmesi kullanılır.
+
+Cluster sayfasında **node pool**'lar görünür: şu anki node sayısı ve autoscaler sınırları, son 30 günde node sayısının
+nasıl değiştiği, CPU ve bellek, node diskleriyle birlikte pool'un maliyeti. İçindekileri görmek için pool'a tıklayın.
+Rezervasyonun karşıladığı node'lar burada çok az tutar ya da hiç tutmaz, çünkü rezervasyon ayrı bir maliyettir.
+
+PostgreSQL flexible server'larda son 30 günün CPU, bellek,
+disk ve bağlantı değerleri de görünür: ortalama (çubuk) ve herhangi bir saatteki en yüksek değer (çizgi).
+
+## Rezervasyonlar
+
+Rezervasyonun ücreti tek bir aboneliğe yazılır, ama indirimini tenant'taki başka bir abonelik kullanıyor olabilir.
+Azure rezervasyonları kaynak olarak listelemez; bgm maliyetlerde bulduğu siparişleri gösterir. Neyi kapsadıkları ve
+süreleri faturadan gelir, ek rol gerektirmez.
+
+Adet, bitiş tarihi, yenileme ve son 7 ile 30 günde ne kadarının kullanıldığı için tenant'ta **Reservations Reader**
+rolü ya da rezervasyon siparişinde Reader gerekir. Bu rolü orada Reservations Administrator veya User Access
+Administrator olan biri verebilir. Rol yoksa **Reservation** sayfası neyin eksik olduğunu yazar, kalan her şey çalışır.
+
+## Rapor
+
+Üstteki **Report** düğmesi, seçili abonelikler ve dönem için raporu açar. Raporda yalnızca olan ve olmuş olan yer alır:
+
+- **What happened**: son ayın bir önceki ayla farkı, dönem toplamı, en pahalı ve en ucuz ay, en büyük maliyetler, en
+  büyük artış ve düşüş; cümlelerle ve grafikle
+- **Subscriptions**: birden çok abonelik varsa her birinin maliyeti
+- **What changed**: maliyeti en çok değişen kaynaklar, hem önceki aya hem dönemin başına göre; yeni gelenler ve
+  gidenler işaretlidir
+- **Worth a look**: hiçbir node'un kullanmadığı diskler, durdurulmuş ama ücreti işleyen cluster ve sunucular, 90 gün
+  içinde biten ya da %80'den az kullanılan rezervasyonlar
+- Ay ay **Cost by kind** ve maliyeti olan her kaynak (**Every resource with a cost**)
+- Node pool'larıyla **Clusters**, kullanımlarıyla **Databases**
+- **What is missing**: okunamayan ne varsa; böylece boşluk sıfır sanılmaz
+
+İki düğme raporu kaydeder. Maliyetler okunurken ikisi de kapalıdır.
+
+- **⤓ PDF** tarayıcının yazdırma penceresini açar; orada **PDF olarak kaydet**'i seçin.
+- **⤓ Excel** aynı rakamları ve cümleleri, arkalarındaki her şeyle birlikte `.xlsx` dosyası olarak kaydeder: özet,
+  değişenler, bulgular, özellikleriyle her kaynak (ücretsiz olanlar ve silinmiş her disk dahil), cluster parçaları,
+  node pool'lar ve veritabanları ayrı sayfalardadır. Toplamlar Excel'deki filtrelere uyar. Okunamayan ay sıfır değil
+  boştur. Grafikler yalnızca PDF'tedir.
+
+Diğer sayfaları tarayıcının menüsünden yazdırabilirsiniz; listelerde her ay ve özellik ayrı sütun olur.
+
+Dosyalarda kaynaklarınızın adları, ID'leri ve maliyetleri bulunur; kime gönderdiğinize dikkat edin.
 
 ## Rakamlar doğru mu?
 

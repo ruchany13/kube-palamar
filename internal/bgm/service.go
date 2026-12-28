@@ -23,16 +23,18 @@ type Month struct {
 	Fetched *time.Time `json:"fetched"`
 }
 
-// View is everything the pages show of a subscription. It is served while costs are still being read.
+// View is everything the pages show of one or more subscriptions. It is served while costs are still being read.
 type View struct {
-	Subscription string    `json:"subscription"`
-	Loading      bool      `json:"loading"`
-	Error        string    `json:"error,omitempty"` // the resources could not be read
-	Notes        []string  `json:"notes"`
-	Currency     string    `json:"currency"`
-	Months       []Month   `json:"months"`
-	Kinds        []KindRow `json:"kinds"`
-	Items        []*Item   `json:"items"`
+	Subscription string `json:"-"` // of a single one, before merge
+	// Subscriptions is what the amounts are made of, in the order that was asked for.
+	Subscriptions []SubTotal `json:"subscriptions"`
+	Loading       bool       `json:"loading"`
+	Error         string     `json:"error,omitempty"` // the resources could not be read
+	Notes         []string   `json:"notes"`
+	Currency      string     `json:"currency"`
+	Months        []Month    `json:"months"`
+	Kinds         []KindRow  `json:"kinds"`
+	Items         []*Item    `json:"items"`
 }
 
 // scan is one reading of a subscription.
@@ -48,6 +50,8 @@ type scan struct {
 	months    []Month
 	costs     []*MonthCost
 	done      bool
+
+	reservations *reservations // nil: not read, or no order was charged
 }
 
 // Service reads subscriptions in the background and keeps the last reading of each.
@@ -59,11 +63,25 @@ type Service struct {
 	mu      sync.Mutex
 	scans   map[string]*scan
 	usage   map[string]Usage
+	names   map[string]string // of subscriptions
+	// asking is held during a query for costs: their limit is the tenant's, so several subscriptions take turns.
+	asking chan struct{}
 }
 
 // NewService keeps costs under dir.
 func NewService(b Backend, k *Kube, dir string) *Service {
-	return &Service{backend: b, kube: k, cache: cache{dir}, now: time.Now, scans: map[string]*scan{}, usage: map[string]Usage{}}
+	return &Service{backend: b, kube: k, cache: cache{dir}, now: time.Now, scans: map[string]*scan{}, usage: map[string]Usage{}, names: map[string]string{},
+		asking: make(chan struct{}, 1)}
+}
+
+// turn waits for the other queries for costs. The function it returns gives the turn back.
+func (s *Service) turn(ctx context.Context) (func(), error) {
+	select {
+	case s.asking <- struct{}{}:
+		return func() { <-s.asking }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 const (
@@ -78,13 +96,15 @@ func message(err error) string { return keyvault.HTTPError(err).Error() }
 func (s *Service) Inventory(subscription string, refresh bool) View {
 	s.mu.Lock()
 	sc := s.scans[subscription]
-	if sc == nil || (sc.finished() && (refresh || s.now().Sub(sc.started) > rescanAfter)) {
+	if sc == nil || (sc.finished() && (refresh || s.now().Sub(sc.started) > rescanAfter || !sc.first[len(sc.first)-1].Equal(thisMonth(s.now())))) {
 		sc = s.start(subscription, refresh)
 		s.scans[subscription] = sc
 	}
 	s.mu.Unlock()
 	return sc.view(subscription)
 }
+
+func thisMonth(now time.Time) time.Time { return monthStarts(now)[closedMonths] }
 
 func (sc *scan) finished() bool {
 	sc.mu.Lock()
@@ -124,6 +144,7 @@ func (s *Service) start(subscription string, refresh bool) *scan {
 		go func() {
 			defer wg.Done()
 			s.readCosts(ctx, sc, subscription, refresh)
+			s.readReservations(ctx, sc, subscription)
 		}()
 		wg.Wait()
 		sc.mu.Lock()
@@ -169,7 +190,12 @@ func (s *Service) readCosts(ctx context.Context, sc *scan, subscription string, 
 		if i == n-1 {
 			last = s.now().UTC()
 		}
-		cost, err := s.backend.Costs(ctx, subscription, sc.first[i], last)
+		var cost MonthCost
+		done, err := s.turn(ctx)
+		if err == nil {
+			cost, err = s.backend.Costs(ctx, subscription, sc.first[i], last)
+			done()
+		}
 		if err != nil {
 			msg := message(err)
 			var throttled *Throttled
@@ -214,6 +240,7 @@ func (sc *scan) view(subscription string) View {
 		}
 	}
 	v.Kinds, v.Items = group(sc.resources, sc.volumes, costs)
+	sc.reservations.describe(&v)
 	return v
 }
 
@@ -229,6 +256,8 @@ type Usage struct {
 	Days    int       `json:"days"`
 	At      time.Time `json:"at"`
 	Metrics []Metric  `json:"metrics"`
+	// Pools is the usage of a cluster by node pool, instead of Metrics.
+	Pools map[string]PoolUsage `json:"pools,omitempty"`
 }
 
 const usageDays = 30
@@ -247,37 +276,49 @@ func (s *Service) Usage(ctx context.Context, subscription, id string) (Usage, er
 	sc := s.scans[subscription]
 	cached, ok := s.usage[strings.ToLower(id)]
 	s.mu.Unlock()
-	known := ""
+	known, cluster := "", false
 	if sc != nil {
 		sc.mu.Lock()
 		for _, r := range sc.resources {
-			if strings.EqualFold(r.ID, id) && strings.EqualFold(r.Type, typePostgres) {
-				known = r.ID
+			if strings.EqualFold(r.ID, id) && (strings.EqualFold(r.Type, typePostgres) || strings.EqualFold(r.Type, typeAKS)) {
+				known, cluster = r.ID, strings.EqualFold(r.Type, typeAKS)
 			}
 		}
 		sc.mu.Unlock()
 	}
 	if known == "" {
-		return Usage{}, server.NotFound("No PostgreSQL server with this ID in the subscription.")
+		return Usage{}, server.NotFound("No PostgreSQL server or cluster with this ID in the subscription.")
 	}
 	now := s.now()
 	if ok && now.Sub(cached.At) < usageFor {
 		return cached, nil
 	}
+	from := now.AddDate(0, 0, -usageDays)
+	u := Usage{Days: usageDays, At: now, Metrics: []Metric{}}
+	if cluster {
+		var err error
+		if u.Pools, err = s.backend.NodePools(ctx, known, from, now); err != nil {
+			return Usage{}, err
+		}
+		return s.keepUsage(id, u), nil
+	}
 	names := make([]string, len(postgresMetrics))
 	for i, m := range postgresMetrics {
 		names[i] = m.name
 	}
-	stats, err := s.backend.Metrics(ctx, known, names, now.AddDate(0, 0, -usageDays), now)
+	stats, err := s.backend.Metrics(ctx, known, names, from, now)
 	if err != nil {
 		return Usage{}, err
 	}
-	u := Usage{Days: usageDays, At: now}
 	for _, m := range postgresMetrics {
 		u.Metrics = append(u.Metrics, Metric{Label: m.label, Unit: m.unit, Stat: stats[m.name]})
 	}
+	return s.keepUsage(id, u), nil
+}
+
+func (s *Service) keepUsage(id string, u Usage) Usage {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.usage[strings.ToLower(id)] = u
-	s.mu.Unlock()
-	return u, nil
+	return u
 }

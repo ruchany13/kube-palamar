@@ -1,0 +1,401 @@
+package bgm
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ruchany13/kube-palamar/internal/core/server"
+)
+
+// Report answers what was spent, on what, and what changed, for the last finished months of a View. The page
+// prints it and the Excel file holds it, so both say the same. It has no forecast.
+type Report struct {
+	View
+	Span      int       `json:"span"` // finished months
+	Generated time.Time `json:"generated"`
+	Total     []float64 `json:"total"` // per month of View.Months
+	// Highlights are the answers in sentences.
+	Highlights []string `json:"highlights"`
+	// Changes compares the last finished month with the one before, PeriodChanges with the first of the period.
+	Changes       []Change  `json:"changes"`
+	PeriodChanges []Change  `json:"period_changes"`
+	Attention     []Finding `json:"attention"`
+	// Usage is by the ID of the cluster or server.
+	Usage map[string]Usage `json:"usage"`
+	// Gaps is what could not be read.
+	Gaps []string `json:"gaps"`
+}
+
+// Change is a resource whose cost moved.
+type Change struct {
+	Name         string  `json:"name"`
+	Kind         string  `json:"kind"`
+	Subscription string  `json:"subscription"`
+	Before       float64 `json:"before"`
+	After        float64 `json:"after"`
+	State        string  `json:"state"` // new, gone or empty
+}
+
+// Finding is a fact someone should look at, with the resources it is about.
+type Finding struct {
+	Title string       `json:"title"`
+	Why   string       `json:"why"`
+	Rows  []FindingRow `json:"rows"`
+}
+
+// FindingRow is one resource of a Finding.
+type FindingRow struct {
+	Name         string  `json:"name"`
+	Kind         string  `json:"kind"`
+	Subscription string  `json:"subscription"`
+	Detail       string  `json:"detail"`
+	Last         float64 `json:"last"`    // cost of the last finished month
+	Current      float64 `json:"current"` // and of the current one so far
+}
+
+const (
+	maxChanges  = 10
+	usageAtOnce = 4
+	endsWithin  = 90 // days
+	lowUse      = 80 // percent
+)
+
+// Report reads the usage of the clusters and servers and puts the report together.
+func (s *Service) Report(ctx context.Context, subscriptions []string, months int) (Report, error) {
+	v, err := s.Last(subscriptions)
+	if err != nil {
+		return Report{}, err
+	}
+	usage, problems := s.usageOf(ctx, v)
+	return report(v, months, s.name, usage, problems, s.now()), nil
+}
+
+func (s *Service) usageOf(ctx context.Context, v View) (map[string]Usage, []string) {
+	var (
+		mu       sync.Mutex
+		wg       sync.WaitGroup
+		slots    = make(chan struct{}, usageAtOnce)
+		out      = map[string]Usage{}
+		problems []string
+	)
+	for _, it := range v.Items {
+		if !it.Usage {
+			continue
+		}
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			u, err := s.Usage(ctx, it.Subscription, it.ID)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				problems = append(problems, "The usage of "+it.Name+" could not be read: "+message(err))
+				return
+			}
+			out[it.ID] = u
+		})
+	}
+	wg.Wait()
+	sort.Strings(problems)
+	return out, problems
+}
+
+func report(v View, months int, name func(string) string, usage map[string]Usage, problems []string, now time.Time) Report {
+	r := Report{View: v, Span: months, Generated: now, Total: make([]float64, len(v.Months)), Usage: usage,
+		Highlights: []string{}, Changes: []Change{}, PeriodChanges: []Change{}, Attention: []Finding{}, Gaps: []string{}}
+	p := newPeriod(v, months)
+	labels := map[string]string{}
+	for _, k := range v.Kinds {
+		labels[k.Key] = k.Label
+		for m, c := range k.Cost {
+			r.Total[m] += c
+		}
+	}
+	last := p.cur - 1
+	if p.known(last, last-1) {
+		r.Changes = changes(v, labels, name, last-1, last)
+	}
+	if months > 2 && p.known(p.months[0], last) {
+		r.PeriodChanges = changes(v, labels, name, p.months[0], last)
+	}
+	r.Highlights = highlights(r, p, name)
+	r.Attention = attention(v, labels, name, last, now)
+
+	for _, t := range v.Subscriptions {
+		if t.Problem != "" {
+			r.Gaps = append(r.Gaps, t.Name+": "+t.Problem)
+		}
+	}
+	for _, m := range append(append([]int{}, p.months...), p.cur) {
+		if x := v.Months[m]; x.State == "error" {
+			r.Gaps = append(r.Gaps, "No costs for "+monthLabel(x.Key)+": "+x.Error)
+		}
+	}
+	for _, k := range v.Kinds {
+		if k.Warning != "" {
+			r.Gaps = append(r.Gaps, k.Label+": "+k.Warning)
+		}
+	}
+	r.Gaps = append(append(r.Gaps, problems...), v.Notes...)
+	return r
+}
+
+// goneDisk: clusters leave hundreds of deleted disks behind, which the report counts as one line.
+func goneDisk(it *Item) bool { return !it.Listed && (it.Kind == kindPVC || it.Kind == "disk") }
+
+func changes(v View, labels map[string]string, name func(string) string, from, to int) []Change {
+	out := []Change{}
+	disks, n := Change{Kind: labels[kindPVC], State: "gone"}, 0
+	for _, it := range v.Items {
+		if goneDisk(it) {
+			disks.Before += it.Cost[from]
+			disks.After += it.Cost[to]
+			n++
+			continue
+		}
+		c := Change{Name: it.Name, Kind: labels[it.Kind], Subscription: name(it.Subscription), Before: it.Cost[from], After: it.Cost[to]}
+		switch {
+		case total(it.Cost[:from+1]) < 0.005 && c.After >= 0.005:
+			c.State = "new"
+		case c.After < 0.005:
+			c.State = "gone"
+		}
+		out = append(out, c)
+	}
+	if n > 0 {
+		disks.Name = fmt.Sprintf("Deleted disks (%d)", n)
+		if disks.After >= 0.005 {
+			disks.State = ""
+		}
+		out = append(out, disks)
+	}
+	size := func(c Change) float64 { return math.Abs(c.After - c.Before) }
+	sort.SliceStable(out, func(a, b int) bool { return size(out[a]) > size(out[b]) })
+	for i, c := range out {
+		if i == maxChanges || size(c) < 1 {
+			return out[:i]
+		}
+	}
+	return out
+}
+
+// money writes an amount for a sentence, as the page does: whole units, and cents below ten.
+func money(v float64, currency string) string {
+	digits := 0
+	if v != 0 && math.Abs(v) < 9.995 {
+		digits = 2
+	}
+	s := strconv.FormatFloat(math.Abs(v), 'f', digits, 64)
+	whole, cents, _ := strings.Cut(s, ".")
+	for i := len(whole) - 3; i > 0; i -= 3 {
+		whole = whole[:i] + "," + whole[i:]
+	}
+	if cents != "" {
+		whole += "." + cents
+	}
+	sign := ""
+	if v < 0 {
+		sign = "-"
+	}
+	symbols := map[string]string{"USD": "$", "EUR": "€", "GBP": "£", "": ""}
+	if symbol, ok := symbols[currency]; ok {
+		return sign + symbol + whole
+	}
+	return sign + currency + " " + whole
+}
+
+func percent(part, whole float64) string { return fmt.Sprintf("%.0f%%", part/whole*100) }
+
+func highlights(r Report, p period, name func(string) string) []string {
+	out := []string{}
+	add := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
+	cash := func(v float64) string { return money(v, r.Currency) }
+	month := func(i int) string { return monthLabel(r.Months[i].Key) }
+	last, before := p.cur-1, p.cur-2
+
+	switch {
+	case !p.known(last):
+		add("The costs of %s could not be read, so there is nothing to compare.", month(last))
+	case !p.known(before) || r.Total[before] < 0.005:
+		add("%s cost %s.", month(last), cash(r.Total[last]))
+	default:
+		d := r.Total[last] - r.Total[before]
+		word := "more"
+		if d < 0 {
+			word = "less"
+		}
+		if math.Abs(d)/r.Total[before] < 0.005 {
+			add("%s cost %s, about the same as %s.", month(last), cash(r.Total[last]), month(before))
+		} else {
+			add("%s cost %s. That is %s (%s) %s than %s.", month(last), cash(r.Total[last]), cash(math.Abs(d)), percent(math.Abs(d), r.Total[before]), word, month(before))
+		}
+	}
+	sum := p.sum(r.Total)
+	if len(p.months) > 1 && p.known(p.months...) {
+		high, low := p.months[0], p.months[0]
+		for _, m := range p.months {
+			if r.Total[m] > r.Total[high] {
+				high = m
+			}
+			if r.Total[m] < r.Total[low] {
+				low = m
+			}
+		}
+		add("The last %d months cost %s together, %s a month on average. %s was the most expensive (%s), %s the cheapest (%s).",
+			len(p.months), cash(sum), cash(sum/float64(len(p.months))), month(high), cash(r.Total[high]), month(low), cash(r.Total[low]))
+	}
+	if p.known(p.months...) && sum > 0 {
+		in := month(last)
+		if len(p.months) > 1 {
+			in = fmt.Sprintf("the last %d months", len(p.months))
+		}
+		kinds := append([]KindRow{}, r.Kinds...)
+		sort.SliceStable(kinds, func(a, b int) bool { return p.sum(kinds[a].Cost) > p.sum(kinds[b].Cost) })
+		top := []string{}
+		for i, k := range kinds {
+			if i == 3 || p.sum(k.Cost) < 0.005 {
+				break
+			}
+			top = append(top, k.Label+" ("+percent(p.sum(k.Cost), sum)+")")
+		}
+		if n := len(top); n > 1 {
+			add("The largest costs of %s: %s and %s.", in, strings.Join(top[:n-1], ", "), top[n-1])
+		}
+		subs := append([]SubTotal{}, r.Subscriptions...)
+		sort.SliceStable(subs, func(a, b int) bool { return p.sum(subs[a].Cost) > p.sum(subs[b].Cost) })
+		if len(subs) > 1 {
+			add("%s has the largest share of the subscriptions: %s.", subs[0].Name, percent(p.sum(subs[0].Cost), sum))
+		}
+		gone := 0.0
+		for _, it := range r.Items {
+			if !it.Listed && it.Kind != kindUnassigned {
+				gone += p.sum(it.Cost)
+			}
+		}
+		if gone >= 1 {
+			add("%s of %s went to resources that Azure does not list any more, most likely because they were deleted.", cash(gone), in)
+		}
+	}
+	if p.known(last, before) {
+		var up, down KindRow
+		most, least := 1.0, -1.0
+		for _, k := range r.Kinds {
+			d := k.Cost[last] - k.Cost[before]
+			if d >= most {
+				up, most = k, d
+			}
+			if d <= least {
+				down, least = k, d
+			}
+		}
+		if up.Label != "" {
+			add("The largest increase in %s was %s: %s more than in %s.", month(last), up.Label, cash(most), month(before))
+		}
+		if down.Label != "" {
+			add("The largest decrease in %s was %s: %s less than in %s.", month(last), down.Label, cash(-least), month(before))
+		}
+	}
+	if p.known(p.cur) {
+		more := ""
+		if p.known(last) && r.Total[p.cur] > r.Total[last] {
+			more = ", which is already more than all of " + month(last)
+		}
+		add("%s is at %s so far%s. It is not finished and not part of the totals.", month(p.cur), cash(r.Total[p.cur]), more)
+	}
+	return out
+}
+
+func (i *Item) fact(name string) string {
+	for _, d := range i.Details {
+		if d.Name == name {
+			return d.Value
+		}
+	}
+	return ""
+}
+
+func attention(v View, labels map[string]string, name func(string) string, last int, now time.Time) []Finding {
+	unattached := Finding{Title: "Disks no node uses", Why: "They are not attached to any node and are charged all the same."}
+	stopped := Finding{Title: "Stopped, but still charged", Why: "A stopped cluster or server still costs its disks, addresses and storage."}
+	ending := Finding{Title: "Reservations that end soon", Why: fmt.Sprintf("They end within %d days. Unless they renew, the resources go back to the full price.", endsWithin)}
+	unused := Finding{Title: "Reservations that are not fully used", Why: fmt.Sprintf("Less than %d%% was used in the last 30 days. The rest is paid for nothing.", lowUse)}
+	for _, it := range v.Items {
+		if !it.Listed {
+			continue
+		}
+		row := func(f *Finding, detail ...string) {
+			text := []string{}
+			for _, d := range detail {
+				if d != "" {
+					text = append(text, d)
+				}
+			}
+			f.Rows = append(f.Rows, FindingRow{Name: it.Name, Kind: labels[it.Kind], Subscription: name(it.Subscription),
+				Detail: strings.Join(text, " · "), Last: it.Cost[last], Current: it.Cost[last+1]})
+		}
+		switch it.Kind {
+		case kindPVC, "disk":
+			if strings.EqualFold(it.fact("Disk state")+it.fact("State"), "Unattached") {
+				claim := ""
+				if it.fact("Volume") == "Released" {
+					claim = "claim deleted"
+				}
+				row(&unattached, it.fact("Size"), it.fact("SKU"), it.fact("Namespace"), it.fact("Cluster"), claim)
+			}
+		case kindAKS, kindPostgres:
+			if s := it.fact("State"); strings.EqualFold(s, "Stopped") || strings.EqualFold(s, "Disabled") {
+				row(&stopped, it.fact("SKU"), s)
+			}
+		case kindReservation:
+			// Several reservations of an order have their dates in order, separated by commas.
+			first, _, _ := strings.Cut(it.fact("Expires"), ", ")
+			if end, err := time.Parse("2006-01-02", first); err == nil && end.Sub(now) < endsWithin*24*time.Hour {
+				renews := "does not renew"
+				if it.fact("Renews") == "yes" {
+					renews = "renews"
+				}
+				row(&ending, "ends "+end.Format("2 Jan 2006"), renews)
+			}
+			if use, err := strconv.ParseFloat(strings.TrimSuffix(it.fact("Used, 30 days"), "%"), 64); err == nil && use < lowUse {
+				row(&unused, it.fact("Used, 30 days")+" used")
+			}
+		}
+	}
+	out := []Finding{}
+	for _, f := range []Finding{unattached, stopped, ending, unused} {
+		if len(f.Rows) > 0 {
+			sort.SliceStable(f.Rows, func(a, b int) bool { return f.Rows[a].Last > f.Rows[b].Last })
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// Last returns the last finished reading of subscriptions. Unlike Views it never starts one, so a report has
+// the numbers that are on the page.
+func (s *Service) Last(subscriptions []string) (View, error) {
+	views := []View{}
+	for _, sub := range subscriptions {
+		s.mu.Lock()
+		sc := s.scans[sub]
+		s.mu.Unlock()
+		if sc == nil {
+			return View{}, server.Conflict("The subscription is not read yet. Reload the page and try again.")
+		}
+		views = append(views, sc.view(sub))
+	}
+	v := merge(views, s.name)
+	switch {
+	case v.Loading:
+		return View{}, server.Conflict("The costs are still being read. Try again when they are complete.")
+	case v.Error != "":
+		return View{}, server.Conflict("The resources could not be read: %s", v.Error)
+	}
+	return v, nil
+}
