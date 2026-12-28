@@ -37,7 +37,7 @@ async function api(path, opts = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const d = data.detail;
-    throw new Error(typeof d === "string" ? d : d ? JSON.stringify(d) : `HTTP ${res.status}`);
+    throw new Error(typeof d === "string" ? M(d) : d ? JSON.stringify(d) : `HTTP ${res.status}`);
   }
   return data;
 }
@@ -60,11 +60,11 @@ function modal(build, cls = "") {
 function badge(text, cls = "") { return h("span", { class: "badge " + cls }, text); }
 const envInfo = (name) => S.state.envs.find((e) => e.name === name) || {};
 const envChip = (name) => badge(name, envInfo(name).prod ? "prod" : "test");
-const fmtTime = (t) => (t ? new Date(t * 1000).toLocaleTimeString("en-GB") : "");
+const fmtTime = (t) => (t ? new Date(t * 1000).toLocaleTimeString(DATES) : "");
 const STATUS = {
-  pending: ["pending", ""], running: ["running", "run"], changes: ["changes", "warn"],
-  no_changes: ["no changes", "ok"], error: ["error", "err"], cancelled: ["cancelled", ""], skipped: ["skipped", ""],
-  applied: ["applied", "ok"], conflict: ["diff differs per env", "warn"], done: ["done", "ok"],
+  pending: [T("pending"), ""], running: [T("running"), "run"], changes: [T("changes"), "warn"],
+  no_changes: [T("no changes"), "ok"], error: [T("error"), "err"], cancelled: [T("cancelled"), ""], skipped: [T("skipped"), ""],
+  applied: [T("applied"), "ok"], conflict: [T("diff differs per env"), "warn"], done: [T("done"), "ok"],
 };
 const statusBadge = (s) => badge((STATUS[s] || [s])[0], (STATUS[s] || [])[1] || "");
 function summaryText(s) {
@@ -84,7 +84,7 @@ async function loadState(reload = false) {
     S.envs = new Set([...S.envs].filter((e) => names.has(e)));
     S.sel = new Set([...S.sel].filter((i) => S.state.definitions[i]?.active));
     renderEnvFailures(); renderReleases(); renderDrawer();
-    if (reload) { toast("Helmfile reloaded."); loadLive(true); }
+    if (reload) { toast(T("Helmfile reloaded.")); loadLive(true); }
   } catch (e) { toast(e.message, true); }
   finally { $("reload").classList.remove("busy"); }
 }
@@ -95,19 +95,19 @@ function renderEnvFailures() {
   const failed = S.state.failed_envs || [];
   box.hidden = !failed.length;
   box.replaceChildren(...(failed.length ? [
-    h("div", {}, h("strong", { class: "warn-text" }, `⚠ ${failed.length} environment(s) could not be rendered and are hidden: `),
-      failed.map((f) => f.name).join(", "), h("span", { class: "muted" }, ". Fix the Helmfile, then press Reload.")),
+    h("div", {}, h("strong", { class: "warn-text" }, T`⚠ ${failed.length} environment(s) could not be rendered and are hidden: `),
+      failed.map((f) => f.name).join(", "), h("span", { class: "muted" }, T(". Fix the Helmfile, then press Reload."))),
     ...failed.map((f) => h("details", {}, h("summary", {}, `helmfile -e ${f.name} build`),
-      h("pre", { class: "mono small" }, f.error))),
+      h("pre", { class: "mono small" }, M(f.error)))),
   ] : []));
 }
 
 // ---- cluster status (helm list) ---------------------------------------------
 const LIVE = {
-  ok: ["in sync", "ok", "✓"], unknown: ["installed", "ok", "✓"], drift: ["out of sync", "warn", "⚠"],
-  missing: ["missing on cluster", "err", "✗"], failed: ["helm failed", "err", "✗"], unreachable: ["unreachable", "err", "?"],
-  error: ["status error", "err", "?"],
-  pending: ["not scanned", "", "…"],
+  ok: [T("in sync"), "ok", "✓"], unknown: [T("installed"), "ok", "✓"], drift: [T("out of sync"), "warn", "⚠"],
+  missing: [T("missing on cluster"), "err", "✗"], failed: [T("helm failed"), "err", "✗"], unreachable: [T("unreachable"), "err", "?"],
+  error: [T("status error"), "err", "?"],
+  pending: [T("not scanned"), "", "…"],
 };
 const OUT_OF_SYNC = new Set(["drift", "missing", "failed"]);
 const liveOf = (index) => S.live.definitions[index];
@@ -121,10 +121,10 @@ function liveBadge(state, text) {
 function instLine(i) {
   const where = `${i.context} / ${i.namespace || "-"} / ${i.name}`;
   const ver = i.deployed || i.chart;
-  return [where, (LIVE[i.state] || [i.state])[0], ver ? `cluster ${ver}` : "",
-    i.desired.length ? `helmfile ${i.desired.join(", ")}` : "", i.revision ? `rev ${i.revision}` : "",
-    i.updated ? String(i.updated).slice(0, 16) : "", i.status && i.status !== "deployed" ? `helm: ${i.status}` : "",
-    i.error || ""].filter(Boolean).join(" · ");
+  return [where, (LIVE[i.state] || [i.state])[0], ver ? T`cluster ${ver}` : "",
+    i.desired.length ? T`helmfile ${i.desired.join(", ")}` : "", i.revision ? T`rev ${i.revision}` : "",
+    i.updated ? String(i.updated).slice(0, 16) : "", i.status && i.status !== "deployed" ? T`helm: ${i.status}` : "",
+    M(i.error) || ""].filter(Boolean).join(" · ");
 }
 
 // local-helm has no version in Helmfile; the desired version comes from its Chart.yaml (reported by /api/live).
@@ -141,8 +141,8 @@ function versionStaleTargets(index) {
 // ---- Releases sync state: latest `helmfile diff` result per installation ------
 // Rescan runs `helmfile diff` for every active env target; manual diffs and applies update it too.
 const SYNC = {
-  changes: ["out of sync", "warn", "⚠"], no_changes: ["in sync", "ok", "✓"], applied: ["applied", "ok", "✓"],
-  error: ["diff error", "err", "✗"], scanning: ["diffing…", "", "…"], none: ["not diffed", "", "—"],
+  changes: [T("out of sync"), "warn", "⚠"], no_changes: [T("in sync"), "ok", "✓"], applied: ["applied", "ok", "✓"],
+  error: [T("diff error"), "err", "✗"], scanning: [T("diffing…"), "", "…"], none: [T("not diffed"), "", "—"],
 };
 const SYNC_ORDER = ["error", "changes", "scanning", "none", "applied", "no_changes"];
 const syncInst = (id) => S.live.sync?.[id];
@@ -167,8 +167,8 @@ function syncLine(i) {
   const counts = st === "changes" ? [sm.added && `+${sm.added}`, sm.changed && `~${sm.changed}`, sm.removed && `-${sm.removed}`]
     .filter(Boolean).join(" ") : "";
   return [`${i.context} / ${i.namespace || "-"} / ${i.name}`, SYNC[st][0], counts,
-    sy?.envs?.length && st !== "no_changes" ? `env ${sy.envs.join(", ")}` : "",
-    sy?.at ? `diffed ${fmtTime(sy.at)}` : "", sy?.scanning && sy.status ? "re-diffing…" : ""].filter(Boolean).join(" · ");
+    sy?.envs?.length && st !== "no_changes" ? T`env ${sy.envs.join(", ")}` : "",
+    sy?.at ? T`diffed ${fmtTime(sy.at)}` : "", sy?.scanning && sy.status ? T("re-diffing…") : ""].filter(Boolean).join(" · ");
 }
 // Out-of-sync installations → every env whose diff showed changes, so Diff → Apply covers exactly those.
 function outOfSyncTargets(index) {
@@ -184,14 +184,14 @@ async function loadLive(refresh = false, contexts = null) {
   try {
     S.live = refresh ? await api("/api/live/refresh", { body: { contexts } }) : await api("/api/live");
     const errs = Object.entries(S.live.contexts).filter(([, c]) => c.error);
-    const names = (list) => list.map(([c]) => c || "(current context)").join(", ");
+    const names = (list) => list.map(([c]) => c || T("(current context)")).join(", ");
     const down = errs.filter(([, c]) => c.unreachable), failed = errs.filter(([, c]) => !c.unreachable);
-    if (refresh && down.length) toast(`Unreachable cluster: ${names(down)}`, true);
-    if (refresh && failed.length) toast(`helm list failed on: ${names(failed)}`, true);
-    if (refresh && S.live.scan_error) toast(`Sync scan not started: ${S.live.scan_error}`, true);
+    if (refresh && down.length) toast(T`Unreachable cluster: ${names(down)}`, true);
+    if (refresh && failed.length) toast(T`helm list failed on: ${names(failed)}`, true);
+    if (refresh && S.live.scan_error) toast(T`Sync scan not started: ${M(S.live.scan_error)}`, true);
     if (wasScanning && !S.live.scan_job && !refresh) {
       const n = S.state.definitions.filter((d) => isOutOfSync(d.index)).length;
-      toast(n ? `Sync scan finished: ${n} release(s) out of sync.` : "Sync scan finished: everything in sync.");
+      toast(n ? T`Sync scan finished: ${n} release(s) out of sync.` : T("Sync scan finished: everything in sync."));
     }
   } catch (e) { toast(e.message, true); }
   S.liveBusy = false;
@@ -206,9 +206,9 @@ function renderLiveInfo() {
   const sync = Object.values(S.live.sync || {});
   const scanning = sync.filter((x) => x.scanning).length;
   const last = Math.max(0, ...sync.map((x) => x.at || 0));
-  $("live-at").textContent = S.liveBusy ? "scanning clusters…"
-    : S.live.scan_job ? `helmfile diff: ${scanning} installation(s) left…`
-    : last ? `diffed ${fmtTime(last)}` : times.length ? `clusters scanned ${fmtTime(Math.min(...times))}` : "";
+  $("live-at").textContent = S.liveBusy ? T("scanning clusters…")
+    : S.live.scan_job ? T`helmfile diff: ${scanning} installation(s) left…`
+    : last ? T`diffed ${fmtTime(last)}` : times.length ? T`clusters scanned ${fmtTime(Math.min(...times))}` : "";
   $("live-refresh").disabled = S.liveBusy || !!S.live.scan_job;
 }
 
@@ -250,7 +250,7 @@ function visibleDefs() {
 }
 
 function statusCell(d) {
-  if (!d.active) return h("span", { class: "muted" }, "not installed");
+  if (!d.active) return h("span", { class: "muted" }, T("not installed"));
   return h("span", { title: d.installations.map(syncLine).join("\n") }, syncBadge(defSync(d)));
 }
 
@@ -267,9 +267,9 @@ function envStateChip(d, env) {
 
 function renderReleases() {
   const defs = visibleDefs();
-  $("rel-count").textContent = `${defs.length} / ${S.state.definitions.length} releases`;
+  $("rel-count").textContent = T`${defs.length} / ${S.state.definitions.length} releases`;
   $("rows").replaceChildren(...defs.map((d) => {
-    const cb = h("input", { type: "checkbox", checked: S.sel.has(d.index), disabled: !d.active, title: "Select for diff / apply",
+    const cb = h("input", { type: "checkbox", checked: S.sel.has(d.index), disabled: !d.active, title: T("Select for diff / apply"),
       onclick: (ev) => { ev.stopPropagation(); ev.target.checked ? S.sel.add(d.index) : S.sel.delete(d.index); renderReleases(); } });
     const ver = wantedVersions(d);
     return h("tr", { class: (S.sel.has(d.index) ? "sel" : "") + (S.open === d.index ? " open" : "") + (d.active ? "" : " inactive"),
@@ -302,9 +302,9 @@ function renderActionPanel() {
   const prod = t.list.some((x) => envInfo(x.env).prod);
   panel.replaceChildren(
     h("div", { class: "row" },
-      h("b", {}, `${S.sel.size} release${S.sel.size > 1 ? "s" : ""} selected`),
-      h("span", { class: "muted" }, "· choose target environments"), h("div", { class: "spacer" }),
-      h("button", { class: "btn ghost sm", onclick: () => { S.sel.clear(); renderReleases(); } }, "Clear selection")),
+      h("b", {}, T`${S.sel.size} release${S.sel.size > 1 ? "s" : ""} selected`),
+      h("span", { class: "muted" }, T("· choose target environments")), h("div", { class: "spacer" }),
+      h("button", { class: "btn ghost sm", onclick: () => { S.sel.clear(); renderReleases(); } }, T("Clear selection"))),
     h("div", { class: "env-picker" }, Object.entries(byCluster).map(([cluster, envs]) => {
       const isProd = envs.some((e) => e.prod);
       return h("div", { class: "env-card" + (isProd ? " prod" : "") },
@@ -315,24 +315,24 @@ function renderActionPanel() {
             h("input", { type: "checkbox", checked: S.envs.has(e.name),
               onchange: (ev) => { ev.target.checked ? S.envs.add(e.name) : S.envs.delete(e.name); renderActionPanel(); } }),
             h("span", { class: "mono" }, e.name),
-            stale.has(e.name) ? h("span", { class: "warn-text", title: "Has out-of-sync installations" }, "⚠") : null,
+            stale.has(e.name) ? h("span", { class: "warn-text", title: T("Has out-of-sync installations") }, "⚠") : null,
             defs.length > 1 ? h("span", { class: "muted small" }, `${n}/${defs.length}`) : null);
         }));
     })),
     h("div", { class: "row" },
-      h("span", { class: "muted small" }, "Quick:"),
-      h("button", { class: "btn ghost sm", onclick: () => pick(avail.map((e) => e.name)) }, "All"),
-      h("button", { class: "btn ghost sm", onclick: () => pick(avail.filter((e) => !e.prod).map((e) => e.name)) }, "Test"),
-      h("button", { class: "btn ghost sm", onclick: () => pick(avail.filter((e) => e.prod).map((e) => e.name)) }, "Prod"),
-      stale.size ? h("button", { class: "btn ghost sm", onclick: () => pick([...stale]) }, "Out of sync") : null,
-      h("button", { class: "btn ghost sm", onclick: () => pick([]) }, "None"),
+      h("span", { class: "muted small" }, T("Quick:")),
+      h("button", { class: "btn ghost sm", onclick: () => pick(avail.map((e) => e.name)) }, T("All")),
+      h("button", { class: "btn ghost sm", onclick: () => pick(avail.filter((e) => !e.prod).map((e) => e.name)) }, T("Test")),
+      h("button", { class: "btn ghost sm", onclick: () => pick(avail.filter((e) => e.prod).map((e) => e.name)) }, T("Prod")),
+      stale.size ? h("button", { class: "btn ghost sm", onclick: () => pick([...stale]) }, T("Out of sync")) : null,
+      h("button", { class: "btn ghost sm", onclick: () => pick([]) }, T("None")),
       h("div", { class: "spacer" }),
-      t.list.length ? h("span", {}, h("b", {}, `${t.list.length} target${t.list.length > 1 ? "s" : ""}`),
-        h("span", { class: "muted" }, ` → ${t.installs} installation${t.installs > 1 ? "s" : ""}`))
-        : h("span", { class: "muted" }, "No environment selected"),
+      t.list.length ? h("span", {}, h("b", {}, T`${t.list.length} target${t.list.length > 1 ? "s" : ""}`),
+        h("span", { class: "muted" }, T` → ${t.installs} installation${t.installs > 1 ? "s" : ""}`))
+        : h("span", { class: "muted" }, T("No environment selected")),
       prod ? h("span", { class: "prod-banner sm" }, "PROD") : null,
-      h("button", { class: "btn", disabled: !t.list.length, onclick: () => startDiff("diff") }, "Diff"),
-      h("button", { class: "btn primary", disabled: !t.list.length, onclick: () => startDiff("apply") }, "Diff → Apply")));
+      h("button", { class: "btn", disabled: !t.list.length, onclick: () => startDiff("diff") }, T("Diff")),
+      h("button", { class: "btn primary", disabled: !t.list.length, onclick: () => startDiff("apply") }, T("Diff → Apply"))));
 }
 
 async function startDiff(intent, list) {
@@ -357,16 +357,16 @@ function renderDrawer() {
   const values = firstEnv ? d.targets[firstEnv].values : [];
   dr.replaceChildren(...[
     h("div", { class: "row" }, h("h3", {}, d.label), h("div", { class: "spacer" }),
-      h("button", { class: "btn ghost sm", title: "Close", onclick: () => { S.open = null; renderReleases(); renderDrawer(); } }, "✕")),
+      h("button", { class: "btn ghost sm", title: T("Close"), onclick: () => { S.open = null; renderReleases(); renderDrawer(); } }, "✕")),
     d.comment ? h("div", { class: "muted" }, d.comment) : null,
     h("div", { class: "summary-line" },
-      d.active ? syncBadge(defSync(d)) : badge("not installed"),
+      d.active ? syncBadge(defSync(d)) : badge(T("not installed")),
       h("span", { class: "muted" }, "Helmfile"), h("b", { class: "mono" }, ver.join(", ") || "—"),
       d.kind === "local-helm" && ver.length ? h("span", { class: "muted small" }, "(Chart.yaml)") : null),
     d.installations.length ? h("section", {},
       h("table", { class: "versions" },
-        h("tr", { class: "muted" }, h("td", {}, "Env"), h("td", {}, "Cluster / namespace"),
-          perRowDesired ? h("td", {}, "Helmfile") : null, h("td", {}, "On cluster"), h("td", {})),
+        h("tr", { class: "muted" }, h("td", {}, T("Env")), h("td", {}, T("Cluster / namespace")),
+          perRowDesired ? h("td", {}, "Helmfile") : null, h("td", {}, T("On cluster")), h("td", {})),
         rows.map(({ i, l: li }) => {
           const bad = li && (OUT_OF_SYNC.has(li.state) || li.state === "error" || li.state === "unreachable");
           return h("tr", { title: [syncLine(i), li ? instLine(li) : ""].filter(Boolean).join("\n") },
@@ -378,19 +378,19 @@ function renderDrawer() {
             h("td", {}, syncBadge(syncState(syncInst(i.id)))));
         })),
       h("div", { class: "row actions-row" },
-        stale.length ? h("button", { class: "btn primary sm", title: "Diff (then apply) only the installations that differ from Helmfile",
-          onclick: () => startDiff("apply", stale) }, `Diff → Apply out-of-sync (${stale.length})`) : null,
+        stale.length ? h("button", { class: "btn primary sm", title: T("Diff (then apply) only the installations that differ from Helmfile"),
+          onclick: () => startDiff("apply", stale) }, T`Diff → Apply out-of-sync (${stale.length})`) : null,
         h("button", { class: "btn sm", onclick: () => { S.sel.add(d.index); renderReleases(); } },
-          S.sel.has(d.index) ? "Selected ✓" : "Select for diff / apply")))
-      : h("div", { class: "muted" }, "Not installed in any environment."),
+          S.sel.has(d.index) ? T("Selected ✓") : T("Select for diff / apply"))))
+      : h("div", { class: "muted" }, T("Not installed in any environment.")),
     h("details", { class: "more", open: S.detailsOpen, ontoggle: (ev) => { S.detailsOpen = ev.target.open; } },
-      h("summary", { class: "muted" }, "Details"),
+      h("summary", { class: "muted" }, T("Details")),
       h("dl", { class: "kv" },
         h("dt", {}, "Chart"), h("dd", { class: "mono" }, d.charts.join(", ")),
-        h("dt", {}, "Type"), h("dd", {}, d.kind),
+        h("dt", {}, T("Type")), h("dd", {}, d.kind),
         h("dt", {}, "installed"), h("dd", { class: "mono" }, d.installed_expr),
         h("dt", {}, "needs"), h("dd", { class: "mono" }, d.needs.join(", ") || "—")),
-      values.length ? h("div", {}, h("div", { class: "muted small" }, `Values (${firstEnv})`),
+      values.length ? h("div", {}, h("div", { class: "muted small" }, T`Values (${firstEnv})`),
         h("div", { class: "list-box" }, values.map((v) => h("div", {}, v)))) : null),
   ].filter(Boolean));
 }
@@ -408,10 +408,10 @@ async function loadJobs() {
 function renderJobList() {
   $("job-list").replaceChildren(...(S.jobs.length ? S.jobs.map((j) => h("div", {
     class: "job-item" + (j.id === S.jobId ? " active" : ""), onclick: () => openJob(j.id) },
-    h("div", { class: "row" }, h("b", {}, j.kind === "apply" ? "Apply" : j.intent === "apply" ? "Diff → Apply" : j.intent === "scan" ? "Sync scan" : "Diff"),
+    h("div", { class: "row" }, h("b", {}, j.kind === "apply" ? T("Apply") : j.intent === "apply" ? T("Diff → Apply") : j.intent === "scan" ? T("Sync scan") : T("Diff")),
       h("div", { class: "spacer" }), statusBadge(j.status)),
     h("div", { class: "muted small" }, `${fmtTime(j.created)} · ${Object.entries(j.counts).map(([k, v]) => `${(STATUS[k] || [k])[0]}: ${v}`).join(", ")}`)))
-    : [h("div", { class: "placeholder" }, "No jobs yet.")]));
+    : [h("div", { class: "placeholder" }, T("No jobs yet."))]));
 }
 
 function openJob(id) {
@@ -439,7 +439,7 @@ async function refreshJob() {
     if (running) S.poll = setTimeout(refreshJob, 1500);
     if (running || wasRunning) loadJobs();
     if (wasRunning && !running) {
-      toast(`Job finished: ${(STATUS[job.status] || [job.status])[0]}`, job.status === "error");
+      toast(T`Job finished: ${(STATUS[job.status] || [job.status])[0]}`, job.status === "error");
       if (job.kind === "apply") { await loadState(); loadLive(true, [...new Set(job.runs.map((r) => r.context))]); }
       else loadLive(false);  // diff results update the Releases sync state
     }
@@ -474,7 +474,7 @@ function restoreLogPanes(root) {
 
 function outputBox(runId) {
   const cache = S.outputs[runId];
-  if (!cache?.status) return h("div", { class: "muted" }, "loading…");
+  if (!cache?.status) return h("div", { class: "muted" }, T("loading…"));
   const pre = logPane(`run:${S.jobId}:${runId}`, ["pending", "running"].includes(cache.status), h("pre", { class: "diff" }, cache.lines.map((l) => {
     const cls = /^(\+\+\+|---) /.test(l) ? "" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del"
       : / has (changed|been added|been removed)/.test(l) || l.startsWith("diff -u ") ? "hdr"
@@ -499,18 +499,18 @@ function renderJob() {
   if (!job) { box.replaceChildren(h("div", { class: "placeholder" }, "loading…")); return; }
   const running = ["pending", "running"].includes(job.status);
   const head = h("div", { class: "job-head" },
-    h("h2", {}, job.kind === "apply" ? "Apply" : job.intent === "apply" ? "Diff → Apply" : "Diff"),
+    h("h2", {}, job.kind === "apply" ? T("Apply") : job.intent === "apply" ? T("Diff → Apply") : T("Diff")),
     statusBadge(job.status), h("span", { class: "muted" }, fmtTime(job.created)),
-    job.source ? h("a", { href: "#", class: "muted", onclick: (ev) => { ev.preventDefault(); openJob(job.source); } }, "source diff") : null,
+    job.source ? h("a", { href: "#", class: "muted", onclick: (ev) => { ev.preventDefault(); openJob(job.source); } }, T("source diff")) : null,
     h("div", { class: "spacer" }),
     running ? h("button", { class: "btn danger sm", onclick: async () => {
-      try { await api(`/api/jobs/${job.id}/cancel`, { body: {} }); toast(job.kind === "apply" ? "Will stop after the current installation." : "Cancelled."); refreshJob(); }
+      try { await api(`/api/jobs/${job.id}/cancel`, { body: {} }); toast(job.kind === "apply" ? T("Will stop after the current installation.") : T("Cancelled.")); refreshJob(); }
       catch (e) { toast(e.message, true); }
-    } }, job.kind === "apply" ? "Stop remaining" : "Cancel") : null);
+    } }, job.kind === "apply" ? T("Stop remaining") : T("Cancel")) : null);
   const parts = [head];
-  if (job.error) parts.push(h("div", { class: "note err" }, job.error));
+  if (job.error) parts.push(h("div", { class: "note err" }, M(job.error)));
   if (job.log.length) {
-    const prep = h("details", { class: "prep", open: !!S.prepOpen[job.id] }, h("summary", { class: "muted" }, "Preparation"),
+    const prep = h("details", { class: "prep", open: !!S.prepOpen[job.id] }, h("summary", { class: "muted" }, T("Preparation")),
       logPane(`prep:${job.id}`, running, h("pre", { class: "diff" }, job.log.join("\n"))));
     prep.addEventListener("toggle", () => { S.prepOpen[job.id] = prep.open; if (prep.open) restoreLogPanes(prep); });
     parts.push(prep);
@@ -533,7 +533,7 @@ function toggleGroup(job, g, on) {
   if (!on) { sel.delete(g.id); renderJob(); return; }
   const dropped = job.groups.filter((o) => o.id !== g.id && sel.has(o.id) && o.installations.some((i) => g.installations.includes(i)));
   dropped.forEach((o) => sel.delete(o.id));
-  if (dropped.length) toast(`Only one diff can be applied per installation; deselected ${dropped.map((o) => o.envs.join(", ")).join(" | ")}.`);
+  if (dropped.length) toast(T`Only one diff can be applied per installation; deselected ${dropped.map((o) => o.envs.join(", ")).join(" | ")}.`);
   sel.add(g.id);
   renderJob();
 }
@@ -551,39 +551,39 @@ function renderDiffJob(job, running) {
   const sel = S.applySel[job.id] ||= new Set();
   const conflicts = job.installations.filter((i) => i.status === "conflict");
   const instCount = job.installations.length;
-  out.push(h("div", { class: "muted" }, `${job.runs.length} env targets → ${instCount} installations → ${job.groups.length} distinct diffs`));
+  out.push(h("div", { class: "muted" }, T`${job.runs.length} env targets → ${instCount} installations → ${job.groups.length} distinct diffs`));
   if (conflicts.length) out.push(h("div", { class: "note" },
-    `${conflicts.length} installation(s) got different diffs from different envs (${conflicts.map((i) => `${i.label}: ${i.envs.join(", ")}`).join("; ")}). `
-    + "Each env diff is shown separately below; pick which one to apply for these installations. Other selections are unaffected."));
+    T`${conflicts.length} installation(s) got different diffs from different envs (${conflicts.map((i) => `${i.label}: ${i.envs.join(", ")}`).join("; ")}). `
+    + T("Each env diff is shown separately below; pick which one to apply for these installations. Other selections are unaffected.")));
 
   const selected = job.groups.filter((g) => sel.has(g.id));
   const applyCount = new Set(selected.flatMap((g) => g.installations)).size;
   const safe = defaultApplyGroups(job);
   out.push(h("div", { class: "bulk-bar" },
-    h("label", { title: safe.length ? "" : "No conflict-free changes; pick from the cards" },
+    h("label", { title: safe.length ? "" : T("No conflict-free changes; pick from the cards") },
       h("input", { type: "checkbox", disabled: !safe.length,
       checked: safe.length > 0 && safe.every((id) => sel.has(id)),
       onclick: (ev) => { safe.forEach((id) => ev.target.checked ? sel.add(id) : sel.delete(id)); renderJob(); } }),
-      " Select conflict-free changes"),
-    h("span", {}, `${selected.length} diffs · ${applyCount} installations selected`), h("div", { class: "spacer" }),
-    h("button", { class: "btn", onclick: () => startDiff(job.intent, job.runs.map((r) => ({ index: r.index, env: r.env }))) }, "Re-run diff"),
-    h("button", { class: "btn primary", disabled: !selected.length, onclick: () => confirmApply(job, selected) }, `Apply (${applyCount})`)));
+      T(" Select conflict-free changes")),
+    h("span", {}, T`${selected.length} diffs · ${applyCount} installations selected`), h("div", { class: "spacer" }),
+    h("button", { class: "btn", onclick: () => startDiff(job.intent, job.runs.map((r) => ({ index: r.index, env: r.env }))) }, T("Re-run diff")),
+    h("button", { class: "btn primary", disabled: !selected.length, onclick: () => confirmApply(job, selected) }, T`Apply (${applyCount})`)));
 
-  out.push(h("h3", {}, "Diff'ler"));
+  out.push(h("h3", {}, T("Diff'ler")));
   for (const g of job.groups) {
     const rid = g.runs[0];
     const open = S.openRuns.has(rid);
     const conflict = g.installations.some((i) => conflicts.some((c) => c.id === i));
     out.push(h("div", { class: "card" + (g.status === "changes" ? " changes" : g.status === "error" ? " error" : "") + (sel.has(g.id) ? " sel" : "") },
       h("div", { class: "row clickable", onclick: () => toggleRun(rid) },
-        h("input", { type: "checkbox", disabled: g.status !== "changes", checked: sel.has(g.id), title: "Select for apply",
+        h("input", { type: "checkbox", disabled: g.status !== "changes", checked: sel.has(g.id), title: T("Select for apply"),
           onclick: (ev) => { ev.stopPropagation(); toggleGroup(job, g, ev.target.checked); } }),
         h("span", { class: "caret" }, open ? "▾" : "▸"), h("b", { class: "name" }, g.label), statusBadge(g.status),
-        g.kind === "crds" ? h("span", { title: "kubectl --server-side, from crds.yaml; applied before the releases" }, badge("CRD · kubectl")) : null,
+        g.kind === "crds" ? h("span", { title: T("kubectl --server-side, from crds.yaml; applied before the releases") }, badge("CRD · kubectl")) : null,
         g.prod ? h("span", { class: "prod-banner sm" }, "PROD") : null,
-        conflict ? badge("installation has differing diffs", "warn") : null,
+        conflict ? badge(T("installation has differing diffs"), "warn") : null,
         h("span", { class: "mono small" }, summaryText(g.summary)), h("div", { class: "spacer" }),
-        g.envs.map(envChip), g.envs.length > 1 ? h("span", { class: "muted small" }, "same diff") : null),
+        g.envs.map(envChip), g.envs.length > 1 ? h("span", { class: "muted small" }, T("same diff")) : null),
       h("div", { class: "mono small muted" }, g.targets.join("  ·  ")),
       open ? outputBox(rid) : null));
   }
@@ -602,16 +602,16 @@ async function confirmApply(job, selected) {
   const prod = selected.some((g) => g.prod);
   const count = new Set(selected.flatMap((g) => g.installations)).size;
   const ok = await modal((close) => {
-    const input = h("input", { type: "text", placeholder: "Type PROD", autocomplete: "off" });
-    const go = h("button", { class: "btn primary" + (prod ? " danger-fill" : ""), disabled: prod, onclick: () => close(true) }, `Apply (${count})`);
+    const input = h("input", { type: "text", placeholder: T("Type PROD"), autocomplete: "off" });
+    const go = h("button", { class: "btn primary" + (prod ? " danger-fill" : ""), disabled: prod, onclick: () => close(true) }, T`Apply (${count})`);
     input.addEventListener("input", () => { go.disabled = input.value !== "PROD"; });
-    return [h("h3", {}, "Confirm apply"),
-      h("p", { class: "muted" }, `${count} installation(s) will be applied sequentially (envs sharing the same diff run once per installation). On error, the rest are skipped; installations on an unreachable cluster fail first and the others still run.`),
+    return [h("h3", {}, T("Confirm apply")),
+      h("p", { class: "muted" }, T`${count} installation(s) will be applied sequentially (envs sharing the same diff run once per installation). On error, the rest are skipped; installations on an unreachable cluster fail first and the others still run.`),
       h("div", { class: "list-box" }, selected.map((g) => h("div", {}, `${g.label} [${g.envs.join(", ")}] ${summaryText(g.summary)} → ${g.targets.join(" · ")}`,
         g.prod ? " · PROD" : ""))),
-      prod ? h("div", { class: "note err" }, "Includes PROD installations. Type PROD to confirm.") : null,
+      prod ? h("div", { class: "note err" }, T("Includes PROD installations. Type PROD to confirm.")) : null,
       prod ? input : null,
-      h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(false) }, "Cancel"), go)];
+      h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(false) }, T("Cancel")), go)];
   });
   if (!ok) return;
   try {
@@ -624,14 +624,14 @@ async function confirmApply(job, selected) {
 // ---- updates view ----------------------------------------------------------
 function clusterVersions(c) {
   const l = liveOf(c.index);
-  if (!l) return h("span", { class: "muted" }, S.liveBusy ? "scanning…" : "—");
+  if (!l) return h("span", { class: "muted" }, S.liveBusy ? T("scanning…") : "—");
   const bad = l.installations.filter((i) => OUT_OF_SYNC.has(i.state) || i.state === "error" || i.state === "unreachable");
   const stale = versionStaleTargets(c.index);
   return h("div", { title: l.installations.map(instLine).join("\n") }, liveBadge(OUT_OF_SYNC.has(l.state) ? "drift" : l.state),
     bad.map((i) => h("div", { class: "mono small" }, h("span", { class: "warn-text" }, i.deployed || LIVE[i.state][0]),
-      h("span", { class: "muted" }, ` on ${i.context}${i.namespace ? "/" + i.namespace : ""}`))),
-    stale.length ? h("div", {}, h("button", { class: "btn sm", title: "Diff → Apply only the installations that differ from Helmfile",
-      onclick: () => startDiff("apply", stale) }, `Diff → Apply out-of-sync (${stale.length})`)) : null);
+      h("span", { class: "muted" }, T` on ${i.context}${i.namespace ? "/" + i.namespace : ""}`))),
+    stale.length ? h("div", {}, h("button", { class: "btn sm", title: T("Diff → Apply only the installations that differ from Helmfile"),
+      onclick: () => startDiff("apply", stale) }, T`Diff → Apply out-of-sync (${stale.length})`)) : null);
 }
 
 async function loadVersions() {
@@ -649,7 +649,7 @@ async function checkVersions(indexes) {
     const res = await api("/api/versions/check", { body: { indexes } });
     for (const r of res) { S.versions.results[r.index] = r; if (r.latest && r.status === "update") S.updTarget[r.index] ||= r.latest; }
     const n = res.filter((r) => r.status === "update").length;
-    toast(`${res.length} charts checked, ${n} with updates.`);
+    toast(T`${res.length} charts checked, ${n} with updates.`);
   } catch (e) { toast(e.message, true); }
   S.checking = false; renderUpdates();
 }
@@ -663,28 +663,28 @@ function renderUpdates() {
     if (!canUpdate) S.updSel.delete(c.index);
     const select = canUpdate ? h("select", { onchange: (ev) => { S.updTarget[c.index] = ev.target.value; } },
       r.newer.map((v) => h("option", { value: v.version, selected: (S.updTarget[c.index] || r.latest) === v.version },
-        `${v.version}${v.app_version ? ` (app ${v.app_version})` : ""}`))) : null;
+        `${v.version}${v.app_version ? T` (app ${v.app_version})` : ""}`))) : null;
     return h("tr", { class: S.updSel.has(c.index) ? "sel" : "" },
       h("td", { class: "cb" }, h("input", { type: "checkbox", checked: S.updSel.has(c.index),
         onclick: (ev) => { ev.target.checked ? S.updSel.add(c.index) : S.updSel.delete(c.index); renderUpdates(); } })),
       h("td", { class: "name" }, c.label),
       h("td", { class: "name" }, c.chart),
-      h("td", { class: "mono" }, c.version, r?.current_app_version ? h("div", { class: "muted small" }, `app ${r.current_app_version}`) : null),
+      h("td", { class: "mono" }, c.version, r?.current_app_version ? h("div", { class: "muted small" }, T`app ${r.current_app_version}`) : null),
       h("td", { class: "live" }, clusterVersions(c)),
-      h("td", { class: "mono" }, !r ? h("span", { class: "muted" }, "not checked")
-        : r.status === "error" ? h("span", { class: "err-text" }, r.error)
-        : r.status === "current" ? badge("up to date", "ok")
-        : [r.latest, r.major ? badge("major", "err") : null, r.latest_app_version ? h("div", { class: "muted small" }, `app ${r.latest_app_version}`) : null]),
+      h("td", { class: "mono" }, !r ? h("span", { class: "muted" }, T("not checked"))
+        : r.status === "error" ? h("span", { class: "err-text" }, M(r.error))
+        : r.status === "current" ? badge(T("up to date"), "ok")
+        : [r.latest, r.major ? badge("major", "err") : null, r.latest_app_version ? h("div", { class: "muted small" }, T`app ${r.latest_app_version}`) : null]),
       h("td", {}, select, canUpdate ? valuesDiffCell(c, r) : null),
       h("td", { class: "envs" }, c.active_envs.map(envChip)));
   }));
   $("upd-all").checked = rows.length > 0 && rows.every((c) => S.updSel.has(c.index));
   $("check-all").disabled = S.checking;
-  $("check-all").textContent = S.checking ? "Checking…" : "Check all";
+  $("check-all").textContent = S.checking ? T("Checking…") : T("Check all");
   $("check-sel").disabled = S.checking || !S.updSel.size;
   const writable = [...S.updSel].filter((i) => S.versions.results[i]?.status === "update");
   $("write-versions").disabled = S.checking || !writable.length;
-  $("write-versions").textContent = `Write to Helmfile${writable.length ? ` (${writable.length})` : ""}`;
+  $("write-versions").textContent = T`Write to Helmfile${writable.length ? ` (${writable.length})` : ""}`;
 }
 
 // ---- values diff (chart defaults old → new against the Helmfile's values files) ----
@@ -702,11 +702,11 @@ function valuesDiffCell(c, r) {
   const busy = S.vdLoading === vdKey(c.index, to);
   const n = d && vdCounts(d);
   return h("div", { class: "vd-cell" },
-    h("button", { class: "btn sm", disabled: busy, title: `Compare chart default values ${c.version} → ${to} with this release's values files`,
-      onclick: (ev) => { ev.stopPropagation(); openValuesDiff(c.index, to); } }, busy ? "Values…" : "Values diff"),
-    n ? [n.removed ? badge(`${n.removed} not working`, "err") : null,
-      n.changed ? badge(`${n.changed} changed`, "warn") : null,
-      !n.removed && !n.changed ? badge(n.info ? `${n.info} info` : "no changes", "ok") : null] : null);
+    h("button", { class: "btn sm", disabled: busy, title: T`Compare chart default values ${c.version} → ${to} with this release's values files`,
+      onclick: (ev) => { ev.stopPropagation(); openValuesDiff(c.index, to); } }, busy ? T("Values…") : T("Values diff")),
+    n ? [n.removed ? badge(T`${n.removed} not working`, "err") : null,
+      n.changed ? badge(T`${n.changed} changed`, "warn") : null,
+      !n.removed && !n.changed ? badge(n.info ? T`${n.info} info` : T("no changes"), "ok") : null] : null);
 }
 
 function fmtVal(v) {
@@ -742,38 +742,38 @@ async function openValuesDiff(index, to) {
   const skipped = d.files.filter((f) => f.status !== "ok");
   const total = Object.values(vdCounts(d)).reduce((a, b) => a + b, 0) + d.unknown_overrides.length + d.subchart_overrides.length;
   await modal((close) => [
-    h("h3", {}, `${d.label}: values ${d.from} → ${d.to}`),
-    h("p", { class: "muted small" }, `${d.chart} · chart defaults vs. your values files (${d.envs.length} env)`),
-    total ? null : h("p", {}, badge("no changes", "ok"), " Nothing changes for this release."),
-    vdSection("Your values that stop working", "err", d.removed_overrides, ["Parameter", "Your value", "Old default", "New name?"],
+    h("h3", {}, T`${d.label}: values ${d.from} → ${d.to}`),
+    h("p", { class: "muted small" }, T`${d.chart} · chart defaults vs. your values files (${d.envs.length} env)`),
+    total ? null : h("p", {}, badge(T("no changes"), "ok"), T(" Nothing changes for this release.")),
+    vdSection(T("Your values that stop working"), "err", d.removed_overrides, [T("Parameter"), T("Your value"), T("Old default"), T("New name?")],
       (it) => [path(it), sourcesCell(it.overrides),
-        [fmtVal(it.old), it.removed_parent ? h("div", { class: "muted small" }, `parent ${it.removed_parent} removed`) : null],
+        [fmtVal(it.old), it.removed_parent ? h("div", { class: "muted small" }, T`parent ${it.removed_parent} removed`) : null],
         it.hints.length ? it.hints.map((x) => h("div", { class: "mono" }, x)) : h("span", { class: "muted" }, "—")],
-      { note: "Key removed from the chart; Helm will ignore it." }),
-    vdSection("Defaults that will change", "warn", d.changed_defaults, ["Parameter", "Old default", "New default"],
-      (it) => [path(it), fmtVal(it.old), fmtVal(it.new)], { note: "You don't set these; the running value changes." }),
-    vdSection("Your values: chart default changed", "", d.override_changed, ["Parameter", "Your value", "Old default", "New default", ""],
-      (it) => [path(it), sourcesCell(it.overrides), it.old_missing ? h("span", { class: "muted" }, "(not a parameter)") : fmtVal(it.old), fmtVal(it.new),
-        it.redundant ? badge("now redundant", "ok") : it.old_missing ? badge("takes effect", "warn") : null],
-      { note: "Your value stays; review if still needed." }),
-    vdSection("New in chart", "", d.added, ["Parameter", "Default", ""],
-      (it) => [path(it), fmtVal(it.new), [it.leaves > 1 ? h("span", { class: "muted small" }, `${it.leaves} keys `) : null,
-        it.under_override ? badge("near your values", "warn") : null]], { open: d.added.length <= 15 }),
-    vdSection("Removed from chart (unused)", "", d.removed, ["Parameter", "Old default", ""],
-      (it) => [path(it), fmtVal(it.old), it.leaves > 1 ? h("span", { class: "muted small" }, `${it.leaves} keys`) : null],
+      { note: T("Key removed from the chart; Helm will ignore it.") }),
+    vdSection(T("Defaults that will change"), "warn", d.changed_defaults, [T("Parameter"), T("Old default"), T("New default")],
+      (it) => [path(it), fmtVal(it.old), fmtVal(it.new)], { note: T("You don't set these; the running value changes.") }),
+    vdSection(T("Your values: chart default changed"), "", d.override_changed, [T("Parameter"), T("Your value"), T("Old default"), T("New default"), ""],
+      (it) => [path(it), sourcesCell(it.overrides), it.old_missing ? h("span", { class: "muted" }, T("(not a parameter)")) : fmtVal(it.old), fmtVal(it.new),
+        it.redundant ? badge(T("now redundant"), "ok") : it.old_missing ? badge(T("takes effect"), "warn") : null],
+      { note: T("Your value stays; review if still needed.") }),
+    vdSection(T("New in chart"), "", d.added, [T("Parameter"), T("Default"), ""],
+      (it) => [path(it), fmtVal(it.new), [it.leaves > 1 ? h("span", { class: "muted small" }, T`${it.leaves} keys `) : null,
+        it.under_override ? badge(T("near your values"), "warn") : null]], { open: d.added.length <= 15 }),
+    vdSection(T("Removed from chart (unused)"), "", d.removed, [T("Parameter"), T("Old default"), ""],
+      (it) => [path(it), fmtVal(it.old), it.leaves > 1 ? h("span", { class: "muted small" }, T`${it.leaves} keys`) : null],
       { open: d.removed.length <= 15 }),
-    vdSection("Your values not in chart defaults", "", d.unknown_overrides, ["Parameter", "Your value"],
-      (it) => [[path(it), it.leaves > 1 ? h("div", { class: "muted small" }, `${it.leaves} keys`) : null], sourcesCell(it.overrides)], { open: false, note: "Can't verify: commented-out default, custom entry, or typo." }),
-    vdSection("Subchart values (not checked)", "", d.subchart_overrides, ["Parameter", "Your value"],
-      (it) => [[path(it), it.leaves > 1 ? h("div", { class: "muted small" }, `${it.leaves} keys`) : null], sourcesCell(it.overrides)],
-      { open: false, note: d.subcharts.length ? `Subcharts: ${d.subcharts.join(", ")}` : null }),
-    h("details", { class: "vd" }, h("summary", { class: "muted small" }, `Values files (${d.files.length})`,
-      skipped.length ? h("span", { class: "warn-text" }, ` · ${skipped.length} not read`) : null),
+    vdSection(T("Your values not in chart defaults"), "", d.unknown_overrides, [T("Parameter"), T("Your value")],
+      (it) => [[path(it), it.leaves > 1 ? h("div", { class: "muted small" }, T`${it.leaves} keys`) : null], sourcesCell(it.overrides)], { open: false, note: T("Can't verify: commented-out default, custom entry, or typo.") }),
+    vdSection(T("Subchart values (not checked)"), "", d.subchart_overrides, [T("Parameter"), T("Your value")],
+      (it) => [[path(it), it.leaves > 1 ? h("div", { class: "muted small" }, T`${it.leaves} keys`) : null], sourcesCell(it.overrides)],
+      { open: false, note: d.subcharts.length ? T`Subcharts: ${d.subcharts.join(", ")}` : null }),
+    h("details", { class: "vd" }, h("summary", { class: "muted small" }, T`Values files (${d.files.length})`,
+      skipped.length ? h("span", { class: "warn-text" }, T` · ${skipped.length} not read`) : null),
       h("div", { class: "list-box" }, d.files.map((f) => h("div", {}, f.file, "  ",
         f.status === "ok" ? h("span", { class: "muted" }, f.envs.join(", "))
-          : h("span", { class: "warn-text" }, f.status === "templated" ? "templated (.gotmpl), not read"
-            : f.status === "missing" ? "file not found" : `error: ${f.error}`))))),
-    h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close() }, "Close")),
+          : h("span", { class: "warn-text" }, f.status === "templated" ? T("templated (.gotmpl), not read")
+            : f.status === "missing" ? T("file not found") : T`error: ${M(f.error)}`))))),
+    h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close() }, T("Close"))),
   ], "wide");
 }
 
@@ -781,24 +781,24 @@ async function writeVersions() {
   const changes = [...S.updSel].map((i) => S.versions.results[i]).filter((r) => r?.status === "update")
     .map((r) => ({ index: r.index, label: r.label, from: r.current, to: S.updTarget[r.index] || r.latest, major: r.major }));
   if (!changes.length) return;
-  const ok = await modal((close) => [h("h3", {}, "Update Helmfile versions"),
-    h("p", { class: "muted" }, "Only the version line of each release block changes. You can start a diff afterwards."),
+  const ok = await modal((close) => [h("h3", {}, T("Update Helmfile versions")),
+    h("p", { class: "muted" }, T("Only the version line of each release block changes. You can start a diff afterwards.")),
     h("div", { class: "list-box" }, changes.map((c) => h("div", {}, `${c.label}: ${c.from} → ${c.to}${c.major ? "  (MAJOR)" : ""}`))),
-    h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(false) }, "Cancel"),
-      h("button", { class: "btn primary", onclick: () => close(true) }, "Write"))]);
+    h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(false) }, T("Cancel")),
+      h("button", { class: "btn primary", onclick: () => close(true) }, T("Write")))]);
   if (!ok) return;
   try {
     const res = await api("/api/versions/apply", { body: { changes: changes.map(({ index, from, to }) => ({ index, from, to })) } });
     S.state = res.state;
     res.changed.forEach((i) => { S.updSel.delete(i); delete S.updTarget[i]; });
-    toast(`${res.changed.length} release version(s) updated.`);
+    toast(T`${res.changed.length} release version(s) updated.`);
     await loadVersions(); renderReleases(); loadLive(false);
     const list = res.changed.flatMap((i) => S.state.definitions[i].active_envs.map((env) => ({ index: i, env })));
-    const next = await modal((close) => [h("h3", {}, "Start a diff?"),
-      h("p", {}, `Diff ${res.changed.length} release(s) in all active environments (${list.length} targets).`),
-      h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(null) }, "Later"),
-        h("button", { class: "btn", onclick: () => close("diff") }, "Diff"),
-        h("button", { class: "btn primary", onclick: () => close("apply") }, "Diff → Apply"))]);
+    const next = await modal((close) => [h("h3", {}, T("Start a diff?")),
+      h("p", {}, T`Diff ${res.changed.length} release(s) in all active environments (${list.length} targets).`),
+      h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(null) }, T("Later")),
+        h("button", { class: "btn", onclick: () => close("diff") }, T("Diff")),
+        h("button", { class: "btn primary", onclick: () => close("apply") }, T("Diff → Apply")))]);
     if (next && list.length) startDiff(next, list);
   } catch (e) { toast(e.message, true); }
 }

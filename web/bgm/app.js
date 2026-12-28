@@ -18,7 +18,7 @@ function h(tag, attrs = {}, ...children) {
 async function api(path) {
   const r = await fetch(path, { headers: { "X-BGM": "1" } });
   const data = r.headers.get("content-type")?.includes("json") ? await r.json() : null;
-  if (!r.ok) throw new Error(data?.detail || `HTTP ${r.status}`);
+  if (!r.ok) throw new Error(M(data?.detail) || `HTTP ${r.status}`);
   return data;
 }
 const sum = (list) => list.reduce((a, b) => a + b, 0);
@@ -26,11 +26,11 @@ function money(v) {
   if (Math.abs(v) < 0.005) v = 0; // no "-$0.00"
   const digits = v !== 0 && Math.abs(v) < 10 ? 2 : 0;
   const opt = { minimumFractionDigits: digits, maximumFractionDigits: digits };
-  if (!S.data.currency) return v.toLocaleString("en-US", opt);
-  return v.toLocaleString("en-US", { style: "currency", currency: S.data.currency, ...opt });
+  if (!S.data.currency) return v.toLocaleString(LOCALE, opt);
+  return v.toLocaleString(LOCALE, { style: "currency", currency: S.data.currency, ...opt });
 }
-// The page is in English whatever the browser's language is, so its months, dates and numbers are too.
-const monthName = (m) => new Date(m.key + "-15T00:00:00Z").toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+// Months, dates and numbers are in the language of the page, whatever the browser's is.
+const monthName = (m) => new Date(m.key + "-15T00:00:00Z").toLocaleDateString(LOCALE, { month: "short", year: "numeric", timeZone: "UTC" });
 
 // Column numbers: the last finished month, the one before it, the current month and the chosen period.
 const cols = () => {
@@ -46,16 +46,17 @@ function amount(cost, idx) {
 }
 /** The chosen period per month. A month before the resource existed counts as zero. */
 const average = (cost) => amount(cost.map((v) => v / S.months), cols().range);
-const averageName = () => `${S.months}-month average`;
+const percent = (n) => (LANG === "tr" ? `%${n}` : `${n}%`);
+const averageName = () => T`${S.months}-month average`;
 function trend(cost) {
   const c = cols();
   if (!ready(c.last) || !ready(c.before)) return "";
   const a = cost[c.before], b = cost[c.last];
   if (Math.abs(a) < 1 && Math.abs(b) < 1) return "";
-  if (a < 0.01) return h("span", { class: "up" }, "new");
+  if (a < 0.01) return h("span", { class: "up" }, T("new"));
   const p = Math.round(((b - a) / a) * 100);
-  if (p === 0) return h("span", { class: "muted" }, "→ 0%");
-  return h("span", { class: p > 0 ? "up" : "down" }, `${p > 0 ? "↑" : "↓"} ${Math.abs(p)}%`);
+  if (p === 0) return h("span", { class: "muted" }, `→ ${percent(0)}`);
+  return h("span", { class: p > 0 ? "up" : "down" }, `${p > 0 ? "↑" : "↓"} ${percent(Math.abs(p))}`);
 }
 
 // ---- subscriptions ----------------------------------------------------------
@@ -64,7 +65,7 @@ const several = () => S.subs.length > 1;
 /** What the chosen subscriptions are called together. */
 function subsName() {
   if (!several()) return S.subs.length ? subName(S.subs[0]) : "";
-  return S.subs.length === S.all.length ? `All - ${S.all.length} Subscriptions` : `${S.subs.length} Subscriptions`;
+  return S.subs.length === S.all.length ? T`All - ${S.all.length} Subscriptions` : T`${S.subs.length} Subscriptions`;
 }
 
 async function loadSubs() {
@@ -73,7 +74,7 @@ async function loadSubs() {
     const saved = (localStorage.getItem("bgm-subs") || localStorage.getItem("bgm-sub") || "").split(",").filter((id) => S.all.some((x) => x.id === id));
     select(saved.length ? saved : S.all.length === 1 ? [S.all[0].id] : []);
   } catch (e) {
-    $("#subs summary").textContent = "Error";
+    $("#subs summary").textContent = T("Error");
     $("#notes").replaceChildren(h("div", { class: "note err" }, e.message));
   }
 }
@@ -82,23 +83,23 @@ const allTogether = () => several() && S.subs.length === S.all.length;
 
 /** The menu: a button for all of them, and below it a name opens that one alone and the boxes put some together. */
 function renderPicker() {
-  $("#subs summary").textContent = subsName() || (S.all.length ? "Pick one or more…" : "No subscriptions");
+  $("#subs summary").textContent = subsName() || (S.all.length ? T("Pick one or more…") : T("No subscriptions"));
   const several = S.all.length > 1, on = allTogether();
   const all = h("button", { id: "all-subs", class: `btn${on ? " active" : ""}`, "aria-pressed": String(on), onclick: () => pick(S.all.map((x) => x.id)) },
-    `${on ? "✓ " : ""}All - ${S.all.length} Subscriptions`);
-  const boxes = S.all.map((x) => h("input", { type: "checkbox", value: x.id, checked: S.subs.includes(x.id), "aria-label": `Include ${x.name}` }));
+    T`${on ? "✓ " : ""}All - ${S.all.length} Subscriptions`);
+  const boxes = S.all.map((x) => h("input", { type: "checkbox", value: x.id, checked: S.subs.includes(x.id), "aria-label": T`Include ${x.name}` }));
   const show = h("button", { class: "btn primary", onclick: () => pick(boxes.filter((b) => b.checked).map((b) => b.value)) });
   const update = () => {
     const n = boxes.filter((b) => b.checked).length;
     show.disabled = !n;
-    show.textContent = n > 1 ? `Show ${n}` : "Show";
+    show.textContent = n > 1 ? T`Show ${n}` : T("Show");
   };
   for (const b of boxes) b.addEventListener("change", update);
   update();
   $("#subs .menu").replaceChildren(
     ...(several ? [h("div", { class: "all" }, all)] : []),
-    h("div", { class: "rows" }, S.all.map((x, i) => h("div", { class: "row" }, several && boxes[i], h("button", { class: "link", title: "Show only this one", onclick: () => pick([x.id]) }, x.name)))),
-    h("div", { class: "foot" }, h("span", { class: "muted small" }, "The first reading of a subscription takes a few minutes."), several && show));
+    h("div", { class: "rows" }, S.all.map((x, i) => h("div", { class: "row" }, several && boxes[i], h("button", { class: "link", title: T("Show only this one"), onclick: () => pick([x.id]) }, x.name)))),
+    h("div", { class: "foot" }, h("span", { class: "muted small" }, T("The first reading of a subscription takes a few minutes.")), several && show));
 }
 
 function pick(ids) {
@@ -119,7 +120,7 @@ async function load(refresh) {
   const subs = S.subs.join(",");
   if (!subs) { render(); return; }
   if (refresh) { S.usage = {}; S.report = null; }
-  $("#status").textContent = "Reading Azure…";
+  $("#status").textContent = T("Reading Azure…");
   try {
     const data = await api(`api/inventory?subscription=${subs}${refresh ? "&refresh=true" : ""}`);
     if (S.subs.join(",") !== subs) return;
@@ -153,7 +154,7 @@ function render() {
   const listed = !!d && (d.kinds.length > 0 || (!d.loading && !d.error));
   $("#view").hidden = !listed;
   $("#placeholder").hidden = listed || !!d?.error;
-  $("#placeholder").textContent = S.subs.length ? "Reading the resources…" : "Pick one or more subscriptions.";
+  $("#placeholder").textContent = S.subs.length ? T("Reading the resources…") : T("Pick one or more subscriptions.");
   if (!d) { $("#notes").replaceChildren(); return; }
   renderStatus();
   if (!listed) return;
@@ -166,8 +167,8 @@ function render() {
   renderHead(kind, item);
   renderTiles(item?.cost || kind?.cost || d.months.map((_, m) => sum(d.kinds.map((k) => k.cost[m]))));
   $("#kind-notes").replaceChildren(
-    ...(kind?.warning ? [h("div", { class: "note" }, `⚠ ${kind.warning}`)] : []),
-    ...(kind?.info ? [h("p", { class: "muted" }, kind.info)] : []));
+    ...(kind?.warning ? [h("div", { class: "note" }, `⚠ ${M(kind.warning)}`)] : []),
+    ...(kind?.info ? [h("p", { class: "muted" }, M(kind.info))] : []));
   $("#gone-note").hidden = !!kind || !d.kinds.some((k) => k.unlisted);
   $("#table").hidden = !!item;
   $("#item").hidden = !item;
@@ -181,8 +182,8 @@ function renderHead(kind, item) {
   $("#title").hidden = !!kind;
   $(".filters").hidden = !!item;
   if (!kind) return;
-  $("#back").textContent = item ? `← ${kind.label}` : "← All resources";
-  $("#page-title").textContent = item ? item.name : kind.label;
+  $("#back").textContent = item ? `← ${M(kind.label)}` : T("← All resources");
+  $("#page-title").textContent = item ? item.name : M(kind.label);
   $("#page-badges").replaceChildren(...(item ? badges(item) : []));
 }
 
@@ -191,16 +192,16 @@ function renderStatus() {
   const waiting = d.months.filter((m) => m.state === "loading").length;
   const read = d.months.map((m) => m.fetched).filter(Boolean).sort().pop();
   $("#status").textContent = d.loading
-    ? (waiting ? `Reading costs… ${d.months.length - waiting}/${d.months.length} months` : "Reading…")
-    : (read ? `Costs read ${new Date(read).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}` : "");
+    ? (waiting ? T`Reading costs… ${d.months.length - waiting}/${d.months.length} months` : T("Reading…"))
+    : (read ? T`Costs read ${new Date(read).toLocaleString(DATES, { dateStyle: "medium", timeStyle: "short" })}` : "");
   $("#status").title = $("#status").textContent; // a narrow window cuts it short
   const errors = new Map(); // message -> months
-  for (const m of d.months) if (m.state === "error") errors.set(m.error, [...(errors.get(m.error) || []), monthName(m)]);
+  for (const m of d.months) if (m.state === "error") errors.set(M(m.error), [...(errors.get(M(m.error)) || []), monthName(m)]);
   $("#notes").replaceChildren(
-    ...(d.error ? [h("div", { class: "note err" }, `The resources could not be read: ${d.error}`)] : []),
-    ...[...errors].map(([msg, months]) => h("div", { class: "note err" }, `No costs for ${months.join(", ")}: ${msg}`)),
-    ...(several() ? d.subscriptions.filter((x) => x.problem).map((x) => h("div", { class: "note err" }, `${x.name}: ${x.problem} Its costs are not in the totals.`)) : []),
-    ...d.notes.map((n) => h("div", { class: "note" }, n)));
+    ...(d.error ? [h("div", { class: "note err" }, T`The resources could not be read: ${M(d.error)}`)] : []),
+    ...[...errors].map(([msg, months]) => h("div", { class: "note err" }, T`No costs for ${months.join(", ")}: ${msg}`)),
+    ...(several() ? d.subscriptions.filter((x) => x.problem).map((x) => h("div", { class: "note err" }, T`${x.name}: ${M(x.problem)} Its costs are not in the totals.`)) : []),
+    ...d.notes.map((n) => h("div", { class: "note" }, M(n))));
 }
 
 /** With several subscriptions the first page says what each of them costs. */
@@ -208,15 +209,15 @@ function renderSubs(show) {
   const box = $("#by-sub");
   box.hidden = !show || !several();
   if (box.hidden) { box.replaceChildren(); return; }
-  box.replaceChildren(h("h2", {}, "Subscriptions"), subsTable((x) => h("button", { class: "link", title: "Show only this one", onclick: () => pick([x.id]) }, x.name)));
+  box.replaceChildren(h("h2", {}, T("Subscriptions")), subsTable((x) => h("button", { class: "link", title: T("Show only this one"), onclick: () => pick([x.id]) }, x.name)));
 }
 
 function subsTable(name) {
   const c = cols(), wide = S.months > 1;
   const list = [...S.data.subscriptions].sort(byCost);
   const all = sum(list.map((x) => spent(x.cost)));
-  return h("table", { class: "grid list kinds" }, h("thead", {}, h("tr", {}, h("th", {}, "Subscription"), h("th", { class: "n" }, "Count"), h("th", { class: "n" }, "Last month"), h("th", { class: "n" }, "Trend"),
-    h("th", {}, "Share"), wide && [h("th", { class: "n" }, periodName()), h("th", { class: "n" }, averageName())], h("th", { class: "n" }, "This month so far"))),
+  return h("table", { class: "grid list kinds" }, h("thead", {}, h("tr", {}, h("th", {}, T("Subscription")), h("th", { class: "n" }, T("Count")), h("th", { class: "n" }, T("Last month")), h("th", { class: "n" }, T("Trend")),
+    h("th", {}, T("Share")), wide && [h("th", { class: "n" }, periodName()), h("th", { class: "n" }, averageName())], h("th", { class: "n" }, T("This month so far")))),
   h("tbody", {}, list.map((x) => h("tr", { class: "flat" }, h("td", {}, name(x)), h("td", { class: "n" }, x.count),
     ...(x.problem ? Array.from({ length: wide ? 6 : 4 }, () => h("td", { class: "n muted" }, "—"))
       : [cost(x.cost, [c.last]), h("td", { class: "n" }, trend(x.cost)), h("td", { class: "share" }, shareBar(x.cost, all).bar),
@@ -229,10 +230,10 @@ function renderTiles(all, box = $("#tiles")) {
   const month = (i) => monthName(S.data.months[i]);
   const change = trend(all);
   box.replaceChildren(
-    tile(`Last month (${month(c.last)})`, amount(all, [c.last]), change ? h("span", {}, change, ` against ${month(c.before)}`) : ""),
-    tile(`This month so far (${month(c.cur)})`, amount(all, [c.cur]), "not finished"),
-    ...(S.months > 1 ? [tile(`Last ${S.months} months`, amount(all, c.range), `${month(c.range[0])} – ${month(c.last)}`),
-      tile(averageName(), average(all), "per month")] : []));
+    tile(T`Last month (${month(c.last)})`, amount(all, [c.last]), change ? h("span", {}, change, T` against ${month(c.before)}`) : ""),
+    tile(T`This month so far (${month(c.cur)})`, amount(all, [c.cur]), T("not finished")),
+    ...(S.months > 1 ? [tile(T`Last ${S.months} months`, amount(all, c.range), `${month(c.range[0])} – ${month(c.last)}`),
+      tile(averageName(), average(all), T("per month"))] : []));
 }
 
 const matches = (...texts) => {
@@ -242,9 +243,9 @@ const matches = (...texts) => {
 // "Only with a cost" looks at the months on the page, the current one included.
 const paid = (cost) => !$("#paid").checked || [...cols().range, cols().cur].some((i) => Math.abs(cost[i]) >= 0.005);
 const byCost = (a, b) => sum(cols().range.map((i) => b.cost[i])) - sum(cols().range.map((i) => a.cost[i]));
-const GONE = "Azure has a cost for it in these months but does not list it any more. Almost always it was deleted";
+const GONE = T("Azure has a cost for it in these months but does not list it any more. Almost always it was deleted");
 // Azure lists every disk, so a disk that is missing is gone. Of other kinds it may leave some out.
-const goneWord = (kind) => (["pvc", "disk"].includes(kind) ? "deleted" : "probably deleted");
+const goneWord = (kind) => (["pvc", "disk"].includes(kind) ? T("deleted") : T("probably deleted"));
 const goneBadge = (kind) => h("span", { class: "badge", title: GONE }, goneWord(kind));
 
 function table(head, rows, foot) {
@@ -258,7 +259,7 @@ function table(head, rows, foot) {
   };
   $("#table thead").replaceChildren(h("tr", {}, head.map(cell("th"))));
   $("#table tbody").replaceChildren(...(rows.length ? rows.map((r) => h("tr", { class: r.class, onclick: r.click }, r.cells.map(cell("td"))))
-    : [h("tr", {}, h("td", { colspan: head.length, class: "placeholder" }, "Nothing matches."))]));
+    : [h("tr", {}, h("td", { colspan: head.length, class: "placeholder" }, T("Nothing matches.")))]));
   $("#table tfoot").replaceChildren(...(rows.length ? [h("tr", {}, foot.map(cell("td")))] : []));
 }
 
@@ -268,13 +269,13 @@ function shareBar(v, all) {
   const p = known && all > 0 ? Math.min(100, Math.max(0, (spent / all) * 100)) : 0;
   const bar = h("i", {});
   bar.style.width = `${p}%`;
-  const text = known ? `${p > 0 && p < 1 ? "<1" : Math.round(p)}%` : "";
-  return { p, text, bar: h("span", { class: "bar", title: text && `${text} of the total` }, bar) };
+  const text = known ? percent(p > 0 && p < 1 ? "<1" : Math.round(p)) : "";
+  return { p, text, bar: h("span", { class: "bar", title: text && T`${text} of the total` }, bar) };
 }
 
 function renderKinds() {
   const c = cols();
-  const list = S.data.kinds.filter((k) => matches(k.label, k.group) && paid(k.cost)).sort((a, b) => byCost(a, b) || a.label.localeCompare(b.label));
+  const list = S.data.kinds.filter((k) => matches(k.label, M(k.label), k.group, M(k.group)) && paid(k.cost)).sort((a, b) => byCost(a, b) || a.label.localeCompare(b.label));
   const wide = S.months > 1;
   const all = S.data.months.map((_, m) => sum(list.map((k) => k.cost[m])));
   const total = sum(c.range.map((m) => all[m]));
@@ -283,8 +284,8 @@ function renderKinds() {
   const line = (sub) => (k) => ({
     class: sub ? "child" : "",
     click: openRow(kindHash(k.key)),
-    cells: [h("td", {}, h("a", { class: "link", href: kindHash(k.key) }, k.label),
-      h("div", { class: "about" }, k.group, k.unlisted ? h("span", { title: GONE }, ` · ${k.unlisted} ${goneWord(k.key)}`) : "")),
+    cells: [h("td", {}, h("a", { class: "link", href: kindHash(k.key) }, M(k.label)),
+      h("div", { class: "about" }, M(k.group), k.unlisted ? h("span", { title: GONE }, ` · ${k.unlisted} ${goneWord(k.key)}`) : "")),
     { n: k.count || "—" }, ...row(k.cost, true)],
   });
   // Kinds that cost nothing in any month shown share a row. A month that is not read yet may still have a cost.
@@ -294,13 +295,13 @@ function renderKinds() {
   const on = S.free || S.print;
   const freeRow = () => ({
     click: () => { S.free = !S.free; render(); },
-    cells: [h("td", {}, h("button", { class: "link", "aria-expanded": String(on) }, `${on ? "▾" : "▸"} Without a cost (${free.length})`),
-      h("div", { class: "about" }, free.slice(0, 4).map((k) => k.label).join(", ") + (free.length > 4 ? "…" : ""))),
+    cells: [h("td", {}, h("button", { class: "link", "aria-expanded": String(on) }, T`${on ? "▾" : "▸"} Without a cost (${free.length})`),
+      h("div", { class: "about" }, free.slice(0, 4).map((k) => M(k.label)).join(", ") + (free.length > 4 ? "…" : ""))),
     { n: sum(free.map((k) => k.count)) }, ...row(S.data.months.map(() => 0), false)],
   });
-  table(["Resource", { n: "Count" }, { n: "Last month" }, { n: "Trend" }, "Share", ...(wide ? [{ n: `Last ${S.months} months` }, { n: averageName() }] : []), { n: "This month so far" }],
+  table([T("Resource"), { n: T("Count") }, { n: T("Last month") }, { n: T("Trend") }, T("Share"), ...(wide ? [{ n: T`Last ${S.months} months` }, { n: averageName() }] : []), { n: T("This month so far") }],
     fold ? [...list.filter((k) => !free.includes(k)).map(line()), freeRow(), ...(on ? free.map(line(true)) : [])] : list.map(line()),
-    ["Total", { n: sum(list.map((k) => k.count)) }, ...row(all, false)]);
+    [T("Total"), { n: sum(list.map((k) => k.count)) }, ...row(all, false)]);
 }
 
 // ---- a list of resources ----------------------------------------------------
@@ -308,19 +309,21 @@ const fact = (i, name) => i.details.find((d) => d.name === name)?.value || "";
 // States that need no attention. Any other one is a badge.
 const FINE = new Set(["attached", "bound", "running", "ready", "active", "succeeded", "online"]);
 const isState = (d) => ["State", "Disk state", "Volume"].includes(d.name);
-const HINT = { Unattached: "No node uses this disk now. It is charged all the same", Released: "The claim is gone, the disk is still there and charged" };
+const HINT = { Unattached: T("No node uses this disk now. It is charged all the same"), Released: T("The claim is gone, the disk is still there and charged") };
 const badges = (i) => [
-  ...i.details.filter((d) => isState(d) && !FINE.has(d.value.toLowerCase())).map((d) => h("span", { class: "badge", title: HINT[d.value] || d.name }, d.value)),
+  ...i.details.filter((d) => isState(d) && !FINE.has(d.value.toLowerCase())).map((d) => h("span", { class: "badge", title: HINT[d.value] || M(d.name) }, d.value)),
   ...(i.listed || i.kind === "unassigned" ? [] : [goneBadge(i.kind)])];
+
+const factValue = (v) => (/^[\d.]+%$/.test(v) ? percent(v.slice(0, -1)) : M(v));
 
 /** What a resource is, in one line under its name. */
 function summary(i) {
   const plain = ["Namespace", "Cluster", "Size", "SKU", "Term"], left = ["Disk", "Node resource group", "Reservation", "Applies to"];
   const list = i.details.filter((d) => !isState(d) && !left.includes(d.name)).map((d) => {
-    if (plain.includes(d.name)) return d.value;
-    if (d.name === "Version") return `version ${d.value}`;
-    if (d.name === "High availability") return d.value === "Disabled" ? "no high availability" : `high availability: ${d.value}`;
-    return `${d.name}: ${d.value}`;
+    if (plain.includes(d.name)) return M(d.value);
+    if (d.name === "Version") return T`version ${d.value}`;
+    if (d.name === "High availability") return d.value === "Disabled" ? T("no high availability") : T`high availability: ${d.value}`;
+    return `${M(d.name)}: ${factValue(d.value)}`;
   });
   return [several() ? subName(i.subscription) : "", ...(list.length ? list : [i.resource_group])].filter(Boolean).join(" · ");
 }
@@ -351,7 +354,7 @@ function renderItems(kind) {
   const disks = ["pvc", "disk"].includes(kind.key);
   const gone = kind.key === "unassigned" ? [] : list.filter((i) => !i.listed);
   const fold = gone.length > 1 && (disks || gone.length < list.length);
-  const goneName = `${S.gone ? "▾" : "▸"} ${disks ? "Deleted disks" : "Probably deleted"} (${gone.length})`;
+  const goneName = `${S.gone ? "▾" : "▸"} ${disks ? T("Deleted disks") : T("Probably deleted")} (${gone.length})`;
   const total = (items) => S.data.months.map((_, m) => sum(items.map((i) => i.cost[m])));
   const wide = S.months > 1;
   if (S.print) { printItems(list); return; }
@@ -368,19 +371,19 @@ function renderItems(kind) {
     cells: [h("td", {}, h("button", { class: "link", "aria-expanded": String(S.gone) }, goneName),
       h("div", { class: "about" }, `${GONE}.`)), ...row(total(gone))],
   });
-  table(["Name", ...(wide ? ["Per month"] : []), { n: "Last month" }, ...(wide ? [{ n: `Last ${S.months} months` }, { n: averageName() }] : []), { n: "This month so far" }],
+  table([T("Name"), ...(wide ? [T("Per month")] : []), { n: T("Last month") }, ...(wide ? [{ n: T`Last ${S.months} months` }, { n: averageName() }] : []), { n: T("This month so far") }],
     fold ? [...list.filter((i) => i.listed).map(item()), goneRow(), ...(S.gone ? gone.map(item(true)) : [])] : list.map(item()),
-    [`Total (${list.length})`, ...row(total(list))]);
+    [T`Total (${list.length})`, ...row(total(list))]);
 
   /** Paper has no tooltips and no pages behind it, so there every fact and month has a column. */
   function printItems(items) {
     const facts = [...new Set(items.flatMap((i) => i.details.map((d) => d.name)))].filter((n) => !["Disk", "Node resource group", "Reservation", "Applies to"].includes(n));
     const months = wide ? c.range : [c.last];
     const cells = (v) => [...months.map((i) => cost(v, [i])), ...(wide ? [cost(v, c.range), cost(v.map((x) => x / S.months), c.range)] : []), cost(v, [c.cur])];
-    const line = (i) => ({ cells: [h("td", {}, h("b", {}, i.name), i.listed || kind.key === "unassigned" ? "" : goneBadge(kind.key)), ...facts.map((f) => fact(i, f)), ...cells(i.cost)] });
-    table(["Name", ...facts, ...months.map((i) => ({ n: monthName(S.data.months[i]).replace(/ /g, "\u00a0") })), ...(wide ? [{ n: "Total" }, { n: averageName() }] : []), { n: "This month so far" }],
+    const line = (i) => ({ cells: [h("td", {}, h("b", {}, i.name), i.listed || kind.key === "unassigned" ? "" : goneBadge(kind.key)), ...facts.map((f) => factValue(fact(i, f))), ...cells(i.cost)] });
+    table([T("Name"), ...facts.map(M), ...months.map((i) => ({ n: monthName(S.data.months[i]).replace(/ /g, "\u00a0") })), ...(wide ? [{ n: T("Total") }, { n: averageName() }] : []), { n: T("This month so far") }],
       fold ? [...items.filter((i) => i.listed).map(line), { cells: [goneName, ...facts.map(() => ""), ...cells(total(gone))] }, ...(S.gone ? gone.map(line) : [])] : items.map(line),
-      [`Total (${items.length})`, ...facts.map(() => ""), ...cells(total(items))]);
+      [T`Total (${items.length})`, ...facts.map(() => ""), ...cells(total(items))]);
   }
 }
 
@@ -388,20 +391,20 @@ function renderItems(kind) {
 const card = (name, ...children) => h("section", { class: "card" }, h("h3", {}, name), ...children);
 
 function renderItem(i) {
-  const facts = [...i.details.map((d) => [d.name, d.value]), ["Subscription", several() ? subName(i.subscription) : ""], ["Resource group", i.resource_group], ["Location", i.location], ["Type", i.type]].filter(([, v]) => v);
+  const facts = [...i.details.map((d) => [M(d.name), factValue(d.value)]), [T("Subscription"), several() ? subName(i.subscription) : ""], [T("Resource group"), i.resource_group], [T("Location"), i.location], [T("Type"), i.type]].filter(([, v]) => v);
   const id = i.id.startsWith("/") ? i.id : "";
   $("#item").replaceChildren(
     h("div", { class: "cards" },
-      h("div", {}, card("Cost per month", chart(i.cost)), ...(i.usage && !i.pools ? [usageCard(i)] : [])),
-      card("Properties", h("dl", { class: "kv" }, facts.map(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]).flat()),
-        id && h("details", { class: "id" }, h("summary", {}, "Azure resource ID"), h("p", {}, id),
-          h("button", { class: "btn sm", onclick: (e) => copy(e.target, id) }, "Copy")))),
+      h("div", {}, card(T("Cost per month"), chart(i.cost)), ...(i.usage && !i.pools ? [usageCard(i)] : [])),
+      card(T("Properties"), h("dl", { class: "kv" }, facts.map(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]).flat()),
+        id && h("details", { class: "id" }, h("summary", {}, T("Azure resource ID")), h("p", {}, id),
+          h("button", { class: "btn sm", onclick: (e) => copy(e.target, id) }, T("Copy"))))),
     ...(i.pools?.length ? [poolsCard(i)] : []),
     ...(i.parts?.length ? [partsCard(i)] : []));
 }
 
 function copy(button, text) {
-  navigator.clipboard.writeText(text).then(() => { button.textContent = "Copied"; }, () => { button.textContent = "Select the text to copy it"; });
+  navigator.clipboard.writeText(text).then(() => { button.textContent = T("Copied"); }, () => { button.textContent = T("Select the text to copy it"); });
 }
 
 function chart(v) {
@@ -409,22 +412,22 @@ function chart(v) {
   return h("div", { class: "chart", role: "list" }, S.data.months.map((m, i) => {
     const bar = h("i", { class: i === c.cur ? "cur" : "" });
     bar.style.height = `${ready(i) && v[i] >= 0.005 ? Math.max((v[i] / top) * 150, 2) : 0}px`;
-    return h("div", { class: "col", role: "listitem" }, h("b", {}, amount(v, [i])), bar, h("span", {}, monthName(m).split(" ")[0]), h("small", {}, m.current ? "so far" : monthName(m).split(" ")[1]));
+    return h("div", { class: "col", role: "listitem" }, h("b", {}, amount(v, [i])), bar, h("span", {}, monthName(m).split(" ")[0]), h("small", {}, m.current ? T("so far") : m.key.slice(0, 4)));
   }));
 }
 
 const spent = (v) => sum(cols().range.map((m) => v[m]));
 const addUp = (parts) => S.data.months.map((_, m) => sum(parts.map((p) => p.cost[m])));
-const periodName = () => (S.months > 1 ? `Last ${S.months} months` : "Last month");
+const periodName = () => (S.months > 1 ? T`Last ${S.months} months` : T("Last month"));
 const partAmounts = (v) => [cost(v, [cols().last]), ...(S.months > 1 ? [cost(v, cols().range)] : []), cost(v, [cols().cur])];
-const partHeads = () => [h("th", { class: "n" }, "Last month"), S.months > 1 && h("th", { class: "n" }, periodName()), h("th", { class: "n" }, "This month so far")];
-const count = (n, gone) => (n ? h("span", { class: "muted count", title: gone ? GONE : null }, `${n}${gone ? `, ${gone < n ? gone + " " : ""}probably deleted` : ""}`) : "");
+const partHeads = () => [h("th", { class: "n" }, T("Last month")), S.months > 1 && h("th", { class: "n" }, periodName()), h("th", { class: "n" }, T("This month so far"))];
+const count = (n, gone) => (n ? h("span", { class: "muted count", title: gone ? GONE : null }, `${n}${gone ? T`, ${gone < n ? gone + " " : ""}probably deleted` : ""}`) : "");
 function toggle(key) {
   if (S.open.has(key)) S.open.delete(key); else S.open.add(key);
   render();
 }
 
-const DISKS = "Every disk that was charged in these months, not only those that exist now. Each new node gets its own OS disk, and the autoscaler and upgrades replace nodes all the time.";
+const DISKS = T("Every disk that was charged in these months, not only those that exist now. Each new node gets its own OS disk, and the autoscaler and upgrades replace nodes all the time.");
 
 /** A cluster has its nodes in pools, so their cost, size and load are shown per pool. */
 function poolsCard(i) {
@@ -435,42 +438,42 @@ function poolsCard(i) {
   const load = (p) => {
     if (!p.listed || !u.days) return [h("td", {}, u.loading && p.listed ? "…" : ""), h("td", {}), h("td", {})];
     const x = u.pools?.[p.name];
-    if (!x) return [h("td", { class: "muted" }, "no data"), h("td", {}), h("td", {})];
-    const busy = (m) => h("td", { class: "load" }, meter(m), h("div", { class: "about" }, none(m.average) ? "no data" : `${num(m.average, "%")}, peak ${num(m.peak, "%")}`));
-    return [h("td", { class: "load" }, none(x.nodes.average) ? h("span", { class: "muted" }, "no data")
-      : [nodesPerDay(x, u), h("div", { class: "about" }, `${num(x.nodes.average, "")} on average, peak ${num(x.nodes.peak, "")}`)]), busy(x.cpu), busy(x.memory)];
+    if (!x) return [h("td", { class: "muted" }, T("no data")), h("td", {}), h("td", {})];
+    const busy = (m) => h("td", { class: "load" }, meter(m), h("div", { class: "about" }, none(m.average) ? T("no data") : T`${num(m.average, "%")}, peak ${num(m.peak, "%")}`));
+    return [h("td", { class: "load" }, none(x.nodes.average) ? h("span", { class: "muted" }, T("no data"))
+      : [nodesPerDay(x, u), h("div", { class: "about" }, T`${num(x.nodes.average, "")} on average, peak ${num(x.nodes.peak, "")}`)]), busy(x.cpu), busy(x.memory)];
   };
   const body = list.flatMap((p) => {
     const key = "pool " + p.name, on = S.open.has(key);
-    const about = p.listed ? [p.vm, `${p.nodes} ${p.nodes === 1 ? "node" : "nodes"} now`, p.autoscale ? `autoscaler ${p.min}–${p.max}` : "no autoscaler"].filter(Boolean).join(" · ") : "This pool does not exist any more";
+    const about = p.listed ? [p.vm, T`${p.nodes} ${p.nodes === 1 ? "node" : "nodes"} now`, p.autoscale ? T`autoscaler ${p.min}–${p.max}` : T("no autoscaler")].filter(Boolean).join(" · ") : T("This pool does not exist any more");
     const kinds = new Map();
     for (const x of p.parts) kinds.set(x.label, [...(kinds.get(x.label) || []), x]);
     const open = p.parts.length > 0;
     return [h("tr", { class: open ? "" : "flat", onclick: open ? () => toggle(key) : null },
       h("td", {}, h("div", { class: "name" }, open ? h("button", { class: "link", "aria-expanded": String(on) }, `${on ? "▾" : "▸"} ${p.name}`) : h("b", {}, p.name),
-        p.mode === "System" ? h("span", { class: "muted count" }, "system") : "", p.listed ? "" : h("span", { class: "badge", title: GONE }, "deleted")), h("div", { class: "about" }, about)),
+        p.mode === "System" ? h("span", { class: "muted count" }, T("system")) : "", p.listed ? "" : h("span", { class: "badge", title: GONE }, T("deleted"))), h("div", { class: "about" }, about)),
       ...load(p), wide && h("td", {}, spark(p.cost)), ...partAmounts(p.cost)),
     // The disks come and go with the nodes and have names nobody reads: together they are one line. Azure does not list
     // them, so the count is of all that were charged, and only the number of nodes tells how many of them can exist.
-    ...(on ? [...kinds].flatMap(([label, parts]) => (label === "Managed disk" ? [{ name: "Disks of the nodes", parts }] : parts.map((x) => ({ name: x.name, parts: [x] })))
-      .map((g) => h("tr", { class: "child flat" }, h("td", {}, g.name, g.parts.length > 1 ? h("span", { class: "muted count", title: DISKS },
-        `${g.parts.length} disks in ${read} months${g.parts.length > 2 * p.nodes && p.listed ? ", most of nodes that are gone" : ""}`) : g.parts[0].listed || g.name !== g.parts[0].name ? "" : goneBadge("")),
+    ...(on ? [...kinds].flatMap(([label, parts]) => (label === "Managed disk" ? [{ name: T("Disks of the nodes"), parts }] : parts.map((x) => ({ name: x.name, parts: [x] })))
+      .map((g) => h("tr", { class: "child flat" }, h("td", {}, g.name, g.parts.length > 1 ? h("span", { class: "muted count", title: DISKS }, g.parts.length > 2 * p.nodes && p.listed
+        ? T`${g.parts.length} disks in ${read} months, most of nodes that are gone` : T`${g.parts.length} disks in ${read} months`) : g.parts[0].listed || g.name !== g.parts[0].name ? "" : goneBadge("")),
         h("td", {}), h("td", {}), h("td", {}), wide && h("td", {}, spark(addUp(g.parts))), ...partAmounts(addUp(g.parts))))) : [])];
   });
   const reserved = S.data.kinds.some((k) => k.key === "reservation");
-  return card("Node pools",
-    u.error ? h("div", { class: "note err" }, `Nodes, CPU and memory could not be read: ${u.error}`) : "",
-    h("div", { class: "scroll" }, h("table", { class: "grid parts pools" }, h("thead", {}, h("tr", {}, h("th", {}, "Pool"), h("th", {}, u.days ? `Nodes, ${u.days} days` : "Nodes"), h("th", {}, "CPU"), h("th", {}, "Memory"),
-      wide && h("th", {}, "Per month"), ...partHeads())), h("tbody", {}, body))),
-    h("p", { class: "muted" }, "CPU and memory: the bar is the average of the pool's nodes, the mark the highest value of one node. The values are Azure's and can pass 100%.",
-      reserved ? [" Nodes that a reservation covers cost little or nothing here. The reservation has ", h("a", { href: kindHash("reservation") }, "a row of its own"), "."] : ""));
+  return card(T("Node pools"),
+    u.error ? h("div", { class: "note err" }, T`Nodes, CPU and memory could not be read: ${M(u.error)}`) : "",
+    h("div", { class: "scroll" }, h("table", { class: "grid parts pools" }, h("thead", {}, h("tr", {}, h("th", {}, T("Pool")), h("th", {}, u.days ? T`Nodes, ${u.days} days` : T("Nodes")), h("th", {}, "CPU"), h("th", {}, T("Memory")),
+      wide && h("th", {}, T("Per month")), ...partHeads())), h("tbody", {}, body))),
+    h("p", { class: "muted" }, T("CPU and memory: the bar is the average of the pool's nodes, the mark the highest value of one node. The values are Azure's and can pass 100%."),
+      reserved ? [T(" Nodes that a reservation covers cost little or nothing here. The reservation has "), h("a", { href: kindHash("reservation") }, T("a row of its own")), "."] : ""));
 }
 
 /** One small column per day: how far the autoscaler moved the pool. */
 function nodesPerDay(x, u) {
   const top = Math.max(...x.daily, 1), first = new Date(u.at).getTime() - u.days * 86400000;
-  const text = x.daily.map((n, d) => `${new Date(first + d * 86400000).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}: ${num(n, "")}`).join("\n");
-  return h("div", { class: "spark days", role: "img", title: text, "aria-label": `Nodes per day. ${text}` }, x.daily.map((n) => {
+  const text = x.daily.map((n, d) => `${new Date(first + d * 86400000).toLocaleDateString(DATES, { day: "numeric", month: "short", timeZone: "UTC" })}: ${num(n, "")}`).join("\n");
+  return h("div", { class: "spark days", role: "img", title: text, "aria-label": T`Nodes per day. ${text}` }, x.daily.map((n) => {
     const bar = h("i", {});
     bar.style.height = `${(n / top) * 100}%`;
     return bar;
@@ -482,28 +485,32 @@ function partsCard(i) {
   const pools = i.parts.filter((p) => p.pool), groups = new Map();
   for (const p of i.parts) if (!p.pool) groups.set(p.label, [...(groups.get(p.label) || []), p]);
   const rows = [...groups].map(([label, parts]) => ({ label, parts: [...parts].sort((a, b) => spent(b.cost) - spent(a.cost) || sum(b.cost) - sum(a.cost)), cost: addUp(parts) }));
-  if (pools.length) rows.push({ label: "Node pools", parts: [], cost: addUp(pools), about: "with the disks of their nodes" });
+  if (pools.length) rows.push({ label: T("Node pools"), parts: [], cost: addUp(pools), about: T("with the disks of their nodes") });
   const own = i.cost.map((v, m) => v - sum(i.parts.map((p) => p.cost[m])));
-  if (own.some((v) => Math.abs(v) >= 0.005)) rows.push({ label: "Cluster fee", parts: [], cost: own });
+  if (own.some((v) => Math.abs(v) >= 0.005)) rows.push({ label: T("Cluster fee"), parts: [], cost: own });
   rows.sort((a, b) => spent(b.cost) - spent(a.cost));
   const all = spent(i.cost);
   const share = (v) => { const s = shareBar(v, all); return h("td", { class: "share" }, h("div", {}, s.bar, h("span", {}, s.text))); };
   const body = rows.flatMap((g) => {
     const on = S.open.has(g.label), open = g.parts.length > 0;
     return [h("tr", { class: open ? "" : "flat", onclick: open ? () => toggle(g.label) : null },
-      h("td", {}, open ? h("button", { class: "link", "aria-expanded": String(on) }, `${on ? "▾" : "▸"} ${g.label}`) : h("b", {}, g.label),
+      h("td", {}, open ? h("button", { class: "link", "aria-expanded": String(on) }, `${on ? "▾" : "▸"} ${M(g.label)}`) : h("b", {}, M(g.label)),
         g.about ? h("span", { class: "muted count" }, g.about) : count(g.parts.length, g.parts.filter((p) => !p.listed).length)),
       share(g.cost), ...partAmounts(g.cost)),
     ...(on ? g.parts.map((p) => h("tr", { class: "child flat" }, h("td", {}, p.name, p.listed ? "" : goneBadge("")), h("td", {}), ...partAmounts(p.cost))) : [])];
   });
-  return card("What it is made of",
-    h("div", { class: "scroll" }, h("table", { class: "grid parts" }, h("thead", {}, h("tr", {}, h("th", {}, "Part"), h("th", {}, `Share, ${periodName().toLowerCase()}`), ...partHeads())), h("tbody", {}, body))),
-    h("p", { class: "muted" }, "Disks of PVCs are not here. They are under ", h("a", { href: kindHash("pvc") }, "PVC (disk)"), "."));
+  return card(T("What it is made of"),
+    h("div", { class: "scroll" }, h("table", { class: "grid parts" }, h("thead", {}, h("tr", {}, h("th", {}, T("Part")), h("th", {}, T`Share, ${periodName().toLocaleLowerCase(LOCALE)}`), ...partHeads())), h("tbody", {}, body))),
+    h("p", { class: "muted" }, T("Disks of PVCs are not here. They are under "), h("a", { href: kindHash("pvc") }, "PVC (disk)"), "."));
 }
 
 // ---- usage ----------------------------------------------------------------------
 const none = (v) => v === null || v === undefined;
-const num = (v, unit) => (none(v) ? "no data" : v.toLocaleString("en-US", { maximumFractionDigits: v < 10 ? 1 : 0 }) + unit);
+const num = (v, unit) => {
+  if (none(v)) return T("no data");
+  const n = v.toLocaleString(LOCALE, { maximumFractionDigits: v < 10 ? 1 : 0 });
+  return unit === "%" ? percent(n) : n + unit;
+};
 
 /** The usage of a server or cluster, read when its page opens: {loading}, {error} or the answer. */
 function usage(i) {
@@ -528,11 +535,11 @@ function meter(m) {
 
 function usageCard(i) {
   const u = usage(i);
-  return card(u.days ? `Usage, last ${u.days} days` : "Usage",
-    u.error ? h("div", { class: "note err" }, u.error)
-      : u.loading ? h("p", { class: "muted" }, "Reading…")
-        : h("table", { class: "grid usage" }, h("thead", {}, h("tr", {}, h("th", {}, ""), h("th", {}, ""), h("th", { class: "n" }, "Average"), h("th", { class: "n" }, "Peak"))),
-          h("tbody", {}, u.metrics.map((m) => h("tr", { class: "flat" }, h("td", {}, m.label), h("td", { class: "share" }, m.unit === "%" ? meter(m) : ""),
+  return card(u.days ? T`Usage, last ${u.days} days` : T("Usage"),
+    u.error ? h("div", { class: "note err" }, M(u.error))
+      : u.loading ? h("p", { class: "muted" }, T("Reading…"))
+        : h("table", { class: "grid usage" }, h("thead", {}, h("tr", {}, h("th", {}, ""), h("th", {}, ""), h("th", { class: "n" }, T("Average")), h("th", { class: "n" }, T("Peak")))),
+          h("tbody", {}, u.metrics.map((m) => h("tr", { class: "flat" }, h("td", {}, M(m.label)), h("td", { class: "share" }, m.unit === "%" ? meter(m) : ""),
             h("td", { class: none(m.average) ? "n muted" : "n" }, num(m.average, m.unit)), h("td", { class: none(m.peak) ? "n muted" : "n" }, num(m.peak, m.unit)))))));
 }
 
@@ -549,7 +556,7 @@ function loadReport() {
     .then((r) => {
       if (S.report?.key !== key) return;
       S.report = r;
-      for (const i of r.data?.items || []) if (i.usage) S.usage[i.id] = r.data.usage[i.id] || { error: "see “What is missing”" };
+      for (const i of r.data?.items || []) if (i.usage) S.usage[i.id] = r.data.usage[i.id] || { error: T("see “What is missing”") };
       if (S.data) render();
     });
 }
@@ -562,12 +569,12 @@ function renderReport() {
   const box = $("#report-body");
   if (!r) {
     box.replaceChildren(S.report?.error && !S.data.loading ? h("div", { class: "note err" }, S.report.error)
-      : h("p", { class: "placeholder" }, S.data.loading ? "The costs are still being read. The report follows when they are complete." : "Reading the usage of the clusters and databases…"));
+      : h("p", { class: "placeholder" }, S.data.loading ? T("The costs are still being read. The report follows when they are complete.") : T("Reading the usage of the clusters and databases…")));
     return;
   }
   const c = cols(), wide = S.months > 1, name = (i) => monthName(S.data.months[i]);
-  const period = wide ? `${name(c.range[0])} to ${name(c.last)}` : name(c.last);
-  const date = (t) => new Date(t).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+  const period = wide ? T`${name(c.range[0])} to ${name(c.last)}` : name(c.last);
+  const date = (t) => new Date(t).toLocaleString(DATES, { dateStyle: "medium", timeStyle: "short" });
   // A title and what comes first under it stay on one sheet; Firefox does not know "no break after a heading".
   const keep = (...content) => h("div", { class: "keep" }, ...content);
   const section = (title, ...content) => {
@@ -575,7 +582,7 @@ function renderReport() {
     return h("section", { class: "part" }, keep(h("h2", {}, title), first), rest);
   };
   const amounts = (v) => [cost(v, [c.last]), ...(wide ? [cost(v, c.range), cost(v.map((x) => x / S.months), c.range)] : []), cost(v, [c.cur])];
-  const heads = () => [h("th", { class: "n" }, name(c.last)), wide && [h("th", { class: "n" }, periodName()), h("th", { class: "n" }, averageName())], h("th", { class: "n" }, `${name(c.cur)} so far`)];
+  const heads = () => [h("th", { class: "n" }, name(c.last)), wide && [h("th", { class: "n" }, periodName()), h("th", { class: "n" }, averageName())], h("th", { class: "n" }, T`${name(c.cur)} so far`)];
   const grid = (cls, head, body) => h("div", { class: "scroll" }, h("table", { class: `grid still ${cls}` }, h("thead", {}, h("tr", {}, head)), h("tbody", {}, body)));
 
   const tiles = h("div", { class: "tiles" }); // its own: a second #tiles would take the numbers of the other pages
@@ -585,56 +592,56 @@ function renderReport() {
   const free = kinds.filter((k) => !costs(k));
   const clusters = r.items.filter((i) => i.pools?.length), servers = r.items.filter((i) => i.usage && !i.pools);
   box.replaceChildren(
-    h("header", {}, h("h1", {}, "Azure cost report"),
+    h("header", {}, h("h1", {}, T("Azure cost report")),
       h("p", {}, h("b", {}, period), " · ", r.subscriptions.map((x) => x.name).join(", ")),
-      h("p", { class: "muted" }, `Written ${date(r.generated)} · ${$("#status").textContent} · Actual cost before tax`)),
+      h("p", { class: "muted" }, T`Written ${date(r.generated)} · ${$("#status").textContent} · Actual cost before tax`)),
     tiles,
-    h("div", { class: "cards" }, card("What happened", h("ul", {}, r.highlights.map((x) => h("li", {}, x)))), card("Cost per month", chart(r.total))),
-    several() && section("Subscriptions", subsTable((x) => h("b", {}, x.name))),
-    section("What changed",
-      changeTable(`${name(c.last)} against ${name(c.before)}`, r.changes, name(c.before), name(c.last), ready(c.last) && ready(c.before)),
-      S.months > 2 && changeTable(`${name(c.last)} against ${name(c.range[0])}, the start of the period`, r.period_changes, name(c.range[0]), name(c.last), ready(c.last) && ready(c.range[0]))),
-    r.attention.length > 0 && section("Worth a look", r.attention.map((f) => h("div", { class: "block" }, h("h3", {}, `${f.title} (${f.rows.length})`), h("p", { class: "muted" }, f.why),
-      grid("look", [h("th", {}, "Resource"), h("th", {}, "Details"), h("th", { class: "n" }, name(c.last)), h("th", { class: "n" }, `${name(c.cur)} so far`)],
+    h("div", { class: "cards" }, card(T("What happened"), h("ul", {}, r.highlights.map((x) => h("li", {}, x)))), card(T("Cost per month"), chart(r.total))),
+    several() && section(T("Subscriptions"), subsTable((x) => h("b", {}, x.name))),
+    section(T("What changed"),
+      changeTable(T`${name(c.last)} against ${name(c.before)}`, r.changes, name(c.before), name(c.last), ready(c.last) && ready(c.before)),
+      S.months > 2 && changeTable(T`${name(c.last)} against ${name(c.range[0])}, the start of the period`, r.period_changes, name(c.range[0]), name(c.last), ready(c.last) && ready(c.range[0]))),
+    r.attention.length > 0 && section(T("Worth a look"), r.attention.map((f) => h("div", { class: "block" }, h("h3", {}, `${f.title} (${f.rows.length})`), h("p", { class: "muted" }, f.why),
+      grid("look", [h("th", {}, T("Resource")), h("th", {}, T("Details")), h("th", { class: "n" }, name(c.last)), h("th", { class: "n" }, T`${name(c.cur)} so far`)],
         f.rows.map((x) => h("tr", {}, h("td", {}, h("b", {}, x.name), h("div", { class: "about" }, [x.kind, several() && x.subscription].filter(Boolean).join(" · "))), h("td", {}, x.detail),
           h("td", { class: "n" }, ready(c.last) ? money(x.last) : "—"), h("td", { class: "n" }, ready(c.cur) ? money(x.current) : "—"))))))),
-    section("Cost by kind", grid("months", [h("th", {}, "Kind"), wide && c.range.map((m) => h("th", { class: "n" }, name(m))), wide ? [h("th", { class: "n" }, "Total"), h("th", { class: "n" }, "Average")] : h("th", { class: "n" }, name(c.last)), h("th", { class: "n" }, "Trend"), h("th", { class: "n" }, `${name(c.cur)} so far`)],
-      [...kinds.filter(costs), { label: "Total", cost: r.total, all: true }].map((k) => h("tr", { class: k.all ? "total" : "" }, h("td", {}, h("b", {}, k.label)), wide && c.range.map((m) => cost(k.cost, [m])),
+    section(T("Cost by kind"), grid("months", [h("th", {}, T("Kind")), wide && c.range.map((m) => h("th", { class: "n" }, name(m))), wide ? [h("th", { class: "n" }, T("Total")), h("th", { class: "n" }, T("Average"))] : h("th", { class: "n" }, name(c.last)), h("th", { class: "n" }, T("Trend")), h("th", { class: "n" }, T`${name(c.cur)} so far`)],
+      [...kinds.filter(costs), { label: T("Total"), cost: r.total, all: true }].map((k) => h("tr", { class: k.all ? "total" : "" }, h("td", {}, h("b", {}, M(k.label))), wide && c.range.map((m) => cost(k.cost, [m])),
         cost(k.cost, c.range), wide && cost(k.cost.map((v) => v / S.months), c.range), h("td", { class: "n" }, trend(k.cost)), cost(k.cost, [c.cur])))),
-    free.length > 0 && h("p", { class: "muted" }, `Without a cost: ${free.map((k) => `${k.label} (${k.count})`).join(", ")}.`)),
-    clusters.length > 0 && section("Clusters", clusters.map((i) => h("div", { class: "block" }, keep(h("h3", {}, i.name, " ", h("span", { class: "muted" }, summary(i))), poolsCard(i)), partsCard(i)))),
-    servers.length > 0 && section("Databases", grid("dbs", [h("th", {}, "Server"), ...["CPU", "Memory", "Storage", "Connections"].map((x) => h("th", {}, x)), ...heads()],
+    free.length > 0 && h("p", { class: "muted" }, T`Without a cost: ${free.map((k) => `${M(k.label)} (${k.count})`).join(", ")}.`)),
+    clusters.length > 0 && section(T("Clusters"), clusters.map((i) => h("div", { class: "block" }, keep(h("h3", {}, i.name, " ", h("span", { class: "muted" }, summary(i))), poolsCard(i)), partsCard(i)))),
+    servers.length > 0 && section(T("Databases"), grid("dbs", [h("th", {}, T("Server")), ...["CPU", T("Memory"), T("Storage"), T("Connections")].map((x) => h("th", {}, x)), ...heads()],
       servers.map((i) => h("tr", {}, h("td", {}, h("b", {}, i.name), h("div", { class: "about" }, summary(i))),
-        ...[0, 1, 2, 3].map((n) => { const m = S.usage[i.id].metrics?.[n]; return h("td", { class: "load" }, m && [m.unit === "%" ? meter(m) : "", h("div", { class: "about" }, none(m.average) ? "no data" : `${num(m.average, m.unit)}, peak ${num(m.peak, m.unit)}`)]); }),
-        ...amounts(i.cost)))), h("p", { class: "muted" }, "Usage of the last 30 days: the bar is the average, the mark the highest value of an hour.")),
-    section("Every resource with a cost", kinds.filter(costs).map((k) => {
+        ...[0, 1, 2, 3].map((n) => { const m = S.usage[i.id].metrics?.[n]; return h("td", { class: "load" }, m && [m.unit === "%" ? meter(m) : "", h("div", { class: "about" }, none(m.average) ? T("no data") : T`${num(m.average, m.unit)}, peak ${num(m.peak, m.unit)}`)]); }),
+        ...amounts(i.cost)))), h("p", { class: "muted" }, T("Usage of the last 30 days: the bar is the average, the mark the highest value of an hour."))),
+    section(T("Every resource with a cost"), kinds.filter(costs).map((k) => {
       const list = r.items.filter((i) => i.kind === k.key && costs(i)).sort(byCost);
       const disks = ["pvc", "disk"].includes(k.key), gone = disks ? list.filter((i) => !i.listed) : [];
       const rows = list.filter((i) => !gone.includes(i)).map((i) => h("tr", {}, h("td", {}, h("div", { class: "name" }, h("b", {}, i.name), badges(i)), h("div", { class: "about" }, summary(i))), wide && h("td", {}, spark(i.cost)), ...amounts(i.cost)));
-      if (gone.length) { const v = addUp(gone); rows.push(h("tr", {}, h("td", {}, h("b", {}, `Deleted disks (${gone.length})`)), wide && h("td", {}, spark(v)), ...amounts(v))); }
-      return h("div", { class: "block" }, h("h3", {}, k.label), k.info ? h("p", { class: "muted" }, k.info) : "", grid("details", [h("th", {}, "Name"), wide && h("th", {}, "Per month"), ...heads()], rows));
+      if (gone.length) { const v = addUp(gone); rows.push(h("tr", {}, h("td", {}, h("b", {}, T`Deleted disks (${gone.length})`)), wide && h("td", {}, spark(v)), ...amounts(v))); }
+      return h("div", { class: "block" }, h("h3", {}, M(k.label)), k.info ? h("p", { class: "muted" }, M(k.info)) : "", grid("details", [h("th", {}, T("Name")), wide && h("th", {}, T("Per month")), ...heads()], rows));
     })),
-    r.gaps.length > 0 && section("What is missing", h("ul", {}, r.gaps.map((x) => h("li", {}, x)))),
-    section("How to read this", h("ul", {},
-      h("li", {}, "The amounts are the actual cost, as in the Azure portal's Cost analysis with the view set to Actual cost. Azure adds charges with a delay of up to a day or two."),
-      h("li", {}, `${name(c.cur)} is not finished. It is in no total and no average.`),
-      wide && h("li", {}, "A resource younger than the period counts as zero in the months before it, so its average is lower than what it costs per month today."),
-      h("li", {}, "A reservation is a cost of its own. What it covers costs little or nothing where it is used."),
-      h("li", {}, "Deleted and probably deleted: Azure still has a cost for the resource in these months but does not list it any more."),
-      h("li", {}, "The Excel file has every resource, also those without a cost, and every deleted disk."))));
+    r.gaps.length > 0 && section(T("What is missing"), h("ul", {}, r.gaps.map((x) => h("li", {}, x)))),
+    section(T("How to read this"), h("ul", {},
+      h("li", {}, T("The amounts are the actual cost, as in the Azure portal's Cost analysis with the view set to Actual cost. Azure adds charges with a delay of up to a day or two.")),
+      h("li", {}, T`${name(c.cur)} is not finished. It is in no total and no average.`),
+      wide && h("li", {}, T("A resource younger than the period counts as zero in the months before it, so its average is lower than what it costs per month today.")),
+      h("li", {}, T("A reservation is a cost of its own. What it covers costs little or nothing where it is used.")),
+      h("li", {}, T("Deleted and probably deleted: Azure still has a cost for the resource in these months but does not list it any more.")),
+      h("li", {}, T("The Excel file has every resource, also those without a cost, and every deleted disk.")))));
 }
 
 /** The largest changes, with a bar to the right for more and to the left for less. */
 function changeTable(title, list, before, after, known) {
-  if (!known) return h("p", { class: "muted" }, `${title}: a month could not be read.`);
-  if (!list.length) return h("p", { class: "muted" }, `${title}: nothing changed by 1 or more.`);
+  if (!known) return h("p", { class: "muted" }, T`${title}: a month could not be read.`);
+  if (!list.length) return h("p", { class: "muted" }, T`${title}: nothing changed by 1 or more.`);
   const top = Math.max(...list.map((x) => Math.abs(x.after - x.before)));
   return h("div", { class: "block" }, h("h3", {}, title), h("div", { class: "scroll" }, h("table", { class: "grid still changes" },
-    h("thead", {}, h("tr", {}, h("th", {}, "Resource"), h("th", { class: "n" }, before), h("th", { class: "n" }, after), h("th", {}, ""), h("th", { class: "n" }, "Difference"))),
+    h("thead", {}, h("tr", {}, h("th", {}, T("Resource")), h("th", { class: "n" }, before), h("th", { class: "n" }, after), h("th", {}, ""), h("th", { class: "n" }, T("Difference")))),
     h("tbody", {}, list.map((x) => {
       const d = x.after - x.before, bar = h("i", { class: d > 0 ? "more" : "less" });
       bar.style.width = `${(Math.abs(d) / top) * 50}%`;
-      return h("tr", {}, h("td", {}, h("div", { class: "name" }, h("b", {}, x.name), x.state ? h("span", { class: "muted count" }, x.state === "new" ? "new" : "no cost any more") : ""),
+      return h("tr", {}, h("td", {}, h("div", { class: "name" }, h("b", {}, x.name), x.state ? h("span", { class: "muted count" }, x.state === "new" ? T("new") : T("no cost any more")) : ""),
         h("div", { class: "about" }, [x.kind, several() && x.subscription].filter(Boolean).join(" · "))),
       h("td", { class: "n" }, money(x.before)), h("td", { class: "n" }, money(x.after)), h("td", { class: "diff" }, h("div", {}, bar)),
       h("td", { class: `n ${d > 0 ? "up" : "down"}` }, `${d > 0 ? "+" : ""}${money(d)}`));
@@ -660,7 +667,7 @@ async function exportExcel() {
     h("a", { href: url, download: file }).click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   } catch (e) {
-    $("#notes").prepend(h("div", { class: "note err", id: "export-error" }, `The Excel file could not be made: ${e.message}`));
+    $("#notes").prepend(h("div", { class: "note err", id: "export-error" }, T`The Excel file could not be made: ${e.message}`));
   } finally {
     S.exporting = false;
     $("#excel").disabled = !S.report?.data;
@@ -675,9 +682,9 @@ window.addEventListener("beforeprint", () => {
   title = document.title;
   document.title = fileName();
   if (onReport()) return;
-  const filters = [$("#search").value.trim() && `matching “${$("#search").value.trim()}”`, $("#paid").checked && "only with a cost"].filter(Boolean);
+  const filters = [$("#search").value.trim() && T`matching “${$("#search").value.trim()}”`, $("#paid").checked && T("only with a cost")].filter(Boolean);
   $("#print-head").replaceChildren(h("h1", {}, subsName()),
-    h("p", {}, [$("#status").textContent, filters.length && !route().id ? `Shown: ${filters.join(", ")}` : ""].filter(Boolean).join(" · ")));
+    h("p", {}, [$("#status").textContent, filters.length && !route().id ? T`Shown: ${filters.join(", ")}` : ""].filter(Boolean).join(" · ")));
   S.print = true;
   render();
 });

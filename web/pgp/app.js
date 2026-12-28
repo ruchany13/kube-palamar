@@ -41,7 +41,7 @@ async function api(path, opts = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const d = data.detail;
-    throw new Error(typeof d === "string" ? d : d ? JSON.stringify(d) : `HTTP ${res.status}`);
+    throw new Error(typeof d === "string" ? M(d) : d ? JSON.stringify(d) : `HTTP ${res.status}`);
   }
   return data;
 }
@@ -63,7 +63,7 @@ function modal(build, cls = "") {
   });
 }
 
-const fmtTime = (t) => t ? new Date(t * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "medium" }) : "";
+const fmtTime = (t) => t ? new Date(t * 1000).toLocaleString(DATES, { dateStyle: "short", timeStyle: "medium" }) : "";
 const prodObj = () => S.inv?.products.find((p) => p.name === S.product);
 const envObj = () => prodObj()?.envs.find((e) => e.name === S.env);
 const serverName = (logical = S.server) => envObj()?.servers[logical || "default"];
@@ -93,11 +93,11 @@ async function setView(v) {
 }
 
 function showSetupNeeded() {
-  const msg = S.invError || "pgp is not set up yet.";
+  const msg = S.invError || T("pgp is not set up yet.");
   for (const id of ["view-status", "view-provision"]) {
     if ($(id).hidden) continue;
     $(id).replaceChildren(h("div", { class: "placeholder" },
-      h("p", {}, msg), h("button", { class: "btn primary", onclick: () => setView("settings") }, "Open Settings")));
+      h("p", {}, msg), h("button", { class: "btn primary", onclick: () => setView("settings") }, T("Open Settings"))));
   }
 }
 
@@ -116,7 +116,7 @@ function renderEnvs() {
   const kids = [];
   const products = S.inv?.products || [];
   if (products.length > 1) {
-    kids.push(h("select", { class: "product-pick", title: "Product", onchange: (e) => {
+    kids.push(h("select", { class: "product-pick", title: T("Product"), onchange: (e) => {
       const p = products.find((x) => x.name === e.target.value);
       const env = p.envs.find((x) => x.name === S.env) || p.envs.find((x) => !x.prod) || p.envs[0];
       pickContext(p.name, env?.name || null);
@@ -128,7 +128,7 @@ function renderEnvs() {
     const srv = S.inv.servers.find((x) => x.name === e.servers.default);
     kids.push(h("button", {
       class: "chip" + (e.name === S.env ? " active" : "") + (e.prod ? " prod" : ""),
-      title: `${e.vault || "no vault"} · ${srv ? srv.admin_host : ""}`,
+      title: `${e.vault || T("no vault")} · ${srv ? srv.admin_host : ""}`,
       onclick: () => pickContext(S.product, e.name),
     }, e.name));
   }
@@ -141,7 +141,7 @@ function renderEnvs() {
     }
   }
   $("envs").replaceChildren(...kids);
-  $("kv-mode").textContent = S.inv ? (S.inv.key_vault ? "Key Vault on" : "Key Vault off") : "";
+  $("kv-mode").textContent = S.inv ? (S.inv.key_vault ? T("Key Vault on") : T("Key Vault off")) : "";
 }
 
 // ---- Status ------------------------------------------------------------------
@@ -151,12 +151,12 @@ async function loadStatus(refresh = false) {
   $("st-refresh").disabled = true;
   const e = envObj();
   $("st-title").textContent = `${S.product} / ${S.env}` + (S.inv.key_vault ? ` · ${e.vault}` : "");
-  $("st-meta").textContent = S.inv.key_vault ? "Reading Key Vault…" : "";
+  $("st-meta").textContent = S.inv.key_vault ? T("Reading Key Vault…") : "";
   try {
     S.status = await api(`/api/status?product=${encodeURIComponent(S.product)}&env=${encodeURIComponent(S.env)}&refresh=${refresh ? 1 : 0}`);
   } catch (err) {
     $("st-meta").textContent = "";
-    $("st-rows").replaceChildren(h("tr", {}, h("td", { class: "placeholder" }, "Could not read: " + err.message)));
+    $("st-rows").replaceChildren(h("tr", {}, h("td", { class: "placeholder" }, T("Could not read: ") + err.message)));
     toast(err.message, true);
   } finally {
     S.stLoading = false;
@@ -177,8 +177,8 @@ function statusGroups() {
 function chip(r) {
   const sym = { present: "✓", disabled: "⊘", missing: "✗", unknown: "·" }[r.state];
   const m = r.kind.match(/^(.*) \((.*)\)$/);
-  const label = r.server_role ? "password" : m ? "+" + m[2] : r.kind.replace(/^CellMigrations$/, "Migrations");
-  return h("span", { class: "k " + r.state, title: `${r.name}\n${r.vault || ""}\n${r.state}` }, `${sym} ${label}`);
+  const label = r.server_role ? T("password") : m ? "+" + m[2] : r.kind.replace(/^CellMigrations$/, "Migrations");
+  return h("span", { class: "k " + r.state, title: `${r.name}\n${r.vault || ""}\n${M(r.state)}` }, `${sym} ${label}`);
 }
 
 // dbOf returns what Check database found for a role on the row's server.
@@ -188,8 +188,8 @@ function dbMark(r) {
   const d = dbOf(r);
   if (!d) return null;
   const ok = d.role && (r.server_role || d.database);
-  return h("span", { class: "db " + (ok ? "yes" : "no"), title: `role ${d.role ? "exists" : "missing"}` +
-    (r.server_role ? "" : `, database ${d.database ? "exists" : "missing"}`) }, ok ? "● db" : "○ db");
+  return h("span", { class: "db " + (ok ? "yes" : "no"), title: T`role ${d.role ? T("exists") : T("missing")}` +
+    (r.server_role ? "" : T`, database ${d.database ? T("exists") : T("missing")}`) }, ok ? "● db" : "○ db");
 }
 
 function rowMissing(rows) {
@@ -202,18 +202,18 @@ function rowMissing(rows) {
 function renderStatus() {
   if (!S.status || S.status.env !== S.env || S.status.product !== S.product) return;
   const st = S.status;
-  $("st-meta").textContent = st.key_vault ? `read: ${fmtTime(st.fetched)}` : (S.db ? `database ${S.db.server_name} checked` : "");
+  $("st-meta").textContent = st.key_vault ? T`read: ${fmtTime(st.fetched)}` : (S.db ? T`database ${S.db.server_name} checked` : "");
   const missingAdmin = (st.admin_secrets || []).filter((a) => !a.exists);
   $("st-admin").hidden = !missingAdmin.length;
-  $("st-admin").textContent = missingAdmin.map((a) => `The admin password secret of ${a.server} is not in ${a.vault}: ${a.name}.`).join(" ")
-    + (missingAdmin.length ? " Enter the right name on the Provision form or type the password." : "");
+  $("st-admin").textContent = missingAdmin.map((a) => T`The admin password secret of ${a.server} is not in ${a.vault}: ${a.name}.`).join(" ")
+    + (missingAdmin.length ? T(" Enter the right name on the Provision form or type the password.") : "");
   $("st-refresh").hidden = !st.key_vault;
   $("st-help").textContent = st.key_vault
-    ? "Only Key Vault secret names are read (never values); the database is not touched. ✓ present · ⊘ disabled · ✗ missing. Server roles (monitoring, CDC, …) keep their password in the server's vault. ● db: role and database exist (Check database, for the server picked above)."
-    : "Key Vault is off, so pgp cannot tell which connection strings exist. Check database connects as the admin of the server picked above and shows which roles and databases exist (● db / ○ db); it changes nothing.";
+    ? T("Only Key Vault secret names are read (never values); the database is not touched. ✓ present · ⊘ disabled · ✗ missing. Server roles (monitoring, CDC, …) keep their password in the server's vault. ● db: role and database exist (Check database, for the server picked above).")
+    : T("Key Vault is off, so pgp cannot tell which connection strings exist. Check database connects as the admin of the server picked above and shows which roles and databases exist (● db / ○ db); it changes nothing.");
   const instances = instancesOf(prodObj().services);
-  $("st-head").replaceChildren(h("tr", {}, h("th", { class: "cb" }), h("th", {}, "Service"),
-    ...instances.map((c) => h("th", {}, c)), h("th", {}, "Single DB / server role")));
+  $("st-head").replaceChildren(h("tr", {}, h("th", { class: "cb" }), h("th", {}, T("Service")),
+    ...instances.map((c) => h("th", {}, c)), h("th", {}, T("Single DB / server role"))));
   const groups = new Map();
   for (const r of st.rows) {
     const key = (r.server_role ? "@" : "") + r.service + "|" + r.server;
@@ -235,15 +235,15 @@ function renderStatus() {
     rows.push(h("tr", {},
       h("td", { class: "cb" }, cbox),
       h("td", {}, h("span", { class: "name" }, g.role), " ",
-        g.isRole ? h("span", { class: "badge" }, `server role · ${g.rows[0].db}`) : null,
+        g.isRole ? h("span", { class: "badge" }, T`server role · ${g.rows[0].db}`) : null,
         s && s.layout !== "single" ? h("span", { class: "badge cell" }, s.layout) : null, " ",
         s && s.kv_scope !== s.role.replaceAll("_", "-") ? h("span", { class: "muted small mono" }, s.kv_scope) : null,
         multi || g.isRole ? h("span", { class: "muted small mono" }, ` ${g.server}`) : null,
-        missing ? h("span", { class: "badge err" }, ` ${missing} missing`) : null),
+        missing ? h("span", { class: "badge err" }, T` ${missing} missing`) : null),
       ...tds,
       h("td", {}, inst.length ? h("span", { class: "muted" }, "—") : h("div", { class: "kinds" }, g.rows.map(chip), dbMark(g.rows[0])))));
   }
-  $("st-rows").replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { class: "placeholder", colspan: instances.length + 3 }, "Nothing missing."))]));
+  $("st-rows").replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { class: "placeholder", colspan: instances.length + 3 }, T("Nothing missing.")))]));
   $("to-form").disabled = !S.stSel.size;
 }
 
@@ -255,7 +255,7 @@ function statusToForm() {
   const first = services[0] || roles[0];
   const logical = first.isRole ? logicalOf(first.server) : (svc(first.role)?.server || "default");
   const onServer = services.filter((g) => (svc(g.role)?.server || "default") === logical).map((g) => g.role);
-  if (onServer.length < services.length) toast("Only services on one server go into one run: the others are left out.");
+  if (onServer.length < services.length) toast(T("Only services on one server go into one run: the others are left out."));
   const instances = new Set();
   for (const r of S.status.rows) {
     if (!onServer.includes(r.service) || !r.instance || r.server_role) continue;
@@ -270,7 +270,7 @@ function statusToForm() {
   const serverRoles = roles.filter((g) => g.server === srv.name).map((g) => g.role);
   fillForm({ scope: onServer.length ? "service" : "infra", services: onServer, instances: allInst ? [] : [...instances],
     server_roles: onServer.length ? [] : serverRoles, rotate: [] });
-  if (roles.length && onServer.length) toast("Run the infra scope separately for the server roles.");
+  if (roles.length && onServer.length) toast(T("Run the infra scope separately for the server roles."));
 }
 
 async function checkDatabase() {
@@ -278,7 +278,7 @@ async function checkDatabase() {
   const p = params();
   let password = "";
   if (p.admin_mode === "manual") {
-    const r = await askPassword(`Admin password for ${p.admin_user || srv.admin_user}@${srv.admin_host}`);
+    const r = await askPassword(T`Admin password for ${p.admin_user || srv.admin_user}@${srv.admin_host}`);
     if (r === null) return;
     password = r.password;
     p.remember = r.remember;
@@ -288,8 +288,8 @@ async function checkDatabase() {
   try {
     S.db = await api("/api/db-status", { body: { ...p, password } });
     S.db.server_name = srv.name;
-    toast(`Database ${srv.name} checked.`);
-    for (const n of S.db.notes || []) toast(n, n.startsWith("WARNING"));
+    toast(T`Database ${srv.name} checked.`);
+    for (const n of S.db.notes || []) toast(M(n), n.startsWith("WARNING"));
   } catch (err) { toast(err.message, true); }
   finally { $("st-db").disabled = false; }
   if (p.remember) await loadSaved();
@@ -303,10 +303,10 @@ function askPassword(title) {
     const done = () => input.value && close({ password: input.value, remember: !!remember?.checked });
     input.addEventListener("keydown", (ev) => { if (ev.key === "Enter") done(); });
     setTimeout(() => input.focus(), 0);
-    return [h("h3", {}, title), h("div", { class: "muted small" }, "Used for this check only, unless you tick Remember."), input,
-      remember ? h("label", { class: "check" }, remember, "Remember on this computer (saved once it logs in)") : null,
-      h("div", { class: "row" }, h("div", { class: "spacer" }), h("button", { class: "btn", onclick: () => close(null) }, "Cancel"),
-        h("button", { class: "btn primary", onclick: done }, "Check"))];
+    return [h("h3", {}, title), h("div", { class: "muted small" }, T("Used for this check only, unless you tick Remember.")), input,
+      remember ? h("label", { class: "check" }, remember, T("Remember on this computer (saved once it logs in)")) : null,
+      h("div", { class: "row" }, h("div", { class: "spacer" }), h("button", { class: "btn", onclick: () => close(null) }, T("Cancel")),
+        h("button", { class: "btn primary", onclick: done }, T("Check")))];
   });
 }
 
@@ -322,7 +322,7 @@ const savedKey = (p) => {
   return `${S.env}/${p.admin_user || srv.admin_user}@${srv.admin_host}:${srv.admin_port}`;
 };
 const savedEntry = (p) => S.saved?.entries.find((x) => x.key === savedKey(p));
-const storeName = () => S.saved?.store === "file" ? "the encrypted file" : "the OS keychain";
+const storeName = () => S.saved?.store === "file" ? T("the encrypted file") : T("the OS keychain");
 
 // ensureUnlocked asks for the master password when the encrypted file is locked and p needs it.
 async function ensureUnlocked(p) {
@@ -335,30 +335,30 @@ async function ensureUnlocked(p) {
 async function unlockSaved() {
   const create = !S.saved.file_exists;
   const master = await modal((close) => {
-    const a = h("input", { type: "password", autocomplete: "off", placeholder: "master password" });
-    const b = create ? h("input", { type: "password", autocomplete: "off", placeholder: "the same again" }) : null;
+    const a = h("input", { type: "password", autocomplete: "off", placeholder: T("master password") });
+    const b = create ? h("input", { type: "password", autocomplete: "off", placeholder: T("the same again") }) : null;
     const msg = h("div", { class: "muted small" });
     const done = () => {
       if (!a.value) return;
-      if (create && a.value.length < 8) { msg.textContent = "At least 8 characters."; return; }
-      if (create && a.value !== b.value) { msg.textContent = "The two do not match."; return; }
+      if (create && a.value.length < 8) { msg.textContent = T("At least 8 characters."); return; }
+      if (create && a.value !== b.value) { msg.textContent = T("The two do not match."); return; }
       close(a.value);
     };
     for (const i of [a, b].filter(Boolean)) i.addEventListener("keydown", (ev) => { if (ev.key === "Enter") done(); });
     setTimeout(() => a.focus(), 0);
-    return [h("h3", {}, create ? "Choose a master password" : "Unlock saved passwords"),
+    return [h("h3", {}, create ? T("Choose a master password") : T("Unlock saved passwords")),
       h("div", { class: "muted small" }, create
-        ? "Saved admin passwords go to a file encrypted with this master password (no OS keychain is used). pgp keeps the key in memory only and forgets it after "
-          + `${S.saved.idle_minutes} minutes without use. It cannot be recovered; if you forget it, delete all saved passwords and save them again.`
-        : `The saved admin passwords are in ${S.saved.file}, encrypted with your master password. It stays unlocked until ${S.saved.idle_minutes} minutes without use.`),
+        ? T("Saved admin passwords go to a file encrypted with this master password (no OS keychain is used). pgp keeps the key in memory only and forgets it after ")
+          + T`${S.saved.idle_minutes} minutes without use. It cannot be recovered; if you forget it, delete all saved passwords and save them again.`
+        : T`The saved admin passwords are in ${S.saved.file}, encrypted with your master password. It stays unlocked until ${S.saved.idle_minutes} minutes without use.`),
       a, b, msg,
-      h("div", { class: "row" }, h("div", { class: "spacer" }), h("button", { class: "btn", onclick: () => close(null) }, "Cancel"),
-        h("button", { class: "btn primary", onclick: done }, create ? "Create" : "Unlock"))];
+      h("div", { class: "row" }, h("div", { class: "spacer" }), h("button", { class: "btn", onclick: () => close(null) }, T("Cancel")),
+        h("button", { class: "btn primary", onclick: done }, create ? T("Create") : T("Unlock")))];
   });
   if (master === null) return false;
   try {
     S.saved = await api("/api/saved/unlock", { body: { master } });
-    toast("Saved passwords unlocked.");
+    toast(T("Saved passwords unlocked."));
     renderForm();
     if (S.view === "settings") renderSaved();
     return true;
@@ -369,39 +369,39 @@ function renderSaved() {
   const box = $("saved-section");
   if (!box) return;
   const st = S.saved;
-  const head = h("h3", {}, "Saved admin passwords");
-  if (!st) { fill(box, head, h("p", { class: "muted" }, "Saved passwords are not available.")); return; }
+  const head = h("h3", {}, T("Saved admin passwords"));
+  if (!st) { fill(box, head, h("p", { class: "muted" }, T("Saved passwords are not available."))); return; }
   const del = async (q, what) => {
-    const ok = await modal((close) => [h("h3", {}, `Delete ${what}?`),
-      h("div", {}, st.store === "file" && q === "all=1" ? `The encrypted file ${st.file} is deleted, with every password in it.` : `It is removed from ${storeName()}.`),
-      h("div", { class: "row" }, h("div", { class: "spacer" }), h("button", { class: "btn", onclick: () => close(false) }, "Cancel"),
-        h("button", { class: "btn danger", onclick: () => close(true) }, "Delete"))]);
+    const ok = await modal((close) => [h("h3", {}, T`Delete ${what}?`),
+      h("div", {}, st.store === "file" && q === "all=1" ? T`The encrypted file ${st.file} is deleted, with every password in it.` : T`It is removed from ${storeName()}.`),
+      h("div", { class: "row" }, h("div", { class: "spacer" }), h("button", { class: "btn", onclick: () => close(false) }, T("Cancel")),
+        h("button", { class: "btn danger", onclick: () => close(true) }, T("Delete")))]);
     if (!ok) return;
     if (st.store === "file" && st.locked && q !== "all=1" && !(await unlockSaved())) return;
-    try { S.saved = await api("/api/saved?" + q, { method: "DELETE" }); toast(`Deleted ${what}.`); }
+    try { S.saved = await api("/api/saved?" + q, { method: "DELETE" }); toast(T`Deleted ${what}.`); }
     catch (err) { toast(err.message, true); }
     renderSaved(); renderForm();
   };
   const where = st.store === "file"
-    ? ["An encrypted file, opened with your master password: ", h("code", {}, st.file), st.file_exists ? (st.locked ? " · locked" : " · unlocked") : " · not created yet"]
-    : ["The OS keychain (macOS Keychain, or GNOME Keyring / KWallet on Linux), service ", h("code", {}, "palamar-pgp"), "."];
+    ? [T("An encrypted file, opened with your master password: "), h("code", {}, st.file), st.file_exists ? (st.locked ? T(" · locked") : T(" · unlocked")) : T(" · not created yet")]
+    : [T("The OS keychain (macOS Keychain, or GNOME Keyring / KWallet on Linux), service "), h("code", {}, "palamar-pgp"), "."];
   fill(box, head,
-    h("p", { class: "muted" }, "Tick Remember when you type an admin password and it is saved here once it logs in; then pick Saved as the admin password source. ",
-      "pgp reads it on the server side only: it never comes back to this page. Key Vault stays the recommended source."),
-    st.note ? h("div", { class: "note" }, st.note) : null,
-    st.error ? h("div", { class: "note err" }, st.error) : null,
+    h("p", { class: "muted" }, T("Tick Remember when you type an admin password and it is saved here once it logs in; then pick Saved as the admin password source. "),
+      T("pgp reads it on the server side only: it never comes back to this page. Key Vault stays the recommended source.")),
+    st.note ? h("div", { class: "note" }, M(st.note)) : null,
+    st.error ? h("div", { class: "note err" }, M(st.error)) : null,
     h("div", { class: "muted small" }, ...where),
     st.entries.length
-      ? h("table", { class: "svc-table" }, h("thead", {}, h("tr", {}, h("th", {}, "environment"), h("th", {}, "admin"), h("th", {}, "server"), h("th", {}, "saved"), h("th"))),
+      ? h("table", { class: "svc-table" }, h("thead", {}, h("tr", {}, h("th", {}, T("environment")), h("th", {}, "admin"), h("th", {}, T("server")), h("th", {}, T("saved")), h("th"))),
           h("tbody", {}, st.entries.map((x) => h("tr", {}, h("td", {}, x.env), h("td", { class: "mono" }, x.user), h("td", { class: "mono" }, `${x.host}:${x.port}`),
-            h("td", { class: "muted small" }, new Date(x.saved).toLocaleString()),
-            h("td", {}, h("button", { class: "btn ghost sm", onclick: () => del("key=" + encodeURIComponent(x.key), `the password of ${x.key}`) }, "Delete"))))))
-      : h("p", { class: "muted small" }, "Nothing saved."),
+            h("td", { class: "muted small" }, new Date(x.saved).toLocaleString(DATES)),
+            h("td", {}, h("button", { class: "btn ghost sm", onclick: () => del("key=" + encodeURIComponent(x.key), T`the password of ${x.key}`) }, T("Delete")))))))
+      : h("p", { class: "muted small" }, T("Nothing saved.")),
     h("div", { class: "row" },
       st.store === "file" && st.file_exists ? (st.locked
-        ? h("button", { class: "btn sm", onclick: unlockSaved }, "Unlock")
-        : h("button", { class: "btn sm", onclick: async () => { S.saved = await api("/api/saved/lock", { body: {} }); renderSaved(); renderForm(); } }, "Lock now")) : null,
-      st.entries.length || st.file_exists ? h("button", { class: "btn sm danger", onclick: () => del("all=1", "all saved passwords") }, "Delete all") : null));
+        ? h("button", { class: "btn sm", onclick: unlockSaved }, T("Unlock"))
+        : h("button", { class: "btn sm", onclick: async () => { S.saved = await api("/api/saved/lock", { body: {} }); renderSaved(); renderForm(); } }, T("Lock now"))) : null,
+      st.entries.length || st.file_exists ? h("button", { class: "btn sm danger", onclick: () => del("all=1", T("all saved passwords")) }, T("Delete all")) : null));
 }
 
 // ---- Provision form -----------------------------------------------------------
@@ -409,14 +409,14 @@ function applyEnvDefaults() {
   const e = envObj();
   if (!e) return;
   const srv = srvObj();
-  $("f-admin-user").placeholder = `default: ${srv.admin_user}`;
+  $("f-admin-user").placeholder = T`default: ${srv.admin_user}`;
   S.form.adminSecret = srv.admin_secret;
   $("f-admin-secret").value = srv.admin_secret;
-  $("f-admin-secret").title = `In ${srv.vault || e.vault}`;
+  $("f-admin-secret").title = T`In ${srv.vault || e.vault}`;
   if (!S.inv.key_vault && S.form.pwMode === "vault") S.form.pwMode = "manual";
   $("f-local-help").textContent = srv.admin_password_env
-    ? `Local: the password comes from $${srv.admin_password_env} in the environment pgp runs in.`
-    : "Local: PGPASSWORD in the environment pgp runs in, or ~/.pgpass.";
+    ? T`Local: the password comes from $${srv.admin_password_env} in the environment pgp runs in.`
+    : T("Local: PGPASSWORD in the environment pgp runs in, or ~/.pgpass.");
 }
 
 function pickedServices() {
@@ -449,11 +449,11 @@ function renderForm() {
     b.classList.toggle("active", b.dataset.v === f.pwMode);
     b.hidden = (b.dataset.v === "vault" && !S.inv.key_vault) || (b.dataset.v === "saved" && !S.saved);
   }
-  const roleNames = srv.roles.map((r) => `${r.name} (${r.role})`).join(", ") || "none";
+  const roleNames = srv.roles.map((r) => `${r.name} (${r.role})`).join(", ") || T("none");
   $("f-scope-help").textContent = {
-    service: `Only the picked services, on ${srv.name}. The server roles that cover their databases must already exist there.`,
-    infra: `Only the server roles of ${srv.name}: ${roleNames}.`,
-    all: `The server roles of ${srv.name} first (${roleNames}), then every service of ${S.product} on it.`,
+    service: T`Only the picked services, on ${srv.name}. The server roles that cover their databases must already exist there.`,
+    infra: T`Only the server roles of ${srv.name}: ${roleNames}.`,
+    all: T`The server roles of ${srv.name} first (${roleNames}), then every service of ${S.product} on it.`,
   }[f.scope];
   $("f-services-wrap").hidden = f.scope !== "service";
   const q = f.q.toLowerCase();
@@ -467,8 +467,8 @@ function renderForm() {
       s.kv_scope !== s.role.replaceAll("_", "-") ? h("span", { class: "scope" }, s.kv_scope) : null,
       s.layout !== "single" ? h("span", { class: "badge cell" }, `${s.layout} · ${(layoutOf(s).instances || []).length}`) : null,
       s.extra_scopes.length ? h("span", { class: "scope" }, "+" + s.extra_scopes.join(", ")) : null)));
-  if (!list.length) $("f-services").replaceChildren(h("div", { class: "muted small" }, `No services of ${S.product} on this server: add them in Settings.`));
-  $("f-svc-count").textContent = f.services.size ? `${f.services.size} picked` : "";
+  if (!list.length) $("f-services").replaceChildren(h("div", { class: "muted small" }, T`No services of ${S.product} on this server: add them in Settings.`));
+  $("f-svc-count").textContent = f.services.size ? T`${f.services.size} picked` : "";
   const inst = instancesOf(pickedServices());
   $("f-cells-wrap").hidden = !inst.length;
   $("f-cells").replaceChildren(...inst.map((c) => h("label", { class: "check" },
@@ -491,8 +491,8 @@ function renderForm() {
   if (!help.hidden) {
     const p = params(), x = savedEntry(p);
     help.textContent = x
-      ? `Saved in ${storeName()} as ${x.key} (${new Date(x.saved).toLocaleDateString()}).${S.saved.store === "file" && S.saved.locked ? " Locked: you are asked for the master password." : ""}`
-      : `Nothing is saved for ${savedKey(p)}. Type it once with Remember ticked.`;
+      ? T`Saved in ${storeName()} as ${x.key} (${new Date(x.saved).toLocaleDateString(DATES)}).${S.saved.store === "file" && S.saved.locked ? T(" Locked: you are asked for the master password.") : ""}`
+      : T`Nothing is saved for ${savedKey(p)}. Type it once with Remember ticked.`;
   }
   updateRunButton();
 }
@@ -503,7 +503,7 @@ function updateRunButton() {
   $("f-run").disabled = !ok || S.plan.running;
   $("f-run").classList.toggle("danger", ok && !!e?.prod);
   $("f-run").classList.toggle("primary", !(ok && e?.prod));
-  $("f-hint").textContent = S.plan.key && !ok && S.plan.code === 0 ? "The selection changed; get a new plan." : "";
+  $("f-hint").textContent = S.plan.key && !ok && S.plan.code === 0 ? T("The selection changed; get a new plan.") : "";
 }
 
 function fillForm(p) {
@@ -521,10 +521,19 @@ function fillForm(p) {
   if (p.admin_mode) S.form.pwMode = p.admin_mode;
   if (p.admin_secret) { S.form.adminSecret = p.admin_secret; $("f-admin-secret").value = p.admin_secret; }
   S.plan = { key: null, code: null, running: false };
-  $("plan-out").textContent = "The form was filled in. Press Plan.";
+  $("plan-out").textContent = T("The form was filled in. Press Plan.");
   $("plan-cmd").textContent = "";
   renderForm();
   setView("provision");
+}
+
+// The plan is "label:   value" lines; both sides are translated, the columns stay.
+function planLines(text) {
+  return text.split("\n").map((line) => {
+    const m = line.match(/^(\S[^:]*):( +)(.*)$/);
+    if (LANG === "en" || !m || (m[1] + ":" + m[2]).length < 23) return M(line);
+    return `${M(m[1])}:`.padEnd(m[1].length + m[2].length) + " " + M(m[3]);
+  });
 }
 
 async function runPlan() {
@@ -532,12 +541,12 @@ async function runPlan() {
   S.plan.running = true;
   $("f-plan").disabled = true;
   updateRunButton();
-  $("plan-out").textContent = "Planning…";
+  $("plan-out").textContent = T("Planning…");
   try {
     const res = await api("/api/plan", { body: p });
     S.plan = { key: JSON.stringify(p), code: res.code, running: false };
     $("plan-cmd").textContent = res.command;
-    $("plan-out").replaceChildren(...colorize((res.output || "").split("\n")));
+    $("plan-out").replaceChildren(...colorize(planLines(res.output || "")));
   } catch (e) {
     S.plan = { key: null, code: null, running: false };
     $("plan-out").textContent = e.message;
@@ -552,26 +561,26 @@ async function runJob() {
   const p = params();
   const e = envObj();
   const password = $("f-password").value;
-  if (p.admin_mode === "manual" && !password) { toast("Type the admin password.", true); return; }
-  if (p.admin_mode === "saved" && S.saved && !savedEntry(p)) { toast(`Nothing is saved for ${savedKey(p)}.`, true); return; }
+  if (p.admin_mode === "manual" && !password) { toast(T("Type the admin password."), true); return; }
+  if (p.admin_mode === "saved" && S.saved && !savedEntry(p)) { toast(T`Nothing is saved for ${savedKey(p)}.`, true); return; }
   if (!(await ensureUnlocked(p))) return;
   const confirm = await modal((close) => {
     const input = e.prod ? h("input", { type: "text", placeholder: e.name, autocomplete: "off" }) : null;
     const go = h("button", { class: "btn " + (e.prod ? "danger" : "primary"), disabled: e.prod,
-      onclick: () => close(e.prod ? input.value : "yes") }, "Run");
+      onclick: () => close(e.prod ? input.value : "yes") }, T("Run"));
     if (input) {
       input.addEventListener("input", () => { go.disabled = input.value !== e.name; });
       input.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !go.disabled) go.click(); });
     }
     setTimeout(() => (input || go).focus(), 0);
     return [
-      h("h3", {}, "Run the provisioning?"),
+      h("h3", {}, T("Run the provisioning?")),
       e.prod ? h("div", { class: "prod-banner" }, "PRODUCTION") : null,
-      h("div", {}, `${S.product} / ${e.name}${S.inv.key_vault ? ` · vault ${e.vault}` : ""} · server ${srvObj().name} (${srvObj().admin_host})`),
-      h("div", { class: "muted small" }, "Roles, databases and ", S.inv.key_vault ? "Key Vault secrets" : "connection strings (shown once afterwards)",
-        " are created or updated as the plan says. ", p.rotate.length ? `New passwords for: ${p.rotate.join(", ")}.` : "Existing passwords are kept."),
-      input ? h("div", {}, `Type the environment name to confirm (${e.name}):`) : null, input,
-      h("div", { class: "row" }, h("div", { class: "spacer" }), h("button", { class: "btn", onclick: () => close(null) }, "Cancel"), go),
+      h("div", {}, T`${S.product} / ${e.name}${S.inv.key_vault ? ` · vault ${e.vault}` : ""} · server ${srvObj().name} (${srvObj().admin_host})`),
+      h("div", { class: "muted small" }, T("Roles, databases and "), S.inv.key_vault ? T("Key Vault secrets") : T("connection strings (shown once afterwards)"),
+        T(" are created or updated as the plan says. "), p.rotate.length ? T`New passwords for: ${p.rotate.join(", ")}.` : T("Existing passwords are kept.")),
+      input ? h("div", {}, T`Type the environment name to confirm (${e.name}):`) : null, input,
+      h("div", { class: "row" }, h("div", { class: "spacer" }), h("button", { class: "btn", onclick: () => close(null) }, T("Cancel")), go),
     ];
   }, e.prod ? "prod" : "");
   if (confirm === null) return;
@@ -582,7 +591,7 @@ async function runJob() {
     S.plan = { key: null, code: null, running: false };
     updateRunButton();
     S.status = null;
-    toast("The run started.");
+    toast(T("The run started."));
     openJob(job.id);
     setView("jobs");
   } catch (err) {
@@ -608,11 +617,11 @@ async function loadJobs() {
   if (running || S.view === "jobs") S.listPoll = setTimeout(loadJobs, running ? 2000 : 6000);
 }
 
-const STATUS_TEXT = { running: "running", ok: "done", failed: "failed", stopped: "stopped" };
+const STATUS_TEXT = { running: T("running"), ok: T("done"), failed: T("failed"), stopped: T("stopped") };
 const STATUS_CLS = { running: "", ok: "ok", failed: "err", stopped: "warn" };
 
 function renderJobList() {
-  if (!S.jobs.length) { $("job-list").replaceChildren(h("div", { class: "placeholder" }, "No runs yet.")); return; }
+  if (!S.jobs.length) { $("job-list").replaceChildren(h("div", { class: "placeholder" }, T("No runs yet."))); return; }
   $("job-list").replaceChildren(...S.jobs.map((j) => h("div", {
     class: "job-item" + (j.id === S.jobId ? " active" : "") + (j.prod ? " prod" : ""), onclick: () => openJob(j.id) },
     h("div", {}, h("strong", {}, `${j.product}/${j.env}`), j.server && j.server !== "default" ? h("span", { class: "muted small" }, ` · ${j.server}`) : null,
@@ -643,7 +652,7 @@ async function pollJob() {
   S.job = job;
   renderJob(job.lines);
   if (job.status === "running") S.jobPoll = setTimeout(pollJob, 1000);
-  else if (wasRunning) { loadJobs(); toast(`The run ended: ${STATUS_TEXT[job.status]}`, job.status !== "ok"); }
+  else if (wasRunning) { loadJobs(); toast(T`The run ended: ${STATUS_TEXT[job.status]}`, job.status !== "ok"); }
 }
 
 // serverRoleOf is the name of the server role whose PostgreSQL role a step made, on the run's server.
@@ -662,27 +671,27 @@ function stepTarget(j, st) {
 
 function credentialsBox(j) {
   if (!j.credentials && !j.credentials_cleared) return null;
-  if (j.credentials_cleared && !j.credentials) return h("div", { class: "note info" }, "The generated credentials of this run were cleared.");
+  if (j.credentials_cleared && !j.credentials) return h("div", { class: "note info" }, T("The generated credentials of this run were cleared."));
   const box = h("div", { class: "creds" });
   const show = async () => {
     try { S.creds = (await api(`/api/jobs/${j.id}/credentials`)).credentials; } catch (e) { toast(e.message, true); return; }
     renderCreds();
   };
   const clear = async () => {
-    try { await api(`/api/jobs/${j.id}/credentials`, { method: "DELETE" }); S.creds = null; toast("Credentials cleared."); pollJob(); }
+    try { await api(`/api/jobs/${j.id}/credentials`, { method: "DELETE" }); S.creds = null; toast(T("Credentials cleared.")); pollJob(); }
     catch (e) { toast(e.message, true); }
   };
   const renderCreds = () => {
     fill(box,
-      h("div", { class: "row" }, h("strong", {}, `🔑 ${j.credentials} generated value${j.credentials === 1 ? "" : "s"}`),
-        h("span", { class: "muted small" }, "Not stored anywhere: copy them where they belong (e.g. your secret store). They are cleared 15 minutes after the run, or now:"),
+      h("div", { class: "row" }, h("strong", {}, T`🔑 ${j.credentials} generated value${j.credentials === 1 ? "" : "s"}`),
+        h("span", { class: "muted small" }, T("Not stored anywhere: copy them where they belong (e.g. your secret store). They are cleared 15 minutes after the run, or now:")),
         h("div", { class: "spacer" }),
-        S.creds ? h("button", { class: "btn sm", onclick: () => { S.creds = null; renderCreds(); } }, "Hide") : h("button", { class: "btn sm", onclick: show }, "Show"),
-        h("button", { class: "btn sm danger", onclick: clear }, "Clear")),
+        S.creds ? h("button", { class: "btn sm", onclick: () => { S.creds = null; renderCreds(); } }, T("Hide")) : h("button", { class: "btn sm", onclick: show }, T("Show")),
+        h("button", { class: "btn sm danger", onclick: clear }, T("Clear"))),
       ...(S.creds || []).map((c) => h("div", { class: "cred" },
         h("span", { class: "name", title: c.role }, c.name),
         h("span", { class: "v" }, c.value),
-        h("button", { class: "btn sm", onclick: () => navigator.clipboard.writeText(c.value).then(() => toast("Copied."), () => toast("Copy failed.", true)) }, "Copy"))));
+        h("button", { class: "btn sm", onclick: () => navigator.clipboard.writeText(c.value).then(() => toast(T("Copied.")), () => toast(T("Copy failed."), true)) }, T("Copy")))));
   };
   renderCreds();
   return box;
@@ -713,22 +722,22 @@ function renderJob(newLines) {
     j.prod ? h("span", { class: "prod-banner" }, "PROD") : null,
     h("span", { class: "badge " + STATUS_CLS[j.status] }, STATUS_TEXT[j.status] || j.status),
     h("span", { class: "muted small" }, fmtTime(j.started), j.ended ? ` → ${fmtTime(j.ended)}` : "",
-      j.exit_code !== null ? ` · exit ${j.exit_code}` : ""),
+      j.exit_code !== null ? T` · exit ${j.exit_code}` : ""),
     h("div", { class: "spacer" }),
     j.status === "running" ? h("button", { class: "btn danger", disabled: j.stop_requested,
-      title: "The running step finishes; the rest do not start", onclick: stopJob }, j.stop_requested ? "Stopping…" : "Stop") : null,
+      title: T("The running step finishes; the rest do not start"), onclick: stopJob }, j.stop_requested ? T("Stopping…") : T("Stop")) : null,
     j.status !== "running" && remaining.length ? h("button", { class: "btn", onclick: () => rerun(remaining) },
-      `Fill the form with the ${remaining.length} unfinished step${remaining.length === 1 ? "" : "s"}`) : null,
-    j.status !== "running" ? h("button", { class: "btn", onclick: () => fillForm(j.params) }, "Fill the form with this selection") : null);
+      T`Fill the form with the ${remaining.length} unfinished step${remaining.length === 1 ? "" : "s"}`) : null,
+    j.status !== "running" ? h("button", { class: "btn", onclick: () => fillForm(j.params) }, T("Fill the form with this selection")) : null);
   if (j.status !== "running" || !$("jd-creds").childElementCount) $("jd-creds").replaceChildren(credentialsBox(j) || "");
-  $("jd-steps").replaceChildren(...j.steps.map((s) => h("span", { class: "step " + s.status, title: s.error || s.status }, s.name)));
+  $("jd-steps").replaceChildren(...j.steps.map((s) => h("span", { class: "step " + s.status, title: M(s.error) || STATUS_TEXT[s.status] || s.status }, s.name)));
   $("jd-errors").replaceChildren(...j.steps.filter((s) => s.status === "error").map((s) => {
     const t = stepTarget(j, s);
     return h("div", { class: "error-row" },
-      h("span", { class: "name" }, s.name), h("span", { class: "msg" }, s.error),
-      s.rotate && j.status !== "running" ? h("button", { class: "btn sm", title: `Rotate ${s.rotate}: a new password is set in the database and stored; clients using the old one must be restarted`,
+      h("span", { class: "name" }, s.name), h("span", { class: "msg" }, M(s.error)),
+      s.rotate && j.status !== "running" ? h("button", { class: "btn sm", title: T`Rotate ${s.rotate}: a new password is set in the database and stored; clients using the old one must be restarted`,
         onclick: () => fillForm({ ...j.params, ...t, rotate: [s.rotate] }) },
-        "Fill the form, rotating the password") : null);
+        T("Fill the form, rotating the password")) : null);
   }));
 }
 
@@ -747,27 +756,27 @@ function rerun(steps) {
   // Rotation carries over for the services run again (orders, or one instance's orders_pool01).
   const rotate = j.params.rotate.filter((r) => services.some((sv) => r === sv || r.startsWith(sv + "_")));
   fillForm({ ...j.params, scope: "service", services, instances: allInst ? [] : [...instances], server_roles: [], rotate });
-  if (roleSteps.length) toast("Run the infra scope separately for the server roles.");
-  if (!allInst) toast("The instance filter applies to every picked service; finished instances are only checked again (nothing changes).");
+  if (roleSteps.length) toast(T("Run the infra scope separately for the server roles."));
+  if (!allInst) toast(T("The instance filter applies to every picked service; finished instances are only checked again (nothing changes)."));
 }
 
 async function stopJob() {
-  try { await api(`/api/jobs/${S.jobId}/stop`, { method: "POST" }); toast("It stops when the running step is done."); pollJob(); }
+  try { await api(`/api/jobs/${S.jobId}/stop`, { method: "POST" }); toast(T("It stops when the running step is done.")); pollJob(); }
   catch (e) { toast(e.message, true); }
 }
 
 // ---- Settings -----------------------------------------------------------------------
 const settingsDirty = () => !!S.set && JSON.stringify(S.set.draft) !== JSON.stringify(S.set.saved);
 const SRV_FIELDS = [
-  ["admin_host", "Admin host (direct, not a pooler)", "pg-shop-test.example.internal", "wide"],
-  ["admin_port", "Admin port", "5432", "short"],
-  ["admin_user", "Admin user", "pgadmin", ""],
-  ["admin_secret", "Admin password secret (Key Vault name)", "platform--postgresql--<server>--admin--Password", "wide"],
-  ["admin_password_env", "…or local env var", "SHOP_TEST_PGPASSWORD", ""],
-  ["app_host", "App host (in connection strings)", "shop-test-pooler.db.svc.cluster.local", "wide"],
-  ["app_port", "App port", "6432", "short"],
-  ["migration_host", "Migration host (default admin host)", "", "wide"],
-  ["migration_port", "Migration port", "", "short"],
+  ["admin_host", T("Admin host (direct, not a pooler)"), "pg-shop-test.example.internal", "wide"],
+  ["admin_port", T("Admin port"), "5432", "short"],
+  ["admin_user", T("Admin user"), "pgadmin", ""],
+  ["admin_secret", T("Admin password secret (Key Vault name)"), "platform--postgresql--<server>--admin--Password", "wide"],
+  ["admin_password_env", T("…or local env var"), "SHOP_TEST_PGPASSWORD", ""],
+  ["app_host", T("App host (in connection strings)"), "shop-test-pooler.db.svc.cluster.local", "wide"],
+  ["app_port", T("App port"), "6432", "short"],
+  ["migration_host", T("Migration host (default admin host)"), "", "wide"],
+  ["migration_port", T("Migration port"), "", "short"],
 ];
 const PORTS = new Set(["admin_port", "app_port", "migration_port"]);
 const SERVER_GRANTS = ["pg_monitor", "pg_read_all_stats", "pg_read_all_settings", "pg_read_all_data", "pg_stat_scan_tables"];
@@ -817,55 +826,55 @@ function renderSettings() {
   const st = S.set, d = st.draft;
   const view = $("view-settings");
   const rerender = () => renderSettings();
-  const save = h("button", { class: "btn primary", onclick: saveSettings }, "Save");
-  const discard = h("button", { class: "btn", onclick: () => { st.draft = clone(st.saved); rerender(); } }, "Discard changes");
+  const save = h("button", { class: "btn primary", onclick: saveSettings }, T("Save"));
+  const discard = h("button", { class: "btn", onclick: () => { st.draft = clone(st.saved); rerender(); } }, T("Discard changes"));
   const changed = () => { save.disabled = !settingsDirty(); discard.disabled = !settingsDirty(); };
   const text = (obj, key, placeholder, cls = "", num = false) => h("input", { type: "text", class: cls, value: num && !obj[key] ? "" : (obj[key] ?? ""), placeholder,
     oninput: (e) => { const v = e.target.value.trim(); if (num) obj[key] = v === "" ? 0 : Number(v) || v; else obj[key] = v; changed(); } });
   const list = (obj, key, placeholder, cls = "wide") => h("input", { type: "text", class: cls, value: (obj[key] || []).join(", "), placeholder,
     oninput: (e) => { obj[key] = splitList(e.target.value); changed(); } });
-  const remove = (arr, i) => h("button", { class: "btn ghost sm", onclick: () => { arr.splice(i, 1); rerender(); } }, "Remove");
+  const remove = (arr, i) => h("button", { class: "btn ghost sm", onclick: () => { arr.splice(i, 1); rerender(); } }, T("Remove"));
   const serverNames = d.servers.map((s) => s.name).filter(Boolean);
   const roleNames = d.server_roles.map((r) => r.name).filter(Boolean);
   const layoutNames = ["single", ...d.layouts.map((l) => l.name).filter(Boolean)];
 
   const legacy = st.legacy?.found ? h("div", { class: "note" },
-    h("p", {}, "Settings from the earlier tools (ops-portal / opskit) were found. Importing replaces what is on this page; nothing is written until you save."),
+    h("p", {}, T("Settings from the earlier tools (ops-portal / opskit) were found. Importing replaces what is on this page; nothing is written until you save.")),
     h("div", { class: "muted small mono" }, st.legacy.path),
-    h("button", { class: "btn" + (st.exists ? "" : " primary"), onclick: importLegacy }, "Import earlier settings")) : null;
+    h("button", { class: "btn" + (st.exists ? "" : " primary"), onclick: importLegacy }, T("Import earlier settings"))) : null;
 
   // ---- servers
   const roleRef = (srv, r, i) => h("div", { class: "set-row" },
-    h("label", {}, "Server role", select(r.name, roleNames, (v) => { r.name = v; changed(); }, "pick…")),
-    h("label", {}, "Secret (default: the role's template)", text(r, "secret", "", "wide")),
-    h("label", {}, "Databases (default: the role's)", h("input", { type: "text", class: "wide", value: r.dbText, placeholder: "*, or service roles",
+    h("label", {}, T("Server role"), select(r.name, roleNames, (v) => { r.name = v; changed(); }, T("pick…"))),
+    h("label", {}, T("Secret (default: the role's template)"), text(r, "secret", "", "wide")),
+    h("label", {}, T("Databases (default: the role's)"), h("input", { type: "text", class: "wide", value: r.dbText, placeholder: T("*, or service roles"),
       oninput: (e) => { r.dbText = e.target.value; changed(); } })),
     remove(srv.roles, i));
   const serverCard = (srv, i) => h("div", { class: "set-card" },
     h("div", { class: "set-row" },
-      h("label", {}, "Server", text(srv, "name", "shop-test")),
-      h("label", {}, "Vault (admin and server-role passwords; default: the env's)", text(srv, "vault", "kv-platform-test-01", "wide")),
+      h("label", {}, T("Server"), text(srv, "name", "shop-test")),
+      h("label", {}, T("Vault (admin and server-role passwords; default: the env's)"), text(srv, "vault", "kv-platform-test-01", "wide")),
       h("div", { class: "spacer" }), remove(d.servers, i)),
     h("div", { class: "set-row" }, SRV_FIELDS.map(([k, label, ph, cls]) => h("label", {}, label, text(srv, k, ph, cls, PORTS.has(k))))),
-    h("div", { class: "muted small" }, "Server roles on this server"),
+    h("div", { class: "muted small" }, T("Server roles on this server")),
     srv.roles.map((r, j) => roleRef(srv, r, j)),
-    h("button", { class: "btn sm", disabled: !roleNames.length, onclick: () => { srv.roles.push({ name: roleNames[0], secret: "", dbText: "" }); rerender(); } }, "+ Server role"));
+    h("button", { class: "btn sm", disabled: !roleNames.length, onclick: () => { srv.roles.push({ name: roleNames[0], secret: "", dbText: "" }); rerender(); } }, T("+ Server role")));
 
   // ---- server roles
   const settingsText = (r) => Object.entries(r.settings).map(([k, v]) => `${k}=${v}`).join("\n");
   const roleCard = (r, i) => h("div", { class: "set-card" },
     h("div", { class: "set-row" },
-      h("label", {}, "Name", text(r, "name", "monitoring")),
-      h("label", {}, "PostgreSQL role", text(r, "role", "otel_reader")),
+      h("label", {}, T("Name"), text(r, "name", "monitoring")),
+      h("label", {}, T("PostgreSQL role"), text(r, "role", "otel_reader")),
       h("label", {}, "Secret ({server}, {role})", text(r, "secret", "platform--{role}--{server}--password", "wide")),
       h("div", { class: "spacer" }), remove(d.server_roles, i)),
     h("div", { class: "set-row" },
-      h("label", {}, "Server grants", checks(r.server_grants, SERVER_GRANTS, changed)),
-      h("label", {}, "Attributes", checks(r.attributes, ROLE_ATTRS, changed))),
+      h("label", {}, T("Server grants"), checks(r.server_grants, SERVER_GRANTS, changed)),
+      h("label", {}, T("Attributes"), checks(r.attributes, ROLE_ATTRS, changed))),
     h("div", { class: "set-row" },
-      h("label", {}, "Databases (* = every database on the server)", list(r, "databases", "*")),
-      h("label", {}, "Privileges in them", checks(r.db_privileges, DB_PRIVS, changed))),
-    h("div", { class: "set-row" }, h("label", {}, "Settings (name=value per line)", h("textarea", { rows: 2, spellcheck: "false",
+      h("label", {}, T("Databases (* = every database on the server)"), list(r, "databases", "*")),
+      h("label", {}, T("Privileges in them"), checks(r.db_privileges, DB_PRIVS, changed))),
+    h("div", { class: "set-row" }, h("label", {}, T("Settings (name=value per line)"), h("textarea", { rows: 2, spellcheck: "false",
       oninput: (e) => {
         r.settings = {};
         for (const line of e.target.value.split("\n")) { const m = line.match(/^\s*([^=\s]+)\s*=\s*(.*?)\s*$/); if (m) r.settings[m[1]] = m[2]; }
@@ -883,11 +892,11 @@ function renderSettings() {
   const layoutCard = (l, i) => h("div", { class: "set-card" },
     h("div", { class: "set-row" },
       h("label", {}, "Layout", text(l, "name", "cells")),
-      h("label", {}, "Database ({role}, {instance}, {instance:nodash})", text(l, "db", "{role}_{instance:nodash}", "wide")),
+      h("label", {}, T("Database ({role}, {instance}, {instance:nodash})"), text(l, "db", "{role}_{instance:nodash}", "wide")),
       h("div", { class: "spacer" }), remove(d.layouts, i)),
-    h("div", { class: "set-row" }, h("label", {}, "Instances (one per line)", h("textarea", { rows: 3, spellcheck: "false",
+    h("div", { class: "set-row" }, h("label", {}, T("Instances (one per line)"), h("textarea", { rows: 3, spellcheck: "false",
       oninput: (e) => { l.instances = splitList(e.target.value); changed(); } }, l.instances.join("\n")))),
-    h("table", { class: "svc-table" }, h("thead", {}, h("tr", {}, h("th", {}, "secret key ({instance})"), h("th", {}, "host"), h("th", {}, "format"), h("th", {}, "primary"), h("th"))),
+    h("table", { class: "svc-table" }, h("thead", {}, h("tr", {}, h("th", {}, T("secret key ({instance})")), h("th", {}, "host"), h("th", {}, "format"), h("th", {}, T("primary")), h("th"))),
       h("tbody", {}, l.secrets.map((s, j) => secretRow(l, s, j)))),
     h("button", { class: "btn sm", onclick: () => { l.secrets.push({ key: "", host: "app", format: "npgsql", primary: !l.secrets.length }); rerender(); } }, "+ Secret"));
 
@@ -898,7 +907,7 @@ function renderSettings() {
       h("td", {}, h("strong", {}, e.name), e.prod ? h("span", { class: "badge err" }, " prod") : null),
       h("td", {}, text(e, "vault", "kv-shop-test-01")),
       h("td", {}, h("input", { type: "checkbox", checked: e.prod, onchange: (ev) => { e.prod = ev.target.checked; changed(); } })),
-      h("td", {}, select(e.postgres, serverNames, (v) => { e.postgres = v; changed(); }, "— none —")),
+      h("td", {}, select(e.postgres, serverNames, (v) => { e.postgres = v; changed(); }, T("— none —"))),
       h("td", {}, h("input", { type: "text", value: extra, placeholder: "reports=shared-test",
         oninput: (ev) => {
           e.postgres_servers = {};
@@ -916,63 +925,63 @@ function renderSettings() {
     h("td", {}, h("button", { class: "btn ghost sm", onclick: () => { p.pgp.services.splice(i, 1); rerender(); } }, "✕")));
   const productCard = (p) => h("div", { class: "set-card" },
     h("div", { class: "set-row" },
-      h("h4", {}, p.name || h("span", { class: "muted" }, "new product")),
-      !p.name ? h("label", {}, "Product", text(p, "name", "shop")) : null,
-      h("label", {}, "Role prefix (optional)", text(p.pgp, "role_prefix", "shop_", "short")),
+      h("h4", {}, p.name || h("span", { class: "muted" }, T("new product"))),
+      !p.name ? h("label", {}, T("Product"), text(p, "name", "shop")) : null,
+      h("label", {}, T("Role prefix (optional)"), text(p.pgp, "role_prefix", "shop_", "short")),
       h("div", { class: "spacer" }),
-      h("button", { class: "btn sm", onclick: () => importServices(p) }, "Import services from files…")),
+      h("button", { class: "btn sm", onclick: () => importServices(p) }, T("Import services from files…"))),
     h("table", { class: "svc-table" }, h("thead", {}, h("tr", {}, h("th", {}, "env"), h("th", {}, "Key Vault"), h("th", {}, "prod"),
-      h("th", {}, "PostgreSQL server"), h("th", {}, "more servers (logical=server)"), h("th"))),
+      h("th", {}, T("PostgreSQL server")), h("th", {}, T("more servers (logical=server)")), h("th"))),
       h("tbody", {}, p.environments.map((e) => envRow(p, e)))),
     h("div", { class: "row" },
-      h("input", { type: "text", placeholder: "new env name", id: `new-env-${p.name}`, class: "short" }),
+      h("input", { type: "text", placeholder: T("new env name"), id: `new-env-${p.name}`, class: "short" }),
       h("button", { class: "btn sm", onclick: () => {
         const n = $(`new-env-${p.name}`).value.trim();
         if (!n || p.environments.some((e) => e.name === n)) return;
         p.environments.push({ name: n, vault: "", prod: false, postgres: "", postgres_servers: {} }); rerender();
-      } }, "+ Environment")),
+      } }, T("+ Environment"))),
     h("table", { class: "svc-table" }, h("thead", {}, h("tr", {}, h("th", {}, "role"), h("th", {}, "kv_scope"), h("th", {}, "layout"),
-      h("th", {}, "server (logical)"), h("th", {}, "extra_scopes"), h("th"))),
+      h("th", {}, T("server (logical)")), h("th", {}, "extra_scopes"), h("th"))),
       h("tbody", {}, p.pgp.services.map((s, i) => svcRow(p, s, i)))),
-    h("button", { class: "btn sm", onclick: () => { p.pgp.services.push({ role: "", kv_scope: "", layout: "", server: "", extra_scopes: [] }); rerender(); } }, "+ Service"));
+    h("button", { class: "btn sm", onclick: () => { p.pgp.services.push({ role: "", kv_scope: "", layout: "", server: "", extra_scopes: [] }); rerender(); } }, T("+ Service")));
 
   fill(view,
     h("div", { class: "set-head" },
-      h("div", {}, h("h2", {}, "Settings"), h("div", { class: "muted small mono" }, st.file,
-        st.shared ? " · shared with kvm and palamar" : "")),
+      h("div", {}, h("h2", {}, T("Settings")), h("div", { class: "muted small mono" }, st.file,
+        st.shared ? T(" · shared with kvm and palamar") : "")),
       h("div", { class: "spacer" }), discard, save),
     legacy,
     h("section", { class: "set-section" },
-      h("h3", {}, "Key Vault and connection strings"),
-      h("p", { class: "muted" }, "Secret names follow ", h("code", {}, "<product>-<env>--<scope>--<key>"),
-        ". With Key Vault on, pgp uses your ", h("code", {}, "az login"),
-        " session to read admin passwords and to store the generated connection strings. With it off, nothing touches Azure: you type the admin password (or use a local one) and new connection strings are shown once after a run."),
+      h("h3", {}, T("Key Vault and connection strings")),
+      h("p", { class: "muted" }, T("Secret names follow "), h("code", {}, "<product>-<env>--<scope>--<key>"),
+        T(". With Key Vault on, pgp uses your "), h("code", {}, "az login"),
+        T(" session to read admin passwords and to store the generated connection strings. With it off, nothing touches Azure: you type the admin password (or use a local one) and new connection strings are shown once after a run.")),
       h("div", { class: "set-row" },
-        h("label", { class: "check" }, h("input", { type: "checkbox", checked: d.key_vault, onchange: (e) => { d.key_vault = e.target.checked; changed(); } }), "use Key Vault"),
+        h("label", { class: "check" }, h("input", { type: "checkbox", checked: d.key_vault, onchange: (e) => { d.key_vault = e.target.checked; changed(); } }), T("use Key Vault")),
         h("label", {}, "sslmode", h("select", { onchange: (e) => { d.sslmode = e.target.value === "require" ? "" : e.target.value; changed(); } },
           ["require", "verify-full", "verify-ca", "prefer", "allow", "disable"].map((m) => h("option", { value: m, selected: (d.sslmode || "require") === m ? "" : null }, m)))),
-        h("label", {}, "Pool size (npgsql-pool)", text(d, "pool_size", "20", "short", true)))),
+        h("label", {}, T("Pool size (npgsql-pool)"), text(d, "pool_size", "20", "short", true)))),
     h("section", { class: "set-section" },
-      h("h3", {}, "PostgreSQL servers"),
-      h("p", { class: "muted" }, "One entry per instance. Several products and environments may point at the same server. Only names are stored: admin_secret is a Key Vault secret NAME, admin_password_env the NAME of a local environment variable."),
+      h("h3", {}, T("PostgreSQL servers")),
+      h("p", { class: "muted" }, T("One entry per instance. Several products and environments may point at the same server. Only names are stored: admin_secret is a Key Vault secret NAME, admin_password_env the NAME of a local environment variable.")),
       d.servers.map(serverCard),
-      h("button", { class: "btn", onclick: () => { d.servers.push({ name: "", roles: [] }); rerender(); } }, "+ Server")),
+      h("button", { class: "btn", onclick: () => { d.servers.push({ name: "", roles: [] }); rerender(); } }, T("+ Server"))),
     h("section", { class: "set-section" },
-      h("h3", {}, "Server roles"),
-      h("p", { class: "muted" }, "Roles made once per server, apart from the services: monitoring (otel_reader), CDC, read-only reporting… Their password is kept in the server's vault."),
+      h("h3", {}, T("Server roles")),
+      h("p", { class: "muted" }, T("Roles made once per server, apart from the services: monitoring (otel_reader), CDC, read-only reporting… Their password is kept in the server's vault.")),
       d.server_roles.map(roleCard),
-      h("button", { class: "btn", onclick: () => { d.server_roles.push({ name: "", role: "", secret: "platform--{role}--{server}--password", server_grants: [], attributes: [], databases: ["*"], db_privileges: ["connect"], settings: {} }); rerender(); } }, "+ Server role")),
+      h("button", { class: "btn", onclick: () => { d.server_roles.push({ name: "", role: "", secret: "platform--{role}--{server}--password", server_grants: [], attributes: [], databases: ["*"], db_privileges: ["connect"], settings: {} }); rerender(); } }, T("+ Server role"))),
     h("section", { class: "set-section" },
-      h("h3", {}, "Layouts"),
-      h("p", { class: "muted" }, "How a service maps to databases and secrets. The built-in single layout makes one database named after the role and one ",
-        h("code", {}, "ConnectionStrings--Default"), " secret. A layout with instances (cells, tenants, shards) makes one database per instance."),
+      h("h3", {}, T("Layouts")),
+      h("p", { class: "muted" }, T("How a service maps to databases and secrets. The built-in single layout makes one database named after the role and one "),
+        h("code", {}, "ConnectionStrings--Default"), T(" secret. A layout with instances (cells, tenants, shards) makes one database per instance.")),
       d.layouts.map(layoutCard),
       h("button", { class: "btn", onclick: () => { d.layouts.push({ name: "", db: "{role}_{instance:nodash}", instances: [], secrets: [] }); rerender(); } }, "+ Layout")),
     h("section", { class: "set-section" },
-      h("h3", {}, "Products"),
-      h("p", { class: "muted" }, "Environments come from the shared settings (palamar/kvm); here you pick each one's PostgreSQL server and the product's services."),
+      h("h3", {}, T("Products")),
+      h("p", { class: "muted" }, T("Environments come from the shared settings (palamar/kvm); here you pick each one's PostgreSQL server and the product's services.")),
       d.products.map(productCard),
-      h("button", { class: "btn", onclick: () => { d.products.push({ name: "", environments: [], pgp: { role_prefix: "", services: [] } }); rerender(); } }, "+ Product")),
+      h("button", { class: "btn", onclick: () => { d.products.push({ name: "", environments: [], pgp: { role_prefix: "", services: [] } }); rerender(); } }, T("+ Product"))),
     h("section", { class: "set-section", id: "saved-section" }),
   );
   renderSaved();
@@ -982,13 +991,13 @@ function renderSettings() {
 async function importServices(p) {
   const r = await modal((close) => {
     const sf = h("input", { type: "text", class: "wide", placeholder: "~/src/infra/postgresql/services.yaml" });
-    const cf = h("input", { type: "text", class: "wide", placeholder: "~/src/infra/migration-overrides/shop.json (optional)" });
+    const cf = h("input", { type: "text", class: "wide", placeholder: T("~/src/infra/migration-overrides/shop.json (optional)") });
     const lay = h("input", { type: "text", class: "short", value: "cells" });
-    return [h("h3", {}, `Import services into ${p.name || "the product"}`),
-      h("p", { class: "muted small" }, "Reads a services.yaml (role, kv_scope, cells, cell_extra_scopes) and a JSON with {\"cells\": […]} once; the services are then kept here. Cell services get the layout below, which is made if it is missing."),
-      h("label", {}, "services file", sf), h("label", {}, "cells file", cf), h("label", {}, "layout for cell services", lay),
-      h("div", { class: "row" }, h("div", { class: "spacer" }), h("button", { class: "btn", onclick: () => close(null) }, "Cancel"),
-        h("button", { class: "btn primary", onclick: () => close({ services_file: sf.value.trim(), cells_file: cf.value.trim(), layout: lay.value.trim() || "cells" }) }, "Import"))];
+    return [h("h3", {}, T`Import services into ${p.name || T("the product")}`),
+      h("p", { class: "muted small" }, T("Reads a services.yaml (role, kv_scope, cells, cell_extra_scopes) and a JSON with {\"cells\": […]} once; the services are then kept here. Cell services get the layout below, which is made if it is missing.")),
+      h("label", {}, T("services file"), sf), h("label", {}, T("cells file"), cf), h("label", {}, T("layout for cell services"), lay),
+      h("div", { class: "row" }, h("div", { class: "spacer" }), h("button", { class: "btn", onclick: () => close(null) }, T("Cancel")),
+        h("button", { class: "btn primary", onclick: () => close({ services_file: sf.value.trim(), cells_file: cf.value.trim(), layout: lay.value.trim() || "cells" }) }, T("Import")))];
   });
   if (!r) return;
   try {
@@ -1012,9 +1021,9 @@ async function importServices(p) {
 
 async function leaveSettings() {
   if (!settingsDirty()) { S.set = null; return true; }
-  const ok = await modal((close) => [h("h3", {}, "Discard changes?"), h("div", {}, "Your changes to the settings are not saved yet."),
-    h("div", { class: "row" }, h("div", { class: "spacer" }), h("button", { class: "btn", onclick: () => close(false) }, "Keep editing"),
-      h("button", { class: "btn danger", onclick: () => close(true) }, "Discard"))]);
+  const ok = await modal((close) => [h("h3", {}, T("Discard changes?")), h("div", {}, T("Your changes to the settings are not saved yet.")),
+    h("div", { class: "row" }, h("div", { class: "spacer" }), h("button", { class: "btn", onclick: () => close(false) }, T("Keep editing")),
+      h("button", { class: "btn danger", onclick: () => close(true) }, T("Discard")))]);
   if (ok) S.set = null;
   return ok;
 }
@@ -1022,7 +1031,7 @@ async function leaveSettings() {
 async function openSettings() {
   const view = $("view-settings");
   if (S.set) { renderSettings(); return; }
-  view.replaceChildren(h("div", { class: "placeholder" }, "Loading settings…"));
+  view.replaceChildren(h("div", { class: "placeholder" }, T("Loading settings…")));
   try {
     const st = await api("/api/settings");
     const cfg = normalizeDraft(st.config);
@@ -1036,7 +1045,7 @@ async function importLegacy() {
     const r = await api("/api/settings/legacy");
     S.set.draft = normalizeDraft({ ...S.set.draft, ...r.config });
     renderSettings();
-    toast("Earlier settings imported. Review them and press Save.");
+    toast(T("Earlier settings imported. Review them and press Save."));
   } catch (e) { toast(e.message, true); }
 }
 
@@ -1078,7 +1087,7 @@ async function saveSettings() {
     const cfg = normalizeDraft(st.config);
     S.set = { ...st, saved: clone(cfg), draft: clone(cfg) };
     renderSettings();
-    toast("Settings saved.");
+    toast(T("Settings saved."));
     await loadInventory();
   } catch (e) { toast(e.message, true); }
 }
@@ -1092,7 +1101,7 @@ async function loadInventory() {
     S.inv = null; S.invError = e.message;
   }
   if (S.inv && !S.inv.products.some((p) => p.envs.length)) {
-    S.invError = "No environment has a PostgreSQL server yet: add servers and point environments at them in Settings."; S.inv = null;
+    S.invError = T("No environment has a PostgreSQL server yet: add servers and point environments at them in Settings."); S.inv = null;
   }
   if (S.inv) {
     if (!prodObj()?.envs.length) S.product = S.inv.products.find((p) => p.envs.length).name;

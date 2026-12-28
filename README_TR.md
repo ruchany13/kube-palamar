@@ -247,6 +247,11 @@ listesini düzenler. Hepsi aynı dosyaya yazar, öncekini `palamar.yaml.bak` ola
 biri dosyayı değiştirdiyse kaydetmeyi reddeder. kvm ve pgp değişikliği hemen görür, hfm ise **Reload**
 ile.
 
+Arayüz İngilizce ve Türkçedir. İngilizce açılır; **⚙ Shared settings** sayfasındaki **Language** bölümünden Türkçeyi
+seçebilirsiniz. Seçim bütün araçlara birden uygulanır ve tarayıcıda hatırlanır. Loglar, komut satırı ve Azure, Helm ya
+da kubectl'in kendi mesajları İngilizce kalır. Tek başına çalışan bir araçta seçim, aracın üst çubuğundadır. Bu
+sayfadaki düğme adları İngilizce arayüzdekilerdir; araçların Türkçe rehberleri Türkçe adları kullanır.
+
 `tools:` palamar'ın gösterdiği araçları listeler; yoksa hepsi açıktır. Kapalı bir araç başlatılmaz,
 giriş sayfasından ve üst çubuktan kalkar, ayarları ise dosyada kalır.
 

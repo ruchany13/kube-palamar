@@ -328,10 +328,12 @@ func (s *Server) notReady(w http.ResponseWriter, r *http.Request, m *mount, stat
 		b.WriteString(`<meta http-equiv="refresh" content="2">`)
 	}
 	b.WriteString(barTags + `</head><body><main class="portal"><h1>` + title + `</h1>`)
+	// Like the pages of the tools: the texts are English here and i18n.js translates them.
+	const end = `</main><script src="/_palamar/kit/tr.js"></script><script src="/_palamar/static/tr.js"></script><script src="/_palamar/kit/i18n.js"></script></body></html>`
 	switch state {
 	case "off":
 		b.WriteString(`<p>It is turned off. Turn it on under Tools on the <a href="/#settings">⚙ Shared settings</a> page.</p>`)
-		b.WriteString(`</main></body></html>`)
+		b.WriteString(end)
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte(b.String()))
 		return
@@ -341,7 +343,7 @@ func (s *Server) notReady(w http.ResponseWriter, r *http.Request, m *mount, stat
 		b.WriteString(`<p>It could not start:</p><pre class="err">` + html.EscapeString(msg) + `</pre>`)
 		b.WriteString(`<p class="muted">Fix the settings (<a href="/#settings">⚙ Settings</a>) or the tool's own file, then press Retry on the <a href="/">portal</a>.</p>`)
 	}
-	b.WriteString(`</main></body></html>`)
+	b.WriteString(end)
 	w.WriteHeader(http.StatusServiceUnavailable)
 	_, _ = w.Write([]byte(b.String()))
 }
