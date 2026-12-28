@@ -8,7 +8,8 @@ async function pick(page, subscription) {
 }
 async function together(page) {
   await page.goto("/bgm/");
-  await page.getByRole("button", { name: "All 3 subscriptions" }).click();
+  await page.locator("#subs summary").click();
+  await page.getByRole("button", { name: "All - 3 Subscriptions" }).click();
   await expect(page.locator("#status")).toContainText("Costs read", { timeout: 15_000 });
 }
 async function open(page, subscription) {
@@ -121,7 +122,7 @@ test("without access to costs the resources are still listed", async ({ page }) 
 
 test("subscriptions are shown together and one by one", async ({ page }) => {
   await together(page);
-  await expect(page.locator("#all-subs")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#subs summary")).toHaveText("All - 3 Subscriptions");
   await expect(page.locator("#tiles")).toContainText("5,506"); // 2,153 and 3,353
   await expect(page.locator("#notes")).toContainText("Its costs are not in the totals");
   await expect(rows(page).filter({ hasText: "PostgreSQL" }).locator("td").nth(1)).toHaveText("3");
@@ -131,18 +132,17 @@ test("subscriptions are shown together and one by one", async ({ page }) => {
 
   // What was picked is still there after a reload.
   await page.reload();
-  await expect(page.locator("#all-subs")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#subs summary")).toHaveText("All - 3 Subscriptions");
   await page.locator("#by-sub").getByRole("button", { name: "demo-prod" }).click();
   await expect(page.locator("#subs summary")).toHaveText("demo-prod");
   await expect(page.locator("#tiles")).toContainText("3,353");
   await expect(page.locator("#by-sub")).toBeHidden();
-  await expect(page.locator("#all-subs")).toHaveAttribute("aria-pressed", "false");
 
   // Two of the three.
   await page.locator("#subs summary").click();
   await page.getByLabel("Include demo-nonprod").check();
-  await page.getByRole("button", { name: "Show 2 together" }).click();
-  await expect(page.locator("#subs summary")).toHaveText("2 subscriptions");
+  await page.getByRole("button", { name: "Show 2" }).click();
+  await expect(page.locator("#subs summary")).toHaveText("2 Subscriptions");
   await expect(page.locator("#tiles")).toContainText("5,506");
 });
 

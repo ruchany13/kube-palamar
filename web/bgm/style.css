@@ -12,9 +12,8 @@ body { display: flex; flex-direction: column; }
 .tab.active { background: var(--accent); color: #fff; }
 
 /* The subscriptions: a name opens one, the boxes put several together. */
-.tabs[hidden] { display: none; }
 .picker { position: relative; flex: 0 1 auto; min-width: 120px; }
-.picker summary { list-style: none; cursor: pointer; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 28px 6px 10px; max-width: 320px;
+.picker summary { list-style: none; cursor: pointer; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 7px 32px 7px 12px; max-width: 320px; font-size: 14px; font-weight: 600;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; position: relative; }
 /* One line, whatever the width: the status and the name of the subscription give way. */
 .topbar #status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -26,6 +25,9 @@ body { display: flex; flex-direction: column; }
 .picker summary::after { content: "▾"; position: absolute; right: 10px; color: var(--muted); }
 .picker summary:hover, .picker[open] summary { border-color: var(--accent); }
 .picker .menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 7; width: 360px; max-width: 90vw; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px; box-shadow: 0 10px 30px #0009; }
+.picker .all { padding: 4px 4px 10px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.picker .all .btn { width: 100%; padding: 11px; font-size: 16px; letter-spacing: .01em; color: var(--text); font-weight: 600; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.picker .all .btn:hover, .picker .all .btn.active { background: var(--accent); color: #fff; }
 .picker .rows { max-height: 50vh; overflow: auto; }
 .picker .row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; font-size: 14px; }
 .picker .row:hover { background: var(--panel2); }

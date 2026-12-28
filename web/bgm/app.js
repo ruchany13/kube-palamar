@@ -64,7 +64,7 @@ const several = () => S.subs.length > 1;
 /** What the chosen subscriptions are called together. */
 function subsName() {
   if (!several()) return S.subs.length ? subName(S.subs[0]) : "";
-  return S.subs.length === S.all.length ? `All ${S.all.length} subscriptions` : `${S.subs.length} subscriptions`;
+  return S.subs.length === S.all.length ? `All - ${S.all.length} Subscriptions` : `${S.subs.length} Subscriptions`;
 }
 
 async function loadSubs() {
@@ -80,26 +80,25 @@ async function loadSubs() {
 
 const allTogether = () => several() && S.subs.length === S.all.length;
 
-/** One button for all, and a menu: a name opens that subscription alone, the boxes put some of them together. */
+/** The menu: a button for all of them, and below it a name opens that one alone and the boxes put some together. */
 function renderPicker() {
-  const all = $("#all-subs"), some = S.all.length > 2; // of two there is nothing between one and all
-  all.parentElement.hidden = S.all.length < 2;
-  all.textContent = `All ${S.all.length} subscriptions`;
-  all.classList.toggle("active", allTogether());
-  all.setAttribute("aria-pressed", allTogether());
-  $("#subs summary").textContent = (!allTogether() && subsName()) || (S.all.length ? (some ? "Pick one or more…" : "Pick one…") : "No subscriptions");
-  const boxes = S.all.map((x) => h("input", { type: "checkbox", value: x.id, checked: !allTogether() && S.subs.includes(x.id), "aria-label": `Include ${x.name}` }));
+  $("#subs summary").textContent = subsName() || (S.all.length ? "Pick one or more…" : "No subscriptions");
+  const several = S.all.length > 1, on = allTogether();
+  const all = h("button", { id: "all-subs", class: `btn${on ? " active" : ""}`, "aria-pressed": String(on), onclick: () => pick(S.all.map((x) => x.id)) },
+    `${on ? "✓ " : ""}All - ${S.all.length} Subscriptions`);
+  const boxes = S.all.map((x) => h("input", { type: "checkbox", value: x.id, checked: S.subs.includes(x.id), "aria-label": `Include ${x.name}` }));
   const show = h("button", { class: "btn primary", onclick: () => pick(boxes.filter((b) => b.checked).map((b) => b.value)) });
   const update = () => {
     const n = boxes.filter((b) => b.checked).length;
     show.disabled = !n;
-    show.textContent = n > 1 ? `Show ${n} together` : "Show";
+    show.textContent = n > 1 ? `Show ${n}` : "Show";
   };
   for (const b of boxes) b.addEventListener("change", update);
   update();
   $("#subs .menu").replaceChildren(
-    h("div", { class: "rows" }, S.all.map((x, i) => h("div", { class: "row" }, some && boxes[i], h("button", { class: "link", title: "Show only this one", onclick: () => pick([x.id]) }, x.name)))),
-    h("div", { class: "foot" }, h("span", { class: "muted small" }, "The first reading of a subscription takes a few minutes."), some && show));
+    ...(several ? [h("div", { class: "all" }, all)] : []),
+    h("div", { class: "rows" }, S.all.map((x, i) => h("div", { class: "row" }, several && boxes[i], h("button", { class: "link", title: "Show only this one", onclick: () => pick([x.id]) }, x.name)))),
+    h("div", { class: "foot" }, h("span", { class: "muted small" }, "The first reading of a subscription takes a few minutes."), several && show));
 }
 
 function pick(ids) {
@@ -640,7 +639,7 @@ function changeTable(title, list, before, after, known) {
 // ---- files --------------------------------------------------------------------------
 const fileName = () => {
   const now = new Date(), two = (n) => String(n).padStart(2, "0");
-  const name = subsName().replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^[-.]+|[-.]+$/g, "");
+  const name = subsName().replace(/[^\p{L}\p{N}._]+/gu, "-").replace(/^[-.]+|[-.]+$/g, "");
   return `budget-${name}-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
 };
 
@@ -684,7 +683,6 @@ window.addEventListener("afterprint", () => {
 });
 
 // ---- events ---------------------------------------------------------------
-$("#all-subs").addEventListener("click", () => { if (!allTogether()) pick(S.all.map((x) => x.id)); });
 $("#subs").addEventListener("toggle", () => { if ($("#subs").open) renderPicker(); });
 document.addEventListener("click", (e) => { if (!e.target.closest("#subs")) $("#subs").open = false; });
 $("#to-report").addEventListener("click", () => { location.hash = "report"; });
