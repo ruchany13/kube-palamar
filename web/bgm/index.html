@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Budget Manager</title>
+  <link rel="stylesheet" href="kit/base.css">
+  <link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">💰 Budget Manager</div>
+    <label class="sub"><span>Subscription</span><select id="sub"><option value="">Loading…</option></select></label>
+    <div id="range" class="tabs" role="group" aria-label="Period">
+      <button class="tab" data-months="1">1 month</button>
+      <button class="tab" data-months="3">3 months</button>
+      <button class="tab" data-months="6">6 months</button>
+    </div>
+    <div class="spacer"></div>
+    <span id="status" class="muted" role="status"></span>
+    <button id="refresh" class="btn" title="Read the resources and the months that can still change again">↻ Refresh</button>
+  </header>
+  <div class="layout">
+    <main class="main">
+      <div id="notes"></div>
+      <div id="placeholder" class="placeholder">Pick a subscription.</div>
+      <section id="view" hidden>
+        <div id="tiles" class="tiles"></div>
+        <div class="filters">
+          <button id="back" class="btn" hidden>← All resources</button>
+          <h2 id="title"></h2>
+          <input id="search" type="search" placeholder="Search…" autocomplete="off" spellcheck="false" aria-label="Search">
+          <label class="check"><input id="paid" type="checkbox"> Only with a cost</label>
+        </div>
+        <table class="grid" id="table"><thead></thead><tbody></tbody><tfoot></tfoot></table>
+        <p class="muted small">Actual cost, as in the Azure portal's Cost analysis with the view set to Actual cost. Azure adds charges with a delay of up to a day or two.</p>
+      </section>
+    </main>
+    <aside id="drawer" class="drawer" hidden></aside>
+  </div>
+  <script src="static/app.js"></script>
+</body>
+</html>
