@@ -223,12 +223,12 @@ function subsTable(name) {
         ...(wide ? [cost(x.cost, c.range), cost(x.cost.map((v) => v / S.months), c.range)] : []), cost(x.cost, [c.cur])])))));
 }
 
-function renderTiles(all) {
+function renderTiles(all, box = $("#tiles")) {
   const c = cols();
   const tile = (t, v, s) => h("div", { class: "tile" }, h("div", { class: "t" }, t), h("div", { class: "v" }, v), h("div", { class: "s" }, s));
   const month = (i) => monthName(S.data.months[i]);
   const change = trend(all);
-  $("#tiles").replaceChildren(
+  box.replaceChildren(
     tile(`Last month (${month(c.last)})`, amount(all, [c.last]), change ? h("span", {}, change, ` against ${month(c.before)}`) : ""),
     tile(`This month so far (${month(c.cur)})`, amount(all, [c.cur]), "not finished"),
     ...(S.months > 1 ? [tile(`Last ${S.months} months`, amount(all, c.range), `${month(c.range[0])} – ${month(c.last)}`),
@@ -424,9 +424,11 @@ function toggle(key) {
   render();
 }
 
+const DISKS = "Every disk that was charged in these months, not only those that exist now. Each new node gets its own OS disk, and the autoscaler and upgrades replace nodes all the time.";
+
 /** A cluster has its nodes in pools, so their cost, size and load are shown per pool. */
 function poolsCard(i) {
-  const c = cols(), wide = S.months > 1, u = usage(i);
+  const c = cols(), wide = S.months > 1, u = usage(i), read = S.data.months.filter((m) => m.state === "ok").length;
   const list = i.pools.map((p) => ({ ...p, parts: i.parts.filter((x) => x.pool === p.name) })).map((p) => ({ ...p, cost: addUp(p.parts) }))
     .filter((p) => p.listed || [...c.range, c.cur].some((m) => p.cost[m] >= 0.005))
     .sort((a, b) => b.listed - a.listed || spent(b.cost) - spent(a.cost));
@@ -448,9 +450,11 @@ function poolsCard(i) {
       h("td", {}, h("div", { class: "name" }, open ? h("button", { class: "link", "aria-expanded": String(on) }, `${on ? "▾" : "▸"} ${p.name}`) : h("b", {}, p.name),
         p.mode === "System" ? h("span", { class: "muted count" }, "system") : "", p.listed ? "" : h("span", { class: "badge", title: GONE }, "deleted")), h("div", { class: "about" }, about)),
       ...load(p), wide && h("td", {}, spark(p.cost)), ...partAmounts(p.cost)),
-    // The disks come and go with the nodes and have names nobody reads: together they are one line.
+    // The disks come and go with the nodes and have names nobody reads: together they are one line. Azure does not list
+    // them, so the count is of all that were charged, and only the number of nodes tells how many of them can exist.
     ...(on ? [...kinds].flatMap(([label, parts]) => (label === "Managed disk" ? [{ name: "Disks of the nodes", parts }] : parts.map((x) => ({ name: x.name, parts: [x] })))
-      .map((g) => h("tr", { class: "child flat" }, h("td", {}, g.name, g.parts.length > 1 ? h("span", { class: "muted count" }, `${g.parts.length}, old ones included`) : g.parts[0].listed || g.name !== g.parts[0].name ? "" : goneBadge("")),
+      .map((g) => h("tr", { class: "child flat" }, h("td", {}, g.name, g.parts.length > 1 ? h("span", { class: "muted count", title: DISKS },
+        `${g.parts.length} disks in ${read} months${g.parts.length > 2 * p.nodes && p.listed ? ", most of nodes that are gone" : ""}`) : g.parts[0].listed || g.name !== g.parts[0].name ? "" : goneBadge("")),
         h("td", {}), h("td", {}), h("td", {}), wide && h("td", {}, spark(addUp(g.parts))), ...partAmounts(addUp(g.parts))))) : [])];
   });
   const reserved = S.data.kinds.some((k) => k.key === "reservation");
@@ -574,7 +578,8 @@ function renderReport() {
   const heads = () => [h("th", { class: "n" }, name(c.last)), wide && [h("th", { class: "n" }, periodName()), h("th", { class: "n" }, averageName())], h("th", { class: "n" }, `${name(c.cur)} so far`)];
   const grid = (cls, head, body) => h("div", { class: "scroll" }, h("table", { class: `grid still ${cls}` }, h("thead", {}, h("tr", {}, head)), h("tbody", {}, body)));
 
-  renderTiles(r.total);
+  const tiles = h("div", { class: "tiles" }); // its own: a second #tiles would take the numbers of the other pages
+  renderTiles(r.total, tiles);
   const kinds = [...r.kinds].sort(byCost);
   const costs = (x) => [...c.range, c.cur].some((m) => Math.abs(x.cost[m]) >= 0.005);
   const free = kinds.filter((k) => !costs(k));
@@ -583,7 +588,7 @@ function renderReport() {
     h("header", {}, h("h1", {}, "Azure cost report"),
       h("p", {}, h("b", {}, period), " · ", r.subscriptions.map((x) => x.name).join(", ")),
       h("p", { class: "muted" }, `Written ${date(r.generated)} · ${$("#status").textContent} · Actual cost before tax`)),
-    $("#tiles").cloneNode(true),
+    tiles,
     h("div", { class: "cards" }, card("What happened", h("ul", {}, r.highlights.map((x) => h("li", {}, x)))), card("Cost per month", chart(r.total))),
     several() && section("Subscriptions", subsTable((x) => h("b", {}, x.name))),
     section("What changed",

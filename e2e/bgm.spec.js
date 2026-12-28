@@ -172,6 +172,32 @@ test("the report says what was spent and what changed", async ({ page }) => {
   await expect(page.locator("#title")).toBeVisible();
 });
 
+test("after the report every page has its own numbers", async ({ page }) => {
+  await together(page);
+  await page.getByRole("button", { name: "Report" }).click();
+  await expect(page.locator("#report-body .tiles")).toContainText("5,506", { timeout: 15_000 });
+  await expect(page.locator("#tiles")).toHaveCount(1); // no second one in the report
+  await page.getByRole("button", { name: "← All resources" }).click();
+  await rows(page).getByRole("link", { name: "AKS" }).click();
+  await rows(page).filter({ hasText: "aks-demo-test" }).click();
+  await expect(page.locator("#page-title")).toHaveText("aks-demo-test");
+  // Last month, the month so far and six months, as in the chart below them.
+  await expect(page.locator("#tiles .v")).toHaveText(["€923", "€809", "€4,477", "€746"]);
+  await expect(page.locator("#item .chart b").nth(5)).toHaveText("€923");
+  await page.getByRole("button", { name: "3 months" }).click();
+  await expect(page.locator("#tiles .v")).toHaveText(["€923", "€809", "€2,470", "€823"]);
+
+  await pick(page, "demo-prod");
+  await expect(page.locator("#tiles")).toContainText("3,353");
+
+  // The disks of nodes that are gone are counted, and the row says so.
+  await open(page, "demo-nonprod");
+  await rows(page).getByRole("link", { name: "AKS" }).click();
+  await rows(page).filter({ hasText: "aks-demo-test" }).click();
+  await page.locator("#item .pools").getByRole("button", { name: "apps" }).click();
+  await expect(page.locator("#item .pools tr").filter({ hasText: "Disks of the nodes" })).toContainText("2 disks in 7 months");
+});
+
 test("the report is saved as Excel and prints without its controls", async ({ page }) => {
   await open(page, "demo-nonprod");
   await page.getByRole("button", { name: "Report" }).click();

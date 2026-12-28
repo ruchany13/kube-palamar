@@ -80,6 +80,8 @@ geri düğmesi kullanılır.
 
 Cluster sayfasında **node pool**'lar görünür: şu anki node sayısı ve autoscaler sınırları, son 30 günde node sayısının
 nasıl değiştiği, CPU ve bellek, node diskleriyle birlikte pool'un maliyeti. İçindekileri görmek için pool'a tıklayın.
+**Disks of the nodes** satırındaki sayı şu an var olan diskleri değil, okunan aylarda ücreti yazılan bütün diskleri sayar:
+her yeni node kendi OS diskiyle gelir, autoscaler ve sürüm yükseltmeleri de node'ları yeniler.
 Rezervasyonun karşıladığı node'lar burada çok az tutar ya da hiç tutmaz, çünkü rezervasyon ayrı bir maliyettir.
 
 PostgreSQL flexible server'larda son 30 günün CPU, bellek,
