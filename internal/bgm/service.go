@@ -52,6 +52,7 @@ type scan struct {
 	done      bool
 
 	reservations *reservations // nil: not read, or no order was charged
+	deleted      map[string]deletion
 }
 
 // Service reads subscriptions in the background and keeps the last reading of each.
@@ -147,6 +148,7 @@ func (s *Service) start(subscription string, refresh bool) *scan {
 			s.readReservations(ctx, sc, subscription)
 		}()
 		wg.Wait()
+		s.readDeleted(ctx, sc, subscription)
 		sc.mu.Lock()
 		sc.done = true
 		sc.mu.Unlock()
@@ -241,6 +243,7 @@ func (sc *scan) view(subscription string) View {
 	}
 	v.Kinds, v.Items = group(sc.resources, sc.volumes, costs)
 	sc.reservations.describe(&v)
+	markDeleted(v.Items, sc.deleted)
 	return v
 }
 

@@ -33,6 +33,7 @@ type budgetResource struct {
 		Memory [2]float64 `yaml:"memory"`
 	} `yaml:"pool_usage"`
 	Product     string    `yaml:"product"`
+	DeletedAgo  int       `yaml:"deleted_days_ago"` // 0: Azure does not know when
 	Reservation *struct { // nil: the login may not read this order
 		Name     string          `yaml:"name"`
 		Quantity int             `yaml:"quantity"`
@@ -136,6 +137,21 @@ func (b *budget) Products(_ context.Context, sub string, _, _ time.Time) (map[st
 		}
 	}
 	return out, nil
+}
+
+func (b *budget) Deletions(context.Context, string) (map[string]time.Time, error) {
+	return nil, nil
+}
+
+func (b *budget) Deleted(_ context.Context, id string, _, _ time.Time) (time.Time, error) {
+	for _, s := range b.file.Subscriptions {
+		for _, r := range s.Charges {
+			if r.DeletedAgo > 0 && strings.EqualFold(r.id(s.ID), id) {
+				return time.Now().UTC().AddDate(0, 0, -r.DeletedAgo), nil
+			}
+		}
+	}
+	return time.Time{}, nil
 }
 
 func (b *budget) Metrics(_ context.Context, id string, _ []string, _, _ time.Time) (map[string]bgm.Stat, error) {

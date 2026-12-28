@@ -264,8 +264,8 @@ func workbook(r Report, name func(string) string) []sheet {
 		head = append(head, bold(l.M(f)))
 		res.widths = append(res.widths, 20)
 	}
-	res.widths = append(res.widths, 44, 60)
-	res.table(append(head, say("Type"), say("ID")))
+	res.widths = append(res.widths, 14, 14, 44, 60)
+	res.table(append(head, say("Last charge"), say("Deleted on"), say("Type"), say("ID")))
 	for _, it := range items {
 		listed, id := inAzure(l, it.Listed), it.ID
 		switch it.Kind {
@@ -278,7 +278,18 @@ func workbook(r Report, name func(string) string) []sheet {
 		for _, f := range facts {
 			row = append(row, factValue(l, it.fact(f)))
 		}
-		res.add(append(row, it.Type, id))
+		charged, deleted := "", ""
+		if !it.Listed && it.Kind != kindUnassigned {
+			for m, c := range it.Cost {
+				if c != 0 {
+					charged = p.label(m)
+				}
+			}
+			if it.Deleted != nil {
+				deleted = it.Deleted.Local().Format("2006-01-02")
+			}
+		}
+		res.add(append(row, charged, deleted, it.Type, id))
 	}
 	res.total(cells([]any{say("Total"), nil, nil, nil, nil, nil}, p.totals(all)))
 	out = append(out, res)

@@ -10,7 +10,7 @@ subscriptions:
          node_pools: [{name: system, mode: System, vm: Standard_D2ds_v5, count: 2}, {name: apps, mode: User, vm: Standard_D4ds_v5, count: 3, autoscale: true, min: 2, max: 6}],
          pool_usage: {system: {nodes: [2], peak: 2, cpu: [9, 31], memory: [44, 58]}, apps: {nodes: [3, 3.4, 4.1, 4.6, 3.8, 2, 2], peak: 6, cpu: [12, 71], memory: [38, 63]}}}
       - {name: aks-system-1001-vmss, group: MC_rg-demo-test_aks-demo-test_westeurope, type: Microsoft.Compute/virtualMachineScaleSets, sku: Standard_D2ds_v5, node_pool: system, capacity: 2, cost: [160, 164, 160, 165, 165, 160, 140]}
-      - {name: aks-apps-1002-vmss, group: MC_rg-demo-test_aks-demo-test_westeurope, type: Microsoft.Compute/virtualMachineScaleSets, sku: Standard_D4ds_v5, node_pool: apps, capacity: 4, cost: [320, 330, 320, 480, 495, 640, 560]}
+      - {name: aks-apps-1002-vmss, group: MC_rg-demo-test_aks-demo-test_westeurope, type: Microsoft.Compute/virtualMachineScaleSets, sku: Standard_D4ds_v5, node_pool: apps, capacity: 4, cost: [320, 330, 320, 480, 485, 630, 560]}
       - {name: kubernetes, group: MC_rg-demo-test_aks-demo-test_westeurope, type: Microsoft.Network/loadBalancers, sku: Standard, cost: [18, 18, 18, 18, 18, 18, 16]}
       - {name: aks-outbound-ip, group: MC_rg-demo-test_aks-demo-test_westeurope, type: Microsoft.Network/publicIPAddresses, sku: Standard, cost: [3.4, 3.4, 3.4, 3.4, 3.4, 3.4, 3]}
       - {name: pvc-0a1, group: MC_rg-demo-test_aks-demo-test_westeurope, type: Microsoft.Compute/disks, sku: Premium_LRS, disk_gb: 128, disk_state: Attached, pvc: data-kafka-0, pvc_namespace: shop-test, cost: [19, 19, 19, 19, 19, 19, 17]}
@@ -34,7 +34,10 @@ subscriptions:
       - {name: pvc-8e8, group: mc_rg-demo-test_aks-demo-test_westeurope, type: microsoft.compute/disks, cost: [10, 10, 4, 0, 0, 0, 0]}
       # The nodes' own disks, which Azure does not list, and a node pool that was deleted.
       - {name: aks-apps-1002aks-apps-1002-vmss_1_osdisk_a, group: mc_rg-demo-test_aks-demo-test_westeurope, type: microsoft.compute/disks, cost: [18, 18, 18, 18, 18, 18, 16]}
-      - {name: aks-apps-1002aks-apps-1002-vmss_2_osdisk_b, group: mc_rg-demo-test_aks-demo-test_westeurope, type: microsoft.compute/disks, cost: [0, 0, 0, 9, 18, 18, 16]}
+      - {name: aks-apps-1002aks-apps-1002-vmss_2_osdisk_b, group: mc_rg-demo-test_aks-demo-test_westeurope, type: microsoft.compute/disks, cost: [0, 0, 0, 9, 17, 17, 16]}
+      # The scale set the pool "apps" had before it was made again, with a disk of its own.
+      - {name: aks-apps-0991-vmss, group: mc_rg-demo-test_aks-demo-test_westeurope, type: microsoft.compute/virtualmachinescalesets, cost: [0, 0, 0, 0, 10, 10, 0], deleted_days_ago: 32}
+      - {name: aks-apps-0991aks-apps-0991-vmss_0_osdisk_z, group: mc_rg-demo-test_aks-demo-test_westeurope, type: microsoft.compute/disks, cost: [0, 0, 0, 0, 1, 1, 0]}
       - {name: aks-batch-1003-vmss, group: mc_rg-demo-test_aks-demo-test_westeurope, type: microsoft.compute/virtualmachinescalesets, cost: [140, 95, 0, 0, 0, 0, 0]}
       - {name: vm-old-jumpbox, group: rg-demo-test, type: microsoft.compute/virtualmachines, cost: [62, 62, 20, 0, 0, 0, 0]}
       - {type: microsoft.marketplace/offers, cost: [25, 25, 25, 25, 25, 25, 25]}

@@ -61,23 +61,35 @@ Every amount is in exactly one row, so the rows add up to the total. Three rows 
   Azure Files are not listed: Azure bills those per storage account, so they are under **Storage account**.
 - **Not tied to a resource** holds charges Azure names no resource for, such as marketplace offers.
 
-**Deleted** and **probably deleted** mark a resource that Azure has a cost for in these months but does not list any
-more. It cost money, but it is not there now. For disks that is certain, because Azure lists every one. Of other
-kinds it may leave some out, hence the *probably*.
+### No longer in Azure
+
+Resources that were deleted still cost money in the months before. They stay in the totals, so the numbers match the
+bill, but they are out of sight: every list has them in one closed row at the end, **No longer in Azure**. Click it to
+see each one, the newest first, with
+
+- **deleted 6 Nov 2026** when Azure still knows the day. It keeps deletions for 90 days, and bgm keeps the days it found
+  on this computer, so they are not lost afterwards.
+- **last charge Oct 2026** otherwise. The resource may have existed for longer than it was charged. **Deleted** then
+  means that it is certain, because Azure lists every disk, and **probably deleted** that Azure may leave some of that
+  kind out.
 
 ## Details
 
 Click a kind for its resources. Under each name is what it is: the namespace, cluster and size of a PVC, the version
 and size of a PostgreSQL server. The small columns show its months, the last one being the month so far; hold the
 mouse over them for the amounts. A yellow label is a state to look at, such as **Unattached**: no node uses the disk,
-and it is charged all the same. Deleted disks share one row; click it to see them.
+and it is charged all the same.
 
 Click a resource for its own page: the cost of each month, its properties, and for a cluster what it is made of, by
 kind. Click a kind of part to see each one. **Esc**, the button on top and the browser's back button lead back.
 
 A cluster shows its **node pools**: how many nodes each has now and the limits of its autoscaler, how the number of
 nodes went up and down in the last 30 days, their CPU and memory, and the cost of the pool with the disks of its nodes.
-Click a pool to see what is in it. The number beside **Disks of the nodes** counts every disk that was charged in the
+The average starts with the first node, so a new pool does not look smaller than it is.
+
+Click a pool to see its machines, which Azure keeps in a scale set, and the disks of its nodes. A scale set stays the
+same through upgrades and autoscaling. If the pool was deleted and made again, the ones before are under **Earlier scale
+sets**, with their own disks. The number beside **Disks of the nodes** counts every disk that was charged in the
 months bgm read, not the disks that exist: each new node gets its own OS disk, and the autoscaler and upgrades replace
 nodes. Nodes that a reservation covers cost little or nothing here, because the
 reservation is a cost of its own.
@@ -134,7 +146,7 @@ end still change.
 
 Costs are kept in `~/.local/state/bgm/costs` (or `$XDG_STATE_HOME/bgm/costs`), readable only by you: the IDs of
 resources and their amounts per month. A finished month is read once more after it has settled, five days into the
-next month, and never again. Other months are read at most once a day, or when you press **↻ Refresh**, but not more
+next month, and never again. The days on which resources were deleted are kept there as well. Other months are read at most once a day, or when you press **↻ Refresh**, but not more
 than every 15 minutes. Delete the directory to start over.
 
 ## When something is missing

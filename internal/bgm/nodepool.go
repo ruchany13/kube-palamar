@@ -192,10 +192,21 @@ func sumNodes(metrics []nodeMetric, from, to time.Time) map[string]PoolUsage {
 	for pool, perHour := range nodes {
 		p := PoolUsage{CPU: stat(poolCPU, pool), Memory: stat(poolMemory, pool)}
 		if complete { // otherwise the count would be too low
-			// An hour without a node of this pool counts as zero, as long as the cluster has values for it.
-			sum, peak := 0.0, 0.0
+			// An hour without a node of this pool counts as zero, as long as the cluster has values for it and the pool
+			// had its first node: before that there was no pool.
+			var first time.Time
+			for at := range perHour {
+				if first.IsZero() || at.Before(first) {
+					first = at
+				}
+			}
+			sum, peak, counted := 0.0, 0.0, 0
 			daily, seen := make([]float64, days), make([]int, days)
 			for at := range hours {
+				if at.Before(first) {
+					continue
+				}
+				counted++
 				n := float64(perHour[at])
 				sum += n
 				peak = max(peak, n)
@@ -209,7 +220,7 @@ func sumNodes(metrics []nodeMetric, from, to time.Time) map[string]PoolUsage {
 					daily[d] /= float64(seen[d])
 				}
 			}
-			avg := sum / float64(len(hours))
+			avg := sum / float64(counted)
 			p.Nodes, p.Daily = Stat{Average: &avg, Peak: &peak}, daily
 		}
 		out[pool] = p

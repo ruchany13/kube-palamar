@@ -21,7 +21,11 @@ test("resources are grouped with their count and cost", async ({ page }) => {
   await open(page, "demo-nonprod");
   const pvc = rows(page).filter({ hasText: "PVC (disk)" });
   await expect(pvc.locator("td").nth(1)).toHaveText("4");
-  await expect(pvc).toContainText("2 deleted");
+  // What is gone is not mentioned at first sight; its cost is in the total.
+  await expect(pvc).not.toContainText("deleted");
+  await expect(rows(page).filter({ hasText: "Virtual machine" })).toHaveCount(1); // named in the row it is folded into
+  await page.getByRole("button", { name: "No longer in Azure (1)" }).click();
+  await expect(rows(page).getByRole("link", { name: "Virtual machine" })).toBeVisible();
   await expect(rows(page).filter({ hasText: "Virtual network" }).locator("td").nth(1)).toHaveText("2");
   // 98 + 612 last month, 588 + 1834 in six months.
   const pg = rows(page).filter({ hasText: "PostgreSQL" }).locator("td");
@@ -80,19 +84,26 @@ test("PVCs show their claim, and a cluster what it is made of", async ({ page })
   await expect(item).not.toContainText("aks-apps-1002-vmss");
   await apps.getByRole("button", { name: "apps" }).click();
   await expect(item).toContainText("aks-apps-1002-vmss");
+  // The scale set the pool had before is folded, with its own disk.
+  await expect(item).not.toContainText("aks-apps-0991-vmss");
+  await item.getByRole("button", { name: "Earlier scale sets (1)" }).click();
+  const earlier = item.locator(".pools tr").filter({ hasText: "aks-apps-0991-vmss" });
+  await expect(earlier).toContainText(/deleted \d+ \w+ \d{4}/);
+  await expect(earlier).toContainText("disks: 1");
   await page.keyboard.press("Escape");
   await expect(page.locator("#page-title")).toHaveText("AKS");
 });
 
-test("deleted disks share a row that opens into them", async ({ page }) => {
+test("what is no longer in Azure shares a row that opens into it", async ({ page }) => {
   await open(page, "demo-nonprod");
   await rows(page).getByRole("link", { name: "PVC (disk)" }).click();
   await expect(rows(page)).toHaveCount(5); // four disks and the row
-  const gone = page.getByRole("button", { name: "Deleted disks (2)" });
+  const gone = page.getByRole("button", { name: "No longer in Azure (2)" });
   await expect(rows(page).filter({ has: gone })).toContainText("150"); // 38+38+38+12 and 10+10+4
   await gone.click();
   await expect(rows(page)).toHaveCount(7);
-  await expect(rows(page).filter({ hasText: "pvc-9f9" })).toContainText("deleted");
+  await expect(rows(page).filter({ hasText: "pvc-9f9" })).toContainText("last charge");
+  await expect(page.locator("#gone-note")).toBeVisible();
   await gone.click();
   await expect(rows(page)).toHaveCount(5);
 });

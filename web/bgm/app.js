@@ -169,7 +169,7 @@ function render() {
   $("#kind-notes").replaceChildren(
     ...(kind?.warning ? [h("div", { class: "note" }, `⚠ ${M(kind.warning)}`)] : []),
     ...(kind?.info ? [h("p", { class: "muted" }, M(kind.info))] : []));
-  $("#gone-note").hidden = !!kind || !d.kinds.some((k) => k.unlisted);
+  $("#gone-note").hidden = true; // renderItems shows it
   $("#table").hidden = !!item;
   $("#item").hidden = !item;
   renderSubs(!kind);
@@ -246,7 +246,14 @@ const byCost = (a, b) => sum(cols().range.map((i) => b.cost[i])) - sum(cols().ra
 const GONE = T("Azure has a cost for it in these months but does not list it any more. Almost always it was deleted");
 // Azure lists every disk, so a disk that is missing is gone. Of other kinds it may leave some out.
 const goneWord = (kind) => (["pvc", "disk"].includes(kind) ? T("deleted") : T("probably deleted"));
-const goneBadge = (kind) => h("span", { class: "badge", title: GONE }, goneWord(kind));
+const dayName = (t) => new Date(t).toLocaleDateString(DATES, { day: "numeric", month: "short", year: "numeric" });
+/** The day a resource was deleted, when Azure still knew it. Without one nothing is claimed but its last charge. */
+const goneBadge = (x) => h("span", { class: "badge", title: GONE }, x.deleted ? T`deleted ${dayName(x.deleted)}` : goneWord(x.kind));
+const lastCharge = (cost) => cost.reduce((last, v, i) => (Math.abs(v) >= 0.000001 ? i : last), 0);
+const lastChargeName = (x) => T`last charge ${monthName(S.data.months[lastCharge(x.cost)])}`;
+/** The newest first: by the day it went, or the end of the last month it was charged. */
+const goneAt = (x) => (x.deleted ? x.deleted.slice(0, 10) : `${S.data.months[lastCharge(x.cost)].key}-31`);
+const byGone = (a, b) => goneAt(b).localeCompare(goneAt(a)) || byCost(a, b);
 
 function table(head, rows, foot) {
   $("#table").classList.toggle("list", !route().kind || !S.print);
@@ -285,7 +292,7 @@ function renderKinds() {
     class: sub ? "child" : "",
     click: openRow(kindHash(k.key)),
     cells: [h("td", {}, h("a", { class: "link", href: kindHash(k.key) }, M(k.label)),
-      h("div", { class: "about" }, M(k.group), k.unlisted ? h("span", { title: GONE }, ` · ${k.unlisted} ${goneWord(k.key)}`) : "")),
+      h("div", { class: "about" }, M(k.group))),
     { n: k.count || "—" }, ...row(k.cost, true)],
   });
   // Kinds that cost nothing in any month shown share a row. A month that is not read yet may still have a cost.
@@ -293,6 +300,15 @@ function renderKinds() {
   const free = read && !$("#search").value.trim() ? list.filter((k) => [...c.range, c.cur].every((m) => Math.abs(k.cost[m]) < 0.005)) : [];
   const fold = free.length > 1 && free.length < list.length;
   const on = S.free || S.print;
+  // So do kinds of which nothing exists any more. Their cost stays in the total.
+  const past = $("#search").value.trim() ? [] : list.filter((k) => !k.count && k.unlisted && !(fold && free.includes(k)));
+  const foldPast = past.length > 0 && past.length < list.length, onPast = S.gone || S.print;
+  const pastRow = () => ({
+    click: () => { S.gone = !S.gone; render(); },
+    cells: [h("td", {}, h("button", { class: "link", "aria-expanded": String(onPast), title: GONE }, T`${onPast ? "▾" : "▸"} No longer in Azure (${sum(past.map((k) => k.unlisted))})`),
+      h("div", { class: "about" }, past.slice(0, 4).map((k) => M(k.label)).join(", ") + (past.length > 4 ? "…" : ""))),
+    { n: "—" }, ...row(S.data.months.map((_, m) => sum(past.map((k) => k.cost[m]))), true)],
+  });
   const freeRow = () => ({
     click: () => { S.free = !S.free; render(); },
     cells: [h("td", {}, h("button", { class: "link", "aria-expanded": String(on) }, T`${on ? "▾" : "▸"} Without a cost (${free.length})`),
@@ -300,7 +316,8 @@ function renderKinds() {
     { n: sum(free.map((k) => k.count)) }, ...row(S.data.months.map(() => 0), false)],
   });
   table([T("Resource"), { n: T("Count") }, { n: T("Last month") }, { n: T("Trend") }, T("Share"), ...(wide ? [{ n: T`Last ${S.months} months` }, { n: averageName() }] : []), { n: T("This month so far") }],
-    fold ? [...list.filter((k) => !free.includes(k)).map(line()), freeRow(), ...(on ? free.map(line(true)) : [])] : list.map(line()),
+    [...list.filter((k) => !(fold && free.includes(k)) && !(foldPast && past.includes(k))).map(line()),
+      ...(foldPast ? [pastRow(), ...(onPast ? past.map(line(true)) : [])] : []), ...(fold ? [freeRow(), ...(on ? free.map(line(true)) : [])] : [])],
     [T("Total"), { n: sum(list.map((k) => k.count)) }, ...row(all, false)]);
 }
 
@@ -312,7 +329,7 @@ const isState = (d) => ["State", "Disk state", "Volume"].includes(d.name);
 const HINT = { Unattached: T("No node uses this disk now. It is charged all the same"), Released: T("The claim is gone, the disk is still there and charged") };
 const badges = (i) => [
   ...i.details.filter((d) => isState(d) && !FINE.has(d.value.toLowerCase())).map((d) => h("span", { class: "badge", title: HINT[d.value] || M(d.name) }, d.value)),
-  ...(i.listed || i.kind === "unassigned" ? [] : [goneBadge(i.kind)])];
+  ...(i.listed || i.kind === "unassigned" ? [] : [goneBadge(i)])];
 
 const factValue = (v) => (/^[\d.]+%$/.test(v) ? percent(v.slice(0, -1)) : M(v));
 
@@ -350,11 +367,11 @@ function renderItems(kind) {
   const c = cols();
   const list = S.data.items.filter((i) => i.kind === kind.key && matches(i.name, i.resource_group, several() ? subName(i.subscription) : "", ...i.details.map((d) => d.value)) && paid(i.cost))
     .sort((a, b) => byCost(a, b) || a.name.localeCompare(b.name));
-  // Clusters leave hundreds of deleted disks behind: they share one row, which opens into them.
-  const disks = ["pvc", "disk"].includes(kind.key);
-  const gone = kind.key === "unassigned" ? [] : list.filter((i) => !i.listed);
-  const fold = gone.length > 1 && (disks || gone.length < list.length);
-  const goneName = `${S.gone ? "▾" : "▸"} ${disks ? T("Deleted disks") : T("Probably deleted")} (${gone.length})`;
+  // What exists comes first. The rest costs money too, so it stays in the total, but in one row that opens into it.
+  const gone = kind.key === "unassigned" ? [] : list.filter((i) => !i.listed).sort(byGone);
+  const fold = gone.length > 0 && gone.length < list.length;
+  const goneName = T`${S.gone ? "▾" : "▸"} No longer in Azure (${gone.length})`;
+  $("#gone-note").hidden = !gone.length;
   const total = (items) => S.data.months.map((_, m) => sum(items.map((i) => i.cost[m])));
   const wide = S.months > 1;
   if (S.print) { printItems(list); return; }
@@ -364,15 +381,15 @@ function renderItems(kind) {
   const item = (sub) => (i) => ({
     class: sub ? "child" : "",
     click: openRow(itemHash(i)),
-    cells: [h("td", {}, h("div", { class: "name" }, h("a", { class: "link", href: itemHash(i) }, i.name), badges(i)), h("div", { class: "about" }, summary(i))), ...row(i.cost)],
+    cells: [h("td", {}, h("div", { class: "name" }, h("a", { class: "link", href: itemHash(i) }, i.name), badges(i)), h("div", { class: "about" }, [i.listed || kind.key === "unassigned" ? "" : lastChargeName(i), summary(i)].filter(Boolean).join(" · "))), ...row(i.cost)],
   });
   const goneRow = () => ({
     click: () => { S.gone = !S.gone; render(); },
-    cells: [h("td", {}, h("button", { class: "link", "aria-expanded": String(S.gone) }, goneName),
-      h("div", { class: "about" }, `${GONE}.`)), ...row(total(gone))],
+    cells: [h("td", {}, h("button", { class: "link", "aria-expanded": String(S.gone), title: GONE }, goneName),
+      h("div", { class: "about" }, T("Deleted, but charged in these months"))), ...row(total(gone))],
   });
   table([T("Name"), ...(wide ? [T("Per month")] : []), { n: T("Last month") }, ...(wide ? [{ n: T`Last ${S.months} months` }, { n: averageName() }] : []), { n: T("This month so far") }],
-    fold ? [...list.filter((i) => i.listed).map(item()), goneRow(), ...(S.gone ? gone.map(item(true)) : [])] : list.map(item()),
+    fold ? [...list.filter((i) => i.listed).map(item()), goneRow(), ...(S.gone ? gone.map(item(true)) : [])] : (gone.length ? gone : list).map(item()),
     [T`Total (${list.length})`, ...row(total(list))]);
 
   /** Paper has no tooltips and no pages behind it, so there every fact and month has a column. */
@@ -380,7 +397,7 @@ function renderItems(kind) {
     const facts = [...new Set(items.flatMap((i) => i.details.map((d) => d.name)))].filter((n) => !["Disk", "Node resource group", "Reservation", "Applies to"].includes(n));
     const months = wide ? c.range : [c.last];
     const cells = (v) => [...months.map((i) => cost(v, [i])), ...(wide ? [cost(v, c.range), cost(v.map((x) => x / S.months), c.range)] : []), cost(v, [c.cur])];
-    const line = (i) => ({ cells: [h("td", {}, h("b", {}, i.name), i.listed || kind.key === "unassigned" ? "" : goneBadge(kind.key)), ...facts.map((f) => factValue(fact(i, f))), ...cells(i.cost)] });
+    const line = (i) => ({ cells: [h("td", {}, h("b", {}, i.name), i.listed || kind.key === "unassigned" ? "" : goneBadge(i)), ...facts.map((f) => factValue(fact(i, f))), ...cells(i.cost)] });
     table([T("Name"), ...facts.map(M), ...months.map((i) => ({ n: monthName(S.data.months[i]).replace(/ /g, "\u00a0") })), ...(wide ? [{ n: T("Total") }, { n: averageName() }] : []), { n: T("This month so far") }],
       fold ? [...items.filter((i) => i.listed).map(line), { cells: [goneName, ...facts.map(() => ""), ...cells(total(gone))] }, ...(S.gone ? gone.map(line) : [])] : items.map(line),
       [T`Total (${items.length})`, ...facts.map(() => ""), ...cells(total(items))]);
@@ -391,7 +408,8 @@ function renderItems(kind) {
 const card = (name, ...children) => h("section", { class: "card" }, h("h3", {}, name), ...children);
 
 function renderItem(i) {
-  const facts = [...i.details.map((d) => [M(d.name), factValue(d.value)]), [T("Subscription"), several() ? subName(i.subscription) : ""], [T("Resource group"), i.resource_group], [T("Location"), i.location], [T("Type"), i.type]].filter(([, v]) => v);
+  const facts = [...i.details.map((d) => [M(d.name), factValue(d.value)]), [T("Subscription"), several() ? subName(i.subscription) : ""], [T("Resource group"), i.resource_group], [T("Location"), i.location], [T("Type"), i.type],
+    ...(i.listed || i.kind === "unassigned" ? [] : [[T("Deleted on"), i.deleted ? dayName(i.deleted) : T("not known")], [T("Last charge"), monthName(S.data.months[lastCharge(i.cost)])]])].filter(([, v]) => v);
   const id = i.id.startsWith("/") ? i.id : "";
   $("#item").replaceChildren(
     h("div", { class: "cards" },
@@ -421,7 +439,12 @@ const addUp = (parts) => S.data.months.map((_, m) => sum(parts.map((p) => p.cost
 const periodName = () => (S.months > 1 ? T`Last ${S.months} months` : T("Last month"));
 const partAmounts = (v) => [cost(v, [cols().last]), ...(S.months > 1 ? [cost(v, cols().range)] : []), cost(v, [cols().cur])];
 const partHeads = () => [h("th", { class: "n" }, T("Last month")), S.months > 1 && h("th", { class: "n" }, periodName()), h("th", { class: "n" }, T("This month so far"))];
-const count = (n, gone) => (n ? h("span", { class: "muted count", title: gone ? GONE : null }, `${n}${gone ? T`, ${gone < n ? gone + " " : ""}probably deleted` : ""}`) : "");
+/** How many parts there are now. When all of them are gone, that is what the number says. */
+const count = (parts) => {
+  const now = parts.filter((p) => p.listed).length;
+  if (!parts.length) return "";
+  return now ? h("span", { class: "muted count" }, String(now)) : h("span", { class: "muted count", title: GONE }, T`${parts.length} no longer in Azure`);
+};
 function toggle(key) {
   if (S.open.has(key)) S.open.delete(key); else S.open.add(key);
   render();
@@ -429,9 +452,46 @@ function toggle(key) {
 
 const DISKS = T("Every disk that was charged in these months, not only those that exist now. Each new node gets its own OS disk, and the autoscaler and upgrades replace nodes all the time.");
 
+const SCALE_SET = "VM scale set", DISK = "Managed disk"; // the labels of the server
+const EARLIER = T("Azure keeps the nodes of a pool in a scale set. It stays the same through upgrades and autoscaling; a new one means that the pool was deleted and made again.");
+
+/**
+ * What a pool is made of: its machines and their disks. The disks come and go with the nodes and have names nobody
+ * reads, so together they are one line. Scale sets the pool had before are apart, with their own disks.
+ */
+function poolLines(p, key) {
+  const wide = S.months > 1, read = S.data.months.filter((m) => m.state === "ok").length;
+  const number = (x) => x.name.match(/-(\d+)-vmss$/i)?.[1];
+  const sets = p.parts.filter((x) => x.label === SCALE_SET), disks = p.parts.filter((x) => x.label === DISK);
+  const now = sets.filter((x) => x.listed);
+  const earlier = now.length ? sets.filter((x) => !x.listed).sort(byGone) : [];
+  // The name of a disk starts with the name of its scale set, cut off somewhere in the number.
+  const setOf = (d) => {
+    const n = d.name.match(new RegExp(`^aks-${p.name}-(\\d+)`, "i"))?.[1];
+    const all = n ? sets.filter((x) => number(x)?.startsWith(n)) : [];
+    return all.length === 1 ? all[0] : null; // unknown or not clear: with those of today
+  };
+  const old = earlier.map((set) => ({ set, disks: disks.filter((d) => setOf(d) === set) }));
+  const own = disks.filter((d) => !old.some((o) => o.disks.includes(d)));
+  const row = (name, note, cost, cls = "child", click = null) => h("tr", { class: `${cls}${click ? "" : " flat"}`, onclick: click },
+    h("td", {}, name, note), h("td", {}), h("td", {}), h("td", {}), wide && h("td", {}, spark(cost)), ...partAmounts(cost));
+  const muted = (text, title) => h("span", { class: "muted count", title }, text);
+  const amountOf = (list) => (list.length > 2 * p.nodes && p.listed ? T`${list.length} disks in ${read} months, most of nodes that are gone` : T`${list.length} disks in ${read} months`);
+  const show = "old " + key, on = S.open.has(show);
+  return [
+    ...sets.filter((x) => !earlier.includes(x)).map((x) => row(T("Machines"), [muted(x.name), x.listed ? "" : goneBadge(x)], x.cost)),
+    ...(own.length ? [row(T("Disks of the nodes"), muted(amountOf(own), DISKS), addUp(own))] : []),
+    ...p.parts.filter((x) => x.label !== SCALE_SET && x.label !== DISK).map((x) => row(x.name, x.listed ? "" : goneBadge(x), x.cost)),
+    ...(old.length ? [row(h("button", { class: "link", "aria-expanded": String(on), title: EARLIER }, T`${on ? "▾" : "▸"} Earlier scale sets (${old.length})`), "",
+      addUp(old.flatMap((o) => [o.set, ...o.disks])), "child", (e) => { e.stopPropagation(); toggle(show); }),
+    ...(on ? old.map((o) => row(o.set.name, [goneBadge(o.set), muted([o.set.deleted ? "" : lastChargeName(o.set), o.disks.length ? T`disks: ${o.disks.length}` : ""].filter(Boolean).join(" · "))],
+      addUp([o.set, ...o.disks]), "child deeper")) : [])] : []),
+  ];
+}
+
 /** A cluster has its nodes in pools, so their cost, size and load are shown per pool. */
 function poolsCard(i) {
-  const c = cols(), wide = S.months > 1, u = usage(i), read = S.data.months.filter((m) => m.state === "ok").length;
+  const c = cols(), wide = S.months > 1, u = usage(i);
   const list = i.pools.map((p) => ({ ...p, parts: i.parts.filter((x) => x.pool === p.name) })).map((p) => ({ ...p, cost: addUp(p.parts) }))
     .filter((p) => p.listed || [...c.range, c.cur].some((m) => p.cost[m] >= 0.005))
     .sort((a, b) => b.listed - a.listed || spent(b.cost) - spent(a.cost));
@@ -446,19 +506,12 @@ function poolsCard(i) {
   const body = list.flatMap((p) => {
     const key = "pool " + p.name, on = S.open.has(key);
     const about = p.listed ? [p.vm, T`${p.nodes} ${p.nodes === 1 ? "node" : "nodes"} now`, p.autoscale ? T`autoscaler ${p.min}–${p.max}` : T("no autoscaler")].filter(Boolean).join(" · ") : T("This pool does not exist any more");
-    const kinds = new Map();
-    for (const x of p.parts) kinds.set(x.label, [...(kinds.get(x.label) || []), x]);
     const open = p.parts.length > 0;
     return [h("tr", { class: open ? "" : "flat", onclick: open ? () => toggle(key) : null },
       h("td", {}, h("div", { class: "name" }, open ? h("button", { class: "link", "aria-expanded": String(on) }, `${on ? "▾" : "▸"} ${p.name}`) : h("b", {}, p.name),
         p.mode === "System" ? h("span", { class: "muted count" }, T("system")) : "", p.listed ? "" : h("span", { class: "badge", title: GONE }, T("deleted"))), h("div", { class: "about" }, about)),
       ...load(p), wide && h("td", {}, spark(p.cost)), ...partAmounts(p.cost)),
-    // The disks come and go with the nodes and have names nobody reads: together they are one line. Azure does not list
-    // them, so the count is of all that were charged, and only the number of nodes tells how many of them can exist.
-    ...(on ? [...kinds].flatMap(([label, parts]) => (label === "Managed disk" ? [{ name: T("Disks of the nodes"), parts }] : parts.map((x) => ({ name: x.name, parts: [x] })))
-      .map((g) => h("tr", { class: "child flat" }, h("td", {}, g.name, g.parts.length > 1 ? h("span", { class: "muted count", title: DISKS }, g.parts.length > 2 * p.nodes && p.listed
-        ? T`${g.parts.length} disks in ${read} months, most of nodes that are gone` : T`${g.parts.length} disks in ${read} months`) : g.parts[0].listed || g.name !== g.parts[0].name ? "" : goneBadge("")),
-        h("td", {}), h("td", {}), h("td", {}), wide && h("td", {}, spark(addUp(g.parts))), ...partAmounts(addUp(g.parts))))) : [])];
+    ...(on ? poolLines(p, key) : [])];
   });
   const reserved = S.data.kinds.some((k) => k.key === "reservation");
   return card(T("Node pools"),
@@ -484,7 +537,7 @@ function nodesPerDay(x, u) {
 function partsCard(i) {
   const pools = i.parts.filter((p) => p.pool), groups = new Map();
   for (const p of i.parts) if (!p.pool) groups.set(p.label, [...(groups.get(p.label) || []), p]);
-  const rows = [...groups].map(([label, parts]) => ({ label, parts: [...parts].sort((a, b) => spent(b.cost) - spent(a.cost) || sum(b.cost) - sum(a.cost)), cost: addUp(parts) }));
+  const rows = [...groups].map(([label, parts]) => ({ label, parts: [...parts].sort((a, b) => b.listed - a.listed || spent(b.cost) - spent(a.cost) || sum(b.cost) - sum(a.cost)), cost: addUp(parts) }));
   if (pools.length) rows.push({ label: T("Node pools"), parts: [], cost: addUp(pools), about: T("with the disks of their nodes") });
   const own = i.cost.map((v, m) => v - sum(i.parts.map((p) => p.cost[m])));
   if (own.some((v) => Math.abs(v) >= 0.005)) rows.push({ label: T("Cluster fee"), parts: [], cost: own });
@@ -495,9 +548,9 @@ function partsCard(i) {
     const on = S.open.has(g.label), open = g.parts.length > 0;
     return [h("tr", { class: open ? "" : "flat", onclick: open ? () => toggle(g.label) : null },
       h("td", {}, open ? h("button", { class: "link", "aria-expanded": String(on) }, `${on ? "▾" : "▸"} ${M(g.label)}`) : h("b", {}, M(g.label)),
-        g.about ? h("span", { class: "muted count" }, g.about) : count(g.parts.length, g.parts.filter((p) => !p.listed).length)),
+        g.about ? h("span", { class: "muted count" }, g.about) : count(g.parts)),
       share(g.cost), ...partAmounts(g.cost)),
-    ...(on ? g.parts.map((p) => h("tr", { class: "child flat" }, h("td", {}, p.name, p.listed ? "" : goneBadge("")), h("td", {}), ...partAmounts(p.cost))) : [])];
+    ...(on ? g.parts.map((p) => h("tr", { class: "child flat" }, h("td", {}, p.name, p.listed ? "" : goneBadge(p)), h("td", {}), ...partAmounts(p.cost))) : [])];
   });
   return card(T("What it is made of"),
     h("div", { class: "scroll" }, h("table", { class: "grid parts" }, h("thead", {}, h("tr", {}, h("th", {}, T("Part")), h("th", {}, T`Share, ${periodName().toLocaleLowerCase(LOCALE)}`), ...partHeads())), h("tbody", {}, body))),

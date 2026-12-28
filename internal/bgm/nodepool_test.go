@@ -61,7 +61,7 @@ func TestNodePoolUsage(t *testing.T) {
 		}
 		return fmt.Sprintf(`{"metadatavalues":[{"name":{"value":"node"},"value":%q},{"name":{"value":"nodepool"},"value":%q}],"data":[%s]}`, node, pool, strings.Join(data, ","))
 	}
-	all := series("n1", "apps", 0, 48, 10) + "," + series("n2", "apps", 24, 48, 40) + "," + series("n3", "batch", 0, 24, 5)
+	all := series("n1", "apps", 0, 48, 10) + "," + series("n2", "apps", 24, 48, 40) + "," + series("n3", "batch", 0, 24, 5) + "," + series("n4", "young", 36, 48, 5)
 	a, f, _ := client(t, reply{status: 200, body: `{"value":[{"name":{"value":"` + poolCPU + `"},"timeseries":[` + all + `]},{"name":{"value":"` + poolMemory + `"},"timeseries":[` + all + `]}]}`})
 	got, err := a.NodePools(t.Context(), rg+"Microsoft.ContainerService/managedClusters/aks", from, from.AddDate(0, 0, 2))
 	if err != nil {
@@ -71,6 +71,10 @@ func TestNodePoolUsage(t *testing.T) {
 		t.Errorf("asked %q", f.got[0])
 	}
 	apps, batch := got["apps"], got["batch"]
+	// A pool made in the middle of the second day was never without a node.
+	if young := got["young"]; *young.Nodes.Average != 1 || !reflect.DeepEqual(young.Daily, []float64{0, 1}) {
+		t.Errorf("%v %v", *young.Nodes.Average, young.Daily)
+	}
 	if *apps.Nodes.Average != 1.5 || *apps.Nodes.Peak != 2 || !reflect.DeepEqual(apps.Daily, []float64{1, 2}) || *apps.CPU.Average != 20 || *apps.CPU.Peak != 80 || *apps.Memory.Average != 20 {
 		b, _ := json.Marshal(apps)
 		t.Errorf("%s", b)

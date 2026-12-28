@@ -21,6 +21,9 @@ type Part struct {
 	Cost  []float64 `json:"cost"`
 	// Listed is false when Azure has a cost for it but no such resource any more.
 	Listed bool `json:"listed"`
+	// Deleted is when it was deleted, if Azure still said so.
+	Deleted *time.Time `json:"deleted,omitempty"`
+	id      string     // lowercase
 }
 
 // Item is one resource, or one group of charges without a resource.
@@ -38,6 +41,8 @@ type Item struct {
 	Listed        bool      `json:"listed"`
 	Usage         bool      `json:"usage"` // GET api/usage has metrics for it
 	Subscription  string    `json:"subscription"`
+	// Deleted is when it was deleted, if Azure still said so.
+	Deleted *time.Time `json:"deleted,omitempty"`
 }
 
 // KindRow is one row of the first page.
@@ -145,7 +150,7 @@ func group(resources []Resource, volumes map[string]Volume, costs []*MonthCost) 
 		return it
 	}
 	part := func(cluster *Item, id, name, label, pool string, listed bool) *Part {
-		p := &Part{Name: name, Label: label, Pool: pool, Cost: make([]float64, months), Listed: listed}
+		p := &Part{Name: name, Label: label, Pool: pool, Cost: make([]float64, months), Listed: listed, id: strings.ToLower(id)}
 		cluster.Parts = append(cluster.Parts, p)
 		partOf[strings.ToLower(id)] = p
 		owner[p] = cluster

@@ -160,6 +160,11 @@ type fakeBackend struct {
 	products       map[string]string
 	productErr     error
 	productsAsked  []string
+
+	recent       map[string]time.Time
+	deleted      map[string]time.Time
+	deletedAsked []string
+	deletedErr   error
 }
 
 func (f *fakeBackend) Subscriptions(context.Context) ([]Subscription, error) {
@@ -199,6 +204,16 @@ func (f *fakeBackend) Reservations(context.Context) ([]Reservation, error) {
 func (f *fakeBackend) Products(_ context.Context, _ string, first, last time.Time) (map[string]string, error) {
 	f.productsAsked = append(f.productsAsked, first.Format("2006-01-02")+".."+last.Format("2006-01-02"))
 	return f.products, f.productErr
+}
+
+func (f *fakeBackend) Deletions(context.Context, string) (map[string]time.Time, error) {
+	return f.recent, nil
+}
+func (f *fakeBackend) Deleted(_ context.Context, id string, _, _ time.Time) (time.Time, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deletedAsked = append(f.deletedAsked, parseID(id).name)
+	return f.deleted[id], f.deletedErr
 }
 
 func (f *fakeBackend) take() []string {
