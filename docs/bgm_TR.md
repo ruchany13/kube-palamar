@@ -11,10 +11,13 @@ bgm yalnızca okur. Azure'da ve cluster'larınızda hiçbir şeyi değiştirmez,
 Neye ne kadar harcandığını ve neyin değiştiğini tek sayfada anlatan bir [rapor](#rapor) da verir; PDF ya da Excel
 olarak kaydedilir. bgm maliyet tahmini yapmaz, neyin gereğinden büyük olduğuna dair öneriler de henüz yok.
 
+Rehber, Türkçe arayüzdeki adları kullanır. Arayüz İngilizce açılır; dili **⚙ Shared settings** sayfasındaki **Language**
+bölümünden, araç tek başına çalışıyorsa kendi üst çubuğundan değiştirebilirsiniz.
+
 ## Başlamadan önce
 
 bgm `palamar`'ın içindedir ([README](../README_TR.md)) ve http://127.0.0.1:8760/bgm/ adresinde çalışır.
-`palamar.yaml` dosyanızda `tools:` listesi varsa bgm'yi **⚙ Shared settings** sayfasındaki **Tools**
+`palamar.yaml` dosyanızda `tools:` listesi varsa bgm'yi **⚙ Ortak ayarlar** sayfasındaki **Araçlar**
 bölümünden açın. Tek başına çalıştırmak için (port 8768) Go 1.26 veya daha yenisiyle derleyin:
 `go install github.com/ruchany13/kube-palamar/cmd/bgm@latest`.
 
@@ -35,8 +38,8 @@ diskleri ve PVC'si silinmiş volume'ları (`Released`) da bulur.
 
 ## İlk sayfa
 
-Bir ya da birden çok abonelik ve bir dönem seçin. Menüde ada tıklamak yalnızca o aboneliği açar, **All**
-hepsini birlikte gösterir. Yalnızca birkaçını görmek için onları işaretleyip **Show**'a basın. Birlikte görünümde
+Bir ya da birden çok abonelik ve bir dönem seçin. Menüde ada tıklamak yalnızca o aboneliği açar, **Tümü**
+hepsini birlikte gösterir. Yalnızca birkaçını görmek için onları işaretleyip **Göster**'e basın. Birlikte görünümde
 sayfa seçilenleri toplar, en üstte her birinin maliyetini verir ve her kaynağın altına hangi abonelikte olduğunu
 yazar. Maliyetini okuyamadığınız ya da başka para biriminde faturalanan abonelik toplama girmez, sayfa bunu
 belirtir.
@@ -44,13 +47,13 @@ belirtir.
 Önce kaynaklar gelir, maliyetler ay ay eklenir. İlk seferinde bu abonelik başına birkaç dakika sürebilir, çünkü
 Azure maliyetlerin ne sıklıkta okunabileceğini sınırlar. Sonraki açılışlar hızlıdır.
 
-- **Last month** biten son aydır; **Trend** onu bir önceki ayla karşılaştırır.
-- **This month so far** bitmemiş aydır ve dönem toplamına hiçbir zaman katılmaz.
-- **6-month average** (ya da 3-month), dönem toplamının ay sayısına bölümüdür. Dönemden yeni bir kaynak, var olmadığı
+- **Geçen ay** biten son aydır; **Değişim** onu bir önceki ayla karşılaştırır.
+- **Bu ay (şu ana kadar)** bitmemiş aydır ve dönem toplamına hiçbir zaman katılmaz.
+- **6 aylık ortalama** (ya da 3 aylık), dönem toplamının ay sayısına bölümüdür. Dönemden yeni bir kaynak, var olmadığı
   aylarda sıfır sayılır; bu yüzden ortalaması bugünkü aylık maliyetinden düşük çıkar.
-- **Share**, türün dönem toplamındaki payıdır.
-- Virtual network gibi ücretsiz türler **Without a cost** satırında toplanır; görmek için tıklayın.
-  **Only with a cost** onları tümüyle gizler.
+- **Pay**, türün dönem toplamındaki payıdır.
+- Virtual network gibi ücretsiz türler **Maliyeti olmayanlar** satırında toplanır; görmek için tıklayın.
+  **Yalnızca maliyeti olanlar** onları tümüyle gizler.
 - bgm'nin adını bilmediği türler Azure'daki tür adıyla gösterilir, hiçbir şey dışarıda kalmaz.
 
 Her tutar tam olarak bir satırdadır, yani satırların toplamı genel toplamı verir. Üç satırın
@@ -61,11 +64,11 @@ açıklaması:
 - **PVC (disk)**, PersistentVolumeClaim disklerini kapsar; bunlar AKS'de ayrıca sayılmaz. Azure Files
   kullanan PVC'ler listelenmez: Azure onları storage account başına ücretlendirir, bu yüzden **Storage
   account** satırındadırlar.
-- **Not tied to a resource**, Azure'un kaynak belirtmediği ücretlerdir (ör. marketplace).
+- **Bir kaynağa bağlı değil**, Azure'un kaynak belirtmediği ücretlerdir (ör. marketplace).
 
-**Deleted** (silinmiş) ve **probably deleted** (büyük olasılıkla silinmiş), Azure'un bu aylarda ücret yazdığı ama
+**Silinmiş** ve **büyük olasılıkla silinmiş**, Azure'un bu aylarda ücret yazdığı ama
 artık listelemediği kaynağı gösterir: para harcanmıştır, kaynak şu anda yoktur. Disklerde bu kesindir, çünkü Azure
-her diski listeler. Diğer türlerde bazılarını listelemeyebilir, bu yüzden *probably* yazar.
+her diski listeler. Diğer türlerde bazılarını listelemeyebilir, bu yüzden *büyük olasılıkla* yazar.
 
 ## Detaylar
 
@@ -80,8 +83,8 @@ geri düğmesi kullanılır.
 
 Cluster sayfasında **node pool**'lar görünür: şu anki node sayısı ve autoscaler sınırları, son 30 günde node sayısının
 nasıl değiştiği, CPU ve bellek, node diskleriyle birlikte pool'un maliyeti. İçindekileri görmek için pool'a tıklayın.
-**Disks of the nodes** satırındaki sayı şu an var olan diskleri değil, okunan aylarda ücreti yazılan bütün diskleri sayar:
-her yeni node kendi OS diskiyle gelir, autoscaler ve sürüm yükseltmeleri de node'ları yeniler.
+**Node diskleri** satırındaki sayı şu an var olan diskleri değil, okunan aylarda ücreti yazılan bütün diskleri sayar: her
+yeni node kendi OS diskiyle gelir, autoscaler ve sürüm yükseltmeleri de node'ları yeniler.
 Rezervasyonun karşıladığı node'lar burada çok az tutar ya da hiç tutmaz, çünkü rezervasyon ayrı bir maliyettir.
 
 PostgreSQL flexible server'larda son 30 günün CPU, bellek,
@@ -95,22 +98,22 @@ süreleri faturadan gelir, ek rol gerektirmez.
 
 Adet, bitiş tarihi, yenileme ve son 7 ile 30 günde ne kadarının kullanıldığı için tenant'ta **Reservations Reader**
 rolü ya da rezervasyon siparişinde Reader gerekir. Bu rolü orada Reservations Administrator veya User Access
-Administrator olan biri verebilir. Rol yoksa **Reservation** sayfası neyin eksik olduğunu yazar, kalan her şey çalışır.
+Administrator olan biri verebilir. Rol yoksa **Rezervasyon** sayfası neyin eksik olduğunu yazar, kalan her şey çalışır.
 
 ## Rapor
 
-Üstteki **Report** düğmesi, seçili abonelikler ve dönem için raporu açar. Raporda yalnızca olan ve olmuş olan yer alır:
+Üstteki **Rapor** düğmesi, seçili abonelikler ve dönem için raporu açar. Raporda yalnızca olan ve olmuş olan yer alır:
 
-- **What happened**: son ayın bir önceki ayla farkı, dönem toplamı, en pahalı ve en ucuz ay, en büyük maliyetler, en
+- **Ne oldu?** son ayın bir önceki ayla farkı, dönem toplamı, en pahalı ve en ucuz ay, en büyük maliyetler, en
   büyük artış ve düşüş; cümlelerle ve grafikle
-- **Subscriptions**: birden çok abonelik varsa her birinin maliyeti
-- **What changed**: maliyeti en çok değişen kaynaklar, hem önceki aya hem dönemin başına göre; yeni gelenler ve
+- **Abonelikler**: birden çok abonelik varsa her birinin maliyeti
+- **Ne değişti?** maliyeti en çok değişen kaynaklar, hem önceki aya hem dönemin başına göre; yeni gelenler ve
   gidenler işaretlidir
-- **Worth a look**: hiçbir node'un kullanmadığı diskler, durdurulmuş ama ücreti işleyen cluster ve sunucular, 90 gün
+- **Bakılması gerekenler**: hiçbir node'un kullanmadığı diskler, durdurulmuş ama ücreti işleyen cluster ve sunucular, 90 gün
   içinde biten ya da %80'den az kullanılan rezervasyonlar
-- Ay ay **Cost by kind** ve maliyeti olan her kaynak (**Every resource with a cost**)
-- Node pool'larıyla **Clusters**, kullanımlarıyla **Databases**
-- **What is missing**: okunamayan ne varsa; böylece boşluk sıfır sanılmaz
+- Ay ay **Türlere göre maliyet** ve maliyeti olan her kaynak (**Maliyeti olan bütün kaynaklar**)
+- Node pool'larıyla **Cluster'lar**, kullanımlarıyla **Veritabanları**
+- **Eksik olanlar**: okunamayan ne varsa; böylece boşluk sıfır sanılmaz
 
 İki düğme raporu kaydeder. Maliyetler okunurken ikisi de kapalıdır.
 
@@ -135,13 +138,13 @@ yüzden değişebilir.
 
 Maliyetler `~/.local/state/bgm/costs` (ya da `$XDG_STATE_HOME/bgm/costs`) altında, yalnızca sizin okuyabileceğiniz
 şekilde tutulur: kaynakların ID'leri ve aylık tutarları. Biten bir ay, sonraki ayın beşinci gününden sonra son bir
-kez okunur, bir daha okunmaz. Diğer aylar günde en fazla bir kez ya da **↻ Refresh**'e basınca okunur, ama 15 dakikadan
+kez okunur, bir daha okunmaz. Diğer aylar günde en fazla bir kez ya da **↻ Yenile**'ye basınca okunur, ama 15 dakikadan
 sık okunmaz. Baştan başlamak için klasörü silin.
 
 ## Bir şey eksikse
 
-- **No costs … Cost Management Reader**: abonelikte bu rolü isteyin. Enterprise Agreement'ta bir yöneticinin
+- **Maliyet yok … Cost Management Reader**: abonelikte bu rolü isteyin. Enterprise Agreement'ta bir yöneticinin
   abonelik sahiplerinin ücretleri görmesine izin vermesi de gerekebilir.
-- **Azure limits how often costs can be read**: sınır tenant'taki herkesle paylaşılır. Okunan aylar saklanır;
-  kalanlar için daha sonra **↻ Refresh**'e basın.
-- **Cluster … could not be read**: PVC adları disk etiketlerinden gelir. Diğer her şey çalışır.
+- **Azure, maliyetlerin ne sıklıkta okunabileceğini … sınırlar**: sınır tenant'taki herkesle paylaşılır. Okunan aylar saklanır;
+  kalanlar için daha sonra **↻ Yenile**'ye basın.
+- **… cluster'ı okunamadı**: PVC adları disk etiketlerinden gelir. Diğer her şey çalışır.

@@ -1,20 +1,21 @@
 package bgm
 
 import (
-	"fmt"
 	"sort"
-	"strconv"
+	"strings"
 	"time"
+
+	"github.com/ruchany13/kube-palamar/internal/core/i18n"
 )
 
 const xlsxType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
-func monthLabel(key string) string {
+func monthLabel(l *i18n.Lang, key string) string {
 	t, err := time.Parse("2006-01", key)
 	if err != nil {
 		return key
 	}
-	return t.Format("Jan 2006")
+	return l.Month(t)
 }
 
 // period is the cost columns of an export: the last finished months, their total and average, and the current month.
@@ -22,10 +23,11 @@ type period struct {
 	view   View
 	months []int
 	cur    int
+	lang   *i18n.Lang
 }
 
-func newPeriod(v View, months int) period {
-	p := period{view: v, cur: len(v.Months) - 1}
+func newPeriod(v View, months int, lang *i18n.Lang) period {
+	p := period{view: v, cur: len(v.Months) - 1, lang: lang}
 	for i := p.cur - months; i < p.cur; i++ {
 		p.months = append(p.months, i)
 	}
@@ -50,13 +52,15 @@ func (p period) known(months ...int) bool {
 	return true
 }
 
+func (p period) label(month int) string { return monthLabel(p.lang, p.view.Months[month].Key) }
+
 // name is what the period covers, in words.
 func (p period) name() string {
-	first, last := monthLabel(p.view.Months[p.months[0]].Key), monthLabel(p.view.Months[p.cur-1].Key)
+	first, last := p.label(p.months[0]), p.label(p.cur-1)
 	if first == last {
 		return last
 	}
-	return first + " to " + last
+	return p.lang.T("%s to %s", first, last)
 }
 
 func (p period) unit() string {
@@ -70,13 +74,13 @@ func (p period) heads() []any {
 	unit := p.unit()
 	var out []any
 	for _, m := range p.months {
-		out = append(out, bold(monthLabel(p.view.Months[m].Key)+unit))
+		out = append(out, bold(p.label(m)+unit))
 	}
 	if len(p.months) > 1 {
-		n := strconv.Itoa(len(p.months))
-		out = append(out, bold("Last "+n+" months"+unit), bold(n+"-month average"+unit))
+		n := len(p.months)
+		out = append(out, bold(p.lang.T("Last %d months", n)+unit), bold(p.lang.T("%d-month average", n)+unit))
 	}
-	return append(out, bold(monthLabel(p.view.Months[p.cur].Key)+" so far"+unit))
+	return append(out, bold(p.lang.T("%s so far", p.label(p.cur))+unit))
 }
 
 func (p period) cells(cost []float64, cell func(float64) any) []any {
@@ -122,22 +126,23 @@ func cells(lists ...[]any) []any {
 	return out
 }
 
-func inAzure(listed bool) string {
+func inAzure(l *i18n.Lang, listed bool) string {
 	if listed {
-		return "yes"
+		return l.T("yes")
 	}
-	return "no"
+	return l.T("no")
 }
 
 // workbook is the report as a file: what the page says in the summary, and behind it every resource. The tables
 // with amounts add up to the total of the subscriptions, those about clusters and servers to theirs.
 func workbook(r Report, name func(string) string) []sheet {
-	v, p := r.View, newPeriod(r.View, r.Span)
+	l, v, p := r.lang, r.View, newPeriod(r.View, r.Span, r.lang)
+	say := func(text string, args ...any) any { return bold(l.T(text, args...)) } // a heading
 	all := r.Total
 	labels := map[string]string{}
 	count, unlisted := 0, 0
 	for _, k := range v.Kinds {
-		labels[k.Key] = k.Label
+		labels[k.Key] = l.M(k.Label)
 		count += k.Count
 		unlisted += k.Unlisted
 	}
@@ -149,23 +154,23 @@ func workbook(r Report, name func(string) string) []sheet {
 	}
 	read := ""
 	if oldest != nil {
-		read = oldest.Local().Format("2006-01-02 15:04") + " or later"
+		read = l.T("%s or later", oldest.Local().Format("2006-01-02 15:04"))
 	}
 
 	// ---- Summary
-	sum := sheet{name: "Summary", widths: append([]float64{34, 20, 10, 17}, p.widths()...)}
+	sum := sheet{name: l.T("Summary"), widths: append([]float64{34, 20, 10, 17}, p.widths()...)}
 	for i, t := range v.Subscriptions {
 		title := ""
 		if i == 0 {
-			title = "Subscriptions"
+			title = l.T("Subscriptions")
 		}
 		sum.rows = append(sum.rows, []any{bold(title), t.Name, nil, t.ID})
 	}
 	sum.rows = append(sum.rows,
-		[]any{bold("Period"), p.name()},
-		[]any{bold("Written"), r.Generated.Local().Format("2006-01-02 15:04")},
-		[]any{bold("Costs read"), read},
-		[]any{bold("Costs are"), "Actual cost before tax. Azure adds charges with a delay of up to a day or two."}, nil)
+		[]any{say("Period"), p.name()},
+		[]any{say("Written"), r.Generated.Local().Format("2006-01-02 15:04")},
+		[]any{say("Costs read"), read},
+		[]any{say("Costs are"), l.T("Actual cost before tax. Azure adds charges with a delay of up to a day or two.")}, nil)
 	list := func(title string, lines []string) {
 		for i, l := range lines {
 			if i > 0 {
@@ -177,21 +182,21 @@ func workbook(r Report, name func(string) string) []sheet {
 			sum.rows = append(sum.rows, nil)
 		}
 	}
-	list("What happened", r.Highlights)
-	list("What is missing", r.Gaps)
+	list(l.T("What happened"), r.Highlights)
+	list(l.T("What is missing"), r.Gaps)
 	kinds := append([]KindRow{}, v.Kinds...)
 	sort.SliceStable(kinds, func(a, b int) bool { return p.sum(kinds[a].Cost) > p.sum(kinds[b].Cost) })
-	sum.table(cells([]any{bold("Resource"), bold("Area"), bold("Count"), bold("Probably deleted")}, p.heads()))
+	sum.table(cells([]any{say("Resource"), say("Area"), say("Count"), say("Probably deleted")}, p.heads()))
 	for _, k := range kinds {
-		sum.add(cells([]any{k.Label, k.Group, k.Count, k.Unlisted}, p.amounts(k.Cost)))
+		sum.add(cells([]any{l.M(k.Label), l.M(k.Group), k.Count, k.Unlisted}, p.amounts(k.Cost)))
 	}
-	sum.total(cells([]any{bold("Total"), nil, colTotal{value: float64(count)}, colTotal{value: float64(unlisted)}}, p.totals(all)))
+	sum.total(cells([]any{say("Total"), nil, colTotal{value: float64(count)}, colTotal{value: float64(unlisted)}}, p.totals(all)))
 	out := []sheet{sum}
 
 	// ---- Subscriptions
 	if len(v.Subscriptions) > 1 {
-		subs := sheet{name: "Subscriptions", widths: append([]float64{34, 38, 10}, p.widths()...)}
-		subs.table(cells([]any{bold("Subscription"), bold("ID"), bold("Count")}, p.heads()))
+		subs := sheet{name: l.T("Subscriptions"), widths: append([]float64{34, 38, 10}, p.widths()...)}
+		subs.table(cells([]any{say("Subscription"), say("ID"), say("Count")}, p.heads()))
 		for _, t := range v.Subscriptions {
 			amounts := p.amounts(t.Cost)
 			if t.Problem != "" { // unknown, not zero
@@ -199,18 +204,18 @@ func workbook(r Report, name func(string) string) []sheet {
 			}
 			subs.add(cells([]any{t.Name, t.ID, t.Count}, amounts))
 		}
-		subs.total(cells([]any{bold("Total"), nil, colTotal{value: float64(count)}}, p.totals(all)))
+		subs.total(cells([]any{say("Total"), nil, colTotal{value: float64(count)}}, p.totals(all)))
 		out = append(out, subs)
 	}
 
 	// ---- Changes
-	diff := sheet{name: "Changes", widths: []float64{26, 44, 24, 30, 16, 16, 16, 10}}
+	diff := sheet{name: l.T("Changes"), widths: []float64{26, 44, 24, 30, 16, 16, 16, 10}}
 	unit := p.unit()
-	diff.table([]any{bold("Compared"), bold("Resource"), bold("Kind"), bold("Subscription"), bold("Before" + unit), bold("After" + unit), bold("Difference" + unit), bold("State")})
+	diff.table([]any{say("Compared"), say("Resource"), say("Kind"), say("Subscription"), bold(l.T("Before") + unit), bold(l.T("After") + unit), bold(l.T("Difference") + unit), say("State")})
 	compare := func(from int, list []Change) {
 		for _, c := range list {
-			diff.add([]any{monthLabel(v.Months[from].Key) + " to " + monthLabel(v.Months[p.cur-1].Key), c.Name, c.Kind, c.Subscription,
-				amount(c.Before), amount(c.After), amount(c.After - c.Before), c.State})
+			diff.add([]any{l.T("%s to %s", p.label(from), p.label(p.cur-1)), c.Name, c.Kind, c.Subscription,
+				amount(c.Before), amount(c.After), amount(c.After - c.Before), l.M(c.State)})
 		}
 	}
 	compare(p.cur-2, r.Changes)
@@ -220,9 +225,9 @@ func workbook(r Report, name func(string) string) []sheet {
 	}
 
 	// ---- Worth a look
-	look := sheet{name: "Worth a look", widths: []float64{36, 44, 20, 30, 50, 19, 19}}
-	look.table([]any{bold("What"), bold("Resource"), bold("Kind"), bold("Subscription"), bold("Details"),
-		bold(monthLabel(v.Months[p.cur-1].Key) + unit), bold(monthLabel(v.Months[p.cur].Key) + " so far" + unit)})
+	look := sheet{name: l.T("Worth a look"), widths: []float64{36, 44, 20, 30, 50, 19, 19}}
+	look.table([]any{say("What"), say("Resource"), say("Kind"), say("Subscription"), say("Details"),
+		bold(p.label(p.cur-1) + unit), bold(l.T("%s so far", p.label(p.cur)) + unit)})
 	for _, f := range r.Attention {
 		for _, x := range f.Rows {
 			row := []any{f.Title, x.Name, x.Kind, x.Subscription, x.Detail, nil, nil}
@@ -253,16 +258,16 @@ func workbook(r Report, name func(string) string) []sheet {
 		}
 	}
 	sort.Strings(facts)
-	res := sheet{name: "Resources", widths: append([]float64{24, 36, 30, 30, 16, 10}, p.widths()...)}
-	head := cells([]any{bold("Kind"), bold("Name"), bold("Subscription"), bold("Resource group"), bold("Location"), bold("In Azure")}, p.heads())
+	res := sheet{name: l.T("Resources"), widths: append([]float64{24, 36, 30, 30, 16, 10}, p.widths()...)}
+	head := cells([]any{say("Kind"), say("Name"), say("Subscription"), say("Resource group"), say("Location"), say("In Azure")}, p.heads())
 	for _, f := range facts {
-		head = append(head, bold(f))
+		head = append(head, bold(l.M(f)))
 		res.widths = append(res.widths, 20)
 	}
 	res.widths = append(res.widths, 44, 60)
-	res.table(append(head, bold("Type"), bold("ID")))
+	res.table(append(head, say("Type"), say("ID")))
 	for _, it := range items {
-		listed, id := inAzure(it.Listed), it.ID
+		listed, id := inAzure(l, it.Listed), it.ID
 		switch it.Kind {
 		case kindUnassigned: // a group of charges, not a resource
 			listed, id = "", ""
@@ -271,28 +276,27 @@ func workbook(r Report, name func(string) string) []sheet {
 		}
 		row := cells([]any{labels[it.Kind], it.Name, name(it.Subscription), it.ResourceGroup, it.Location, listed}, p.amounts(it.Cost))
 		for _, f := range facts {
-			row = append(row, it.fact(f))
+			row = append(row, factValue(l, it.fact(f)))
 		}
 		res.add(append(row, it.Type, id))
 	}
-	res.total(cells([]any{bold("Total"), nil, nil, nil, nil, nil}, p.totals(all)))
+	res.total(cells([]any{say("Total"), nil, nil, nil, nil, nil}, p.totals(all)))
 	out = append(out, res)
 
 	// ---- Cluster parts, Node pools, Databases
-	parts := sheet{name: "Cluster parts", widths: append([]float64{30, 40, 24, 14, 10}, p.widths()...)}
-	parts.table(cells([]any{bold("Cluster"), bold("Part"), bold("Kind"), bold("Node pool"), bold("In Azure")}, p.heads()))
-	days := fmt.Sprintf(", last %d days", usageDays)
-	pool := sheet{name: "Node pools", widths: append([]float64{30, 16, 10, 22, 10, 14, 16, 16, 14, 14, 14, 14}, p.widths()...)}
-	pool.table(cells([]any{bold("Cluster"), bold("Pool"), bold("Mode"), bold("VM size"), bold("Nodes now"), bold("Autoscaler"),
-		bold("Average nodes" + days), bold("Peak nodes" + days), bold("CPU average %"), bold("CPU peak %"), bold("Memory average %"), bold("Memory peak %")}, p.heads()))
-	dbs := sheet{name: "Databases", widths: append([]float64{34, 30, 22}, p.widths()...)}
-	dbHead := []any{bold("PostgreSQL server"), bold("Subscription"), bold("SKU")}
+	parts := sheet{name: l.T("Cluster parts"), widths: append([]float64{30, 40, 24, 14, 10}, p.widths()...)}
+	parts.table(cells([]any{say("Cluster"), say("Part"), say("Kind"), say("Node pool"), say("In Azure")}, p.heads()))
+	pool := sheet{name: l.T("Node pools"), widths: append([]float64{30, 16, 10, 22, 10, 14, 16, 16, 14, 14, 14, 14}, p.widths()...)}
+	pool.table(cells([]any{say("Cluster"), say("Pool"), say("Mode"), say("VM size"), say("Nodes now"), say("Autoscaler"),
+		say("Average nodes, last %d days", usageDays), say("Peak nodes, last %d days", usageDays), bold(l.M("CPU average %")), bold(l.M("CPU peak %")), bold(l.M("Memory average %")), bold(l.M("Memory peak %"))}, p.heads()))
+	dbs := sheet{name: l.T("Databases"), widths: append([]float64{34, 30, 22}, p.widths()...)}
+	dbHead := []any{say("PostgreSQL server"), say("Subscription"), say("SKU")}
 	for _, m := range postgresMetrics {
 		unit := ""
 		if m.unit != "" {
 			unit = " " + m.unit
 		}
-		dbHead = append(dbHead, bold(m.label+" average"+unit), bold(m.label+" peak"+unit))
+		dbHead = append(dbHead, bold(l.T("%s average", l.M(m.label))+unit), bold(l.T("%s peak", l.M(m.label))+unit))
 		dbs.widths = append(dbs.widths, 18, 18)
 	}
 	dbs.table(cells(dbHead, p.heads()))
@@ -316,9 +320,9 @@ func workbook(r Report, name func(string) string) []sheet {
 					own[m] -= c
 				}
 			}
-			parts.add(cells([]any{it.Name, "Cluster itself", labels[it.Kind], "", inAzure(it.Listed)}, p.amounts(own)))
+			parts.add(cells([]any{it.Name, l.T("Cluster itself"), labels[it.Kind], "", inAzure(l, it.Listed)}, p.amounts(own)))
 			for _, x := range it.Parts {
-				parts.add(cells([]any{it.Name, x.Name, x.Label, x.Pool, inAzure(x.Listed)}, p.amounts(x.Cost)))
+				parts.add(cells([]any{it.Name, x.Name, l.M(x.Label), x.Pool, inAzure(l, x.Listed)}, p.amounts(x.Cost)))
 			}
 			plus(clusters, it.Cost)
 		}
@@ -330,12 +334,12 @@ func workbook(r Report, name func(string) string) []sheet {
 				}
 			}
 			plus(inPools, cost)
-			row := []any{it.Name, x.Name, x.Mode, x.VM, x.Nodes, "off"}
+			row := []any{it.Name, x.Name, x.Mode, x.VM, x.Nodes, l.T("off")}
 			if x.Autoscale {
-				row[5] = fmt.Sprintf("%d to %d", x.Min, x.Max)
+				row[5] = l.T("%d to %d", x.Min, x.Max)
 			}
 			if !x.Listed {
-				row[4], row[5] = nil, "deleted"
+				row[4], row[5] = nil, l.T("deleted")
 			}
 			u := r.Usage[it.ID].Pools[x.Name]
 			for _, s := range []Stat{u.Nodes, u.CPU, u.Memory} {
@@ -363,7 +367,7 @@ func workbook(r Report, name func(string) string) []sheet {
 	}{{parts, clusters}, {pool, inPools}, {dbs, inServers}} {
 		if x.s.last > x.s.header {
 			blank := make([]any, len(x.s.rows[x.s.header])-len(p.heads()))
-			blank[0] = bold("Total")
+			blank[0] = say("Total")
 			x.s.total(cells(blank, p.totals(x.total)))
 			out = append(out, x.s)
 		}
@@ -387,4 +391,12 @@ func (s *sheet) total(row []any) {
 	if s.last > s.header {
 		s.rows = append(s.rows, row)
 	}
+}
+
+// factValue is a detail of a resource; most are names from Azure and stay as they are.
+func factValue(l *i18n.Lang, v string) string {
+	if n, ok := strings.CutSuffix(v, "%"); ok {
+		return l.Percent(n)
+	}
+	return l.M(v)
 }

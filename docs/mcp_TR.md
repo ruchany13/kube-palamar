@@ -41,7 +41,7 @@ komutlar gibi bulur. palamar'ı `--port` ile başlatıyorsanız aynısını bura
 | `kvm_compare` | Hangi secret adı hangi ortamda var |
 | `kvm_list_secrets` | Ayarlardaki bir vault'un secret adları; etkinlik, güncelleme ve bitiş tarihiyle |
 
-`hfm_scan` ve `hfm_diff`, web sayfasının başlattığı işlerin aynısıdır ve **Jobs** altında görünür. hfm aynı anda tek
+`hfm_scan` ve `hfm_diff`, web sayfasının başlattığı işlerin aynısıdır ve **İşler** sekmesinde görünür. hfm aynı anda tek
 diff veya apply çalıştırır; asistanın `hfm_diff`'i sürerken beklemeniz veya işi oradan durdurmanız gerekir.
 
 ## Ne korunuyor, ne korunmuyor

@@ -9,6 +9,9 @@ context'lerinizle çalıştırır. Sayfa sizi selector yazmaktan, diff çıktıs
 
 Bu rehber hfm ile sıradan bir günü anlatıyor.
 
+Rehber, Türkçe arayüzdeki adları kullanır. Arayüz İngilizce açılır; dili **⚙ Shared settings** sayfasındaki **Language**
+bölümünden, araç tek başına çalışıyorsa kendi üst çubuğundan değiştirebilirsiniz.
+
 ## Kurulum
 
 hfm, `palamar`'ın içinde gelir ([README](../README_TR.md)); orada diğer araçların yanında
@@ -76,9 +79,9 @@ Sonra http://127.0.0.1:8766 adresini yer imlerine ekleyin. Başka bir port için
 Açılışta hfm, hangi release'in nerede olduğunu öğrenmek için her ortamda `helmfile build` çalıştırır. Bir
 ortam render edilemezse (values dosyasında bir yazım hatası, bozuk bir kustomize patch'i) hfm o ortamı
 atlar, sayfanın üstünde hatayı gösteren sarı bir kutu açar ve diğer ortamlarla devam eder. Dosyayı düzeltip
-**Reload**'a basın.
+**Yeniden yükle**'ye basın.
 
-## Releases sekmesi
+## Release'ler sekmesi
 
 Her satır helmfile'ınızdaki bir release bloğudur. Bir release genelde birden fazla ortamda bulunur; bu
 yüzden satır her *kurulumu* listeler: bir cluster ve namespace çifti ile oraya düşen ortamlar. Aynı
@@ -88,16 +91,16 @@ Durum sütunu her kurulumun helmfile ile karşılaştırmasını gösterir:
 
 | Durum | Anlamı |
 |-------|--------|
-| ✓ in sync | `helmfile diff` değişecek bir şey bulmadı |
-| ⚠ out of sync | diff değişiklik buldu: biri cluster'da bir şey değiştirmiş ya da helmfile ilerlemiş |
-| ✗ missing on cluster | helm o cluster'da bu release'i tanımıyor |
-| ✗ helm failed | release üzerindeki son helm işlemi başarısız olmuş |
-| ? unreachable | o context ile cluster 5 saniye içinde cevap vermedi |
-| ? status error | cluster cevap verdi ama `helm list` orada başarısız oldu (örneğin yetki yok) |
+| ✓ senkron | `helmfile diff` değişecek bir şey bulmadı |
+| ⚠ senkron değil | diff değişiklik buldu: biri cluster'da bir şey değiştirmiş ya da helmfile ilerlemiş |
+| ✗ cluster'da yok | helm o cluster'da bu release'i tanımıyor |
+| ✗ helm hatası | release üzerindeki son helm işlemi başarısız olmuş |
+| ? erişilemiyor | o context ile cluster 5 saniye içinde cevap vermedi |
+| ? durum okunamadı | cluster cevap verdi ama `helm list` orada başarısız oldu (örneğin yetki yok) |
 
-**Rescan clusters** her kurulum için salt okunur bir diff çalıştırır ve kurulu versiyonları tazeler.
-Yalnızca ilgilenmeniz gerekenleri görmek için **Out of sync only**'yi, release, chart, namespace veya
-cluster'a göre süzmek için arama kutusunu kullanın. **Show not installed**, her yerde `installed: false`
+**Cluster'ları yeniden tara** her kurulum için salt okunur bir diff çalıştırır ve kurulu versiyonları tazeler.
+Yalnızca ilgilenmeniz gerekenleri görmek için **Yalnızca senkron olmayanlar**'ı, release, chart, namespace veya
+cluster'a göre süzmek için arama kutusunu kullanın. **Kurulu olmayanları göster**, her yerde `installed: false`
 olan release'leri de listeler.
 
 Bir satıra tıklayınca sağda ayrıntılar açılır: chart, versiyon, release'i kuran ortamlar, dosyadaki
@@ -105,14 +108,14 @@ Bir satıra tıklayınca sağda ayrıntılar açılır: chart, versiyon, release
 
 ## Diff ve apply
 
-1. Üzerinde çalışmak istediğiniz release'leri işaretleyin ya da out of sync bir satırda **Diff → Apply**'a
+1. Üzerinde çalışmak istediğiniz release'leri işaretleyin ya da senkron olmayan bir satırda **Diff → Uygula**'ya
    basın.
 2. Açılan panelde ortamları seçin. hfm yalnızca release'lerin kurulu olduğu ortamları sunar.
 3. **Diff**'e basın. Her kurulum, tam olarak o release'i seçen bir selector ile `helmfile diff` çalıştırır
-   (hfm selector'ı önce `helmfile list` ile doğrular). Çıktı **Jobs** sekmesine canlı akar.
+   (hfm selector'ı önce `helmfile list` ile doğrular). Çıktı **İşler** sekmesine canlı akar.
 4. Diff'ler bitince hfm her kurulum için eklenen, değişen ve silinen satır sayısını gösteren bir kart
    çıkarır. Birden fazla ortamdan gelen aynı diff'ler gruplanır ("same diff").
-5. Uygulamak istediğiniz kartları seçip **Apply**'a basın. Prod'a apply için `PROD` yazmanız gerekir.
+5. Uygulamak istediğiniz kartları seçip **Uygula**'ya basın. Prod'a uygulamak için `PROD` yazmanız gerekir.
 
 hfm'in sizin yerinize yaptığı birkaç şey:
 
@@ -131,7 +134,7 @@ hfm'in sizin yerinize yaptığı birkaç şey:
   Cevap vermeyen bir cluster'daki kurulumlar, helmfile'ın bir dakikalık zaman aşımını beklemeden
   "cluster unreachable" hatasıyla hemen düşer; job'ın geri kalanı yine çalışır. Cluster durumu bunları
   *unreachable* olarak gösterir.
-- Çalışan bir job'da **Stop remaining**, o anki release'in bitmesini bekler ve kalanları atlar.
+- Çalışan bir job'da **Kalanları durdur**, o anki release'in bitmesini bekler ve kalanları atlar.
 
 ## Helm'e ait olmayan CRD'ler
 
@@ -141,7 +144,7 @@ nesneler de onunla birlikte gider. Bu yüzden birçok ekip CRD'leri release'den 
 uygular. hfm bu adımı sizin için yapabilir.
 
 Helmfile'ınızın yanına bir `crds.yaml` koyun. Her üst seviye anahtar bir release adıdır. hfm dosyayı her
-diff'te yeniden okur, Reload gerekmez:
+diff'te yeniden okur, yeniden yüklemek gerekmez:
 
 ```yaml
 # crds.yaml, helmfile.yaml(.gotmpl) ile aynı dizinde
@@ -171,10 +174,10 @@ Dosyada listelenen bir release'in diff'ini aldığınızda hfm, release kartlar�
 - Kart `kubectl --context <ctx> diff --server-side -f <kaynak> …` çalıştırır, değişen ve yeni eklenen
   nesneleri gösterir. Server-side apply kullanılır, çünkü büyük CRD'ler client-side apply'ın yazdığı
   annotation'a sığmaz.
-- **Apply**'da seçili CRD kartları önce çalışır: `kubectl … apply --server-side`, diff'in karşılaştırdığı
+- **Uygula**'da seçili CRD kartları önce çalışır: `kubectl … apply --server-side`, diff'in karşılaştırdığı
   kaynaklarla birebir aynı (arada `crds.yaml` değişse de uygulanan değişmez). CRD'ler başarısız olursa
   arkalarındaki release'ler atlanır.
-- Sync taramaları (**Rescan clusters**) yalnızca release'leri karşılaştırır; CRD'ler diff aldığınızda
+- Senkron taramaları (**Cluster'ları yeniden tara**) yalnızca release'leri karşılaştırır; CRD'ler diff aldığınızda
   kontrol edilir.
 
 `force_conflicts: true`, diff ve apply'a `--force-conflicts` ekler. Bu ayar olmadan başka bir field
@@ -188,22 +191,22 @@ Bozuk bir `crds.yaml` diff'i ayrıştırma hatasıyla durdurur; dosya yoksa öze
 için `PATH`'te `kubectl` olmalıdır. Windows'ta `kubectl diff` ayrıca `PATH`'te bir `diff` programı ister; Git for
 Windows'unki `C:\Program Files\Git\usr\bin` klasöründedir. Aynı örnek [`examples/crds.yaml`](../examples/crds.yaml) içindedir.
 
-## Updates: yeni chart versiyonları
+## Güncellemeler: yeni chart versiyonları
 
-**Updates** sekmesi daha yeni chart versiyonu olup olmadığına bakar. hfm Helm repolarına doğrudan sorar,
+**Güncellemeler** sekmesi daha yeni chart versiyonu olup olmadığına bakar. hfm Helm repolarına doğrudan sorar,
 OCI registry'lerinde tag listesini okur (yalnızca herkese açık registry'ler).
 
-- **Helmfile** dosyanızdaki versiyondur, **Clusters** her kurulumun gerçekten onu çalıştırıp
-  çalıştırmadığını, **Latest** de mevcut en yeni versiyonu gösterir.
-- Bir **Target version** seçip values karşılaştırmasını açın. Karşılaştırma chart'ın varsayılan
+- **Helmfile** dosyanızdaki versiyondur, **Cluster'lar** her kurulumun gerçekten onu çalıştırıp
+  çalıştırmadığını, **En yeni** de mevcut en yeni versiyonu gösterir.
+- Bir **Hedef sürüm** seçip values karşılaştırmasını açın. Karşılaştırma chart'ın varsayılan
   values'unu sizin için önemli olanlara ayırır:
   - *çalışmaz hâle gelen values'unuz*: yeni chart'ın kaldırdığı, sizin ayarladığınız anahtarlar,
   - *değişecek varsayılanlar*: sizin ayarlamadığınız ama varsayılanı değişen değerler,
   - *varsayılanı değişen values'unuz*: sizin değeriniz kalır, ama hâlâ gerekli mi diye bakın.
-- **Write to Helmfile**, seçili her release bloğunda yalnızca `version:` satırını değiştirir, dosyanın
+- **Helmfile'a yaz**, seçili her release bloğunda yalnızca `version:` satırını değiştirir, dosyanın
   geri kalanına dokunmaz. Ardından hfm yeni versiyonu yaymanız için bir diff başlatmayı önerir.
 
-## Jobs
+## İşler
 
 Her diff ve apply, tam çıktısıyla bir job'dır. Sekme mevcut oturumun job'larını tutar; karar verirken
 bir diff'e geri dönebilirsiniz. Job'lar yalnızca bellekte tutulur, yeniden başlatınca silinir.
@@ -228,7 +231,7 @@ hosts: [hfm.mybox.internal]                       # arayüz için ek host adlar�
 
 Helmfile şu sırayla aranır: `--file`, `$HFM_FILE`, ortak `palamar.yaml`'daki `helmfile.file` (dosya
 varsa), config'teki `file:`, sonra mevcut klasörde sırasıyla
-`helmfile.yaml.gotmpl`, `helmfile.yaml`, `helmfile.yml` ve `helmfile.yaml.tmpl`. **Reload** ayarlardan
+`helmfile.yaml.gotmpl`, `helmfile.yaml`, `helmfile.yml` ve `helmfile.yaml.tmpl`. **Yeniden yükle** ayarlardan
 gelen yolu yeniden okur; böylece yeniden başlatmadan helmfile değiştirebilirsiniz. `--file`, `$HFM_FILE` veya
 çalışma klasöründen bulunan yol sabit kalır; değiştirmek için hfm'yi yeniden başlatın.
 

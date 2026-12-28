@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ruchany13/kube-palamar/internal/core/i18n"
 )
 
 const other = "00000000-0000-0000-0000-0000000000ff"
@@ -110,7 +112,7 @@ func TestReport(t *testing.T) {
 		testItem(kindPostgres, "new", true, 0, 0, 0, 0, 0, 300, 100),
 		testItem("vm", "old", false, 700, 700, 700, 700, 700, 0, 0),
 		testItem(kindPVC, "pvc-1", false, 9, 9, 9, 9, 9, 0, 0), testItem(kindPVC, "pvc-2", false, 1, 1, 1, 1, 1, 0, 0))
-	r := report(merge([]View{v}, subName), 6, subName, nil, []string{"usage missing"}, time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC))
+	r := report(merge([]View{v}, subName), 6, subName, nil, []string{"usage missing"}, time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC), nil)
 
 	text := strings.Join(r.Highlights, "\n")
 	for _, want := range []string{
@@ -142,9 +144,36 @@ func TestReport(t *testing.T) {
 		t.Errorf("%q", r.Gaps)
 	}
 
+	// The same report in Turkish, on the page and in the file.
+	r = report(merge([]View{v}, subName), 6, subName, nil, []string{"The usage of cache could not be read: Azure took too long."}, time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC), i18n.Turkish("bgm"))
+	text = strings.Join(append(r.Highlights, r.Gaps...), "\n")
+	for _, want := range []string{
+		"Kas 2026 maliyeti $1.920. Önceki aya (Eki 2026) göre $90 (%5) daha fazla.",
+		"Redis (%59), Virtual machine (%32) ve Rezervasyon (%5)",
+		"Kas 2026 ayında en çok azalan: Virtual machine. Eki 2026 ayına göre $700 daha az.",
+		"cache kullanımı okunamadı: Azure çok geç yanıt verdi.",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in\n%s", want, text)
+		}
+	}
+	if got := r.Attention[0].Rows[0].Detail + "|" + r.Attention[1].Rows[0].Detail + "|" + r.Attention[2].Rows[0].Detail; got != "128 GiB · PVC silinmiş|bitiş: 31 Oca 2027 · yenilenmeyecek|kullanım: %61" {
+		t.Error(got)
+	}
+	names := []string{}
+	for _, s := range workbook(r, subName) {
+		names = append(names, s.name)
+		if s.name == "Özet" && (s.rows[s.header][0] != bold("Kaynak") || s.rows[s.header][10] != bold("Son 6 ay (USD)") || s.rows[len(s.rows)-1][0] != bold("Toplam")) {
+			t.Errorf("%v", s.rows[s.header])
+		}
+	}
+	if strings.Join(names, "|") != "Özet|Değişenler|Bakılması gerekenler|Kaynaklar" {
+		t.Errorf("%q", names)
+	}
+
 	// Nothing is claimed about months that could not be read.
 	v.Months[5].State, v.Months[5].Error = "error", "try later"
-	r = report(merge([]View{v}, subName), 6, subName, nil, nil, time.Now())
+	r = report(merge([]View{v}, subName), 6, subName, nil, nil, time.Now(), nil)
 	if len(r.Changes) != 0 || len(r.PeriodChanges) != 0 || !strings.Contains(r.Highlights[0], "could not be read") || len(r.Highlights) != 2 || len(r.Gaps) != 1 {
 		t.Errorf("%q %q", r.Highlights, r.Gaps)
 	}
@@ -152,11 +181,14 @@ func TestReport(t *testing.T) {
 
 func TestMoney(t *testing.T) {
 	for want, v := range map[string]float64{"$0": 0, "$3.50": 3.5, "$10": 9.999, "$1,234,568": 1234567.8, "-$120": -120} {
-		if got := money(v, "USD"); got != want {
+		if got := money(v, "USD", nil); got != want {
 			t.Errorf("%v: %s, want %s", v, got, want)
 		}
 	}
-	if got := money(1500, "TRY"); got != "TRY 1,500" {
+	if got := money(1500, "TRY", nil); got != "TRY 1,500" {
+		t.Error(got)
+	}
+	if got := money(3.5, "EUR", i18n.Turkish("bgm")) + money(1500, "EUR", i18n.Turkish("bgm")); got != "€3,50€1.500" {
 		t.Error(got)
 	}
 }
