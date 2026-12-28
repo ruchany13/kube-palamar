@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ruchany13/kube-palamar/internal/core/config"
+	"github.com/ruchany13/kube-palamar/internal/core/i18n"
 	"github.com/ruchany13/kube-palamar/internal/core/keyvault"
 	"github.com/ruchany13/kube-palamar/internal/core/run"
 	"github.com/ruchany13/kube-palamar/internal/core/server"
@@ -103,7 +104,7 @@ func NewServer(s *Service, hosts []string) http.Handler {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 		defer cancel()
-		return s.Report(ctx, subs, months)
+		return s.Report(ctx, subs, months, i18n.Of(r, "bgm"))
 	}
 	h("GET /api/subscriptions", func(r *http.Request) (any, error) {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)

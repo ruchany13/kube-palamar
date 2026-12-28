@@ -9,6 +9,9 @@ ait olduğunu söyleyen isim kuralını da anlar.
 
 Bu rehber kvm ile neler yapabileceğinizi anlatıyor.
 
+Rehber, Türkçe arayüzdeki adları kullanır. Arayüz İngilizce açılır; dili **⚙ Shared settings** sayfasındaki **Language**
+bölümünden, araç tek başına çalışıyorsa kendi üst çubuğundan değiştirebilirsiniz.
+
 ## Kurulum
 
 kvm, `palamar`'ın içinde gelir ([README](../README_TR.md)); orada diğer araçların yanında
@@ -71,59 +74,57 @@ listeler; bir değer ancak siz istediğinizde okunur.
 - Listenin üstündeki çipler app-env önekine göre süzer (`shop-test`, `shop-prod`, `platform`…).
 - Arama kutusu adın bir kısmıyla eşleşir; düzenli ifade için **regex**'i işaretleyin.
 - Durum filtresi açık ya da kapalı secret'ları gösterir.
-- kvm listeyi bellekte tutar. Başka yerden (portal, CLI) yapılan değişiklikler **↻ Refresh**'ten sonra
+- kvm listeyi bellekte tutar. Başka yerden (portal, CLI) yapılan değişiklikler **↻ Yenile**'den sonra
   görünür.
 
 Bir secret'a tıklayınca ayrıntıları açılır: çözümlenmiş ad, versiyonları, tag'leri ve content type'ı,
-ezdiği ya da onu ezen secret'lar (common ve servis scope'u). **👁 Show value** güncel değeri okur ve 30
+ezdiği ya da onu ezen secret'lar (common ve servis scope'u). **👁 Değeri göster** güncel değeri okur ve 30
 saniye sonra yeniden gizler.
 
 ## Secret oluşturmak ve güncellemek
 
-**+ New secret** adı sizin için kuran bir form açar: app-env'i, bir scope'u (`common`, mevcut bir servis
+**+ Yeni secret** adı sizin için kuran bir form açar: app-env'i, bir scope'u (`common`, mevcut bir servis
 ya da yenisi) ve config anahtarını seçin. Anahtarı uygulamanızın okuduğu şekilde yazabilirsiniz,
 `ConnectionStrings:Default` ya da `ConnectionStrings__Default`; kvm onu `ConnectionStrings--Default`'a
 çevirir. Önizleme son adı gösterir; aynı adda bir secret, silinmiş bir secret'ın adı ya da başında/sonunda
-boşluk olan bir değer için uyarır. Kural dışındaki adlar için **Enter the full name**'e geçin.
+boşluk olan bir değer için uyarır. Kural dışındaki adlar için **Tam adı kendim yazacağım**'ı geçin.
 
-**Birden fazla ortama aynı anda:** uygulama Settings'te eşlenmişse (aşağıya bakın) form uygulamanın
-bütün ortamlarını listeler. İstediklerinizi işaretleyip her birine ayrı değer verin ya da **Same value in
-all selected environments**'ı işaretleyin. kvm her ortam için, kendi vault'unda bir secret oluşturur.
+**Birden fazla ortama aynı anda:** uygulama Ayarlar'da tanımlıysa (aşağıya bakın) form uygulamanın
+bütün ortamlarını listeler. İstediklerinizi işaretleyip her birine ayrı değer verin ya da **Seçili bütün ortamlarda aynı değer**'i işaretleyin. kvm her ortam için, kendi vault'unda bir secret oluşturur.
 
 Bir değeri değiştirmek için secret'ı açıp yeni değer girin; Key Vault eski değeri önceki versiyon olarak
 saklar. Content type ve tag'ler siz değiştirmedikçe korunur.
 
 ## Toplu işlemler
 
-Listede secret'ları işaretleyin (ya da **Select all listed**) ve beliren çubukla bir seferde en fazla 500
+Listede secret'ları işaretleyin (ya da **Listelenenlerin hepsini seç**) ve beliren çubukla bir seferde en fazla 500
 tanesini kapatın, açın ya da silin. Sonuç hangilerinin başarılı olduğunu gösterir.
 
-Silinen secret'lar **Deleted** sekmesine düşer. Oradan **Recover** ile geri alabilir ya da vault'ta purge
-koruması yoksa **Purge** ile kalıcı olarak silebilirsiniz. Purge geri alınamaz.
+Silinen secret'lar **Silinenler** sekmesine düşer. Oradan **Geri yükle** ile geri alabilir ya da vault'ta purge
+koruması yoksa **Kalıcı sil** ile kalıcı olarak silebilirsiniz. Purge geri alınamaz.
 
 ## Ortamları karşılaştırmak
 
-**⇄ Compare envs** "test'te olup prod'da eksik olan ne?" sorusunu cevaplar. Bir uygulama ve bir *base*
+**⇄ Ortamları karşılaştır** "test'te olup prod'da eksik olan ne?" sorusunu cevaplar. Bir uygulama ve bir *base*
 ortam seçin. kvm base ortamın her secret'ını alır, `<app>-<env>--` önekini çıkarır ve kalanı diğer
 ortamların vault'larında arar. Her hücre secret'ın orada olup olmadığını, kapalı mı eksik mi olduğunu
 gösterir. Yalnızca adlar karşılaştırılır, değerler asla okunmaz.
 
-- **Per scope** tabloyu tek bir servise daraltır.
-- **Only missing / disabled** her yerde sorunsuz olan satırları gizler.
+- **Scope'a göre** tabloyu tek bir servise daraltır.
+- **Yalnızca eksik / devre dışı olanlar** her yerde sorunsuz olan satırları gizler.
 - Başka ortamlarda olup base ortamda olmayan secret'lar ayrıca listelenir.
-- **Copy Markdown** tabloyu kopyalar; bir ticket ya da review için kullanışlıdır.
+- **Markdown olarak kopyala** tabloyu kopyalar; bir ticket ya da review için kullanışlıdır.
 
-Karşılaştırmanın her ortamın vault'unu bilmesi gerekir; Settings bunun için var.
+Karşılaştırmanın her ortamın vault'unu bilmesi gerekir; Ayarlar bunun için var.
 
-## Settings
+## Ayarlar
 
-**⚙ Settings**, `~/.config/palamar/kvm.yaml`'ı, ortak `palamar.yaml` varsa da onun kvm'ye ait kısmını
+**⚙ Ayarlar**, `~/.config/palamar/kvm.yaml`'ı, ortak `palamar.yaml` varsa da onun kvm'ye ait kısmını
 düzenler (sayfa hangisi olduğunu söyler). Kaydederken önceki dosya `.bak` olarak saklanır ve kvm
-değişikliği hemen görür. Ortak dosyada bir uygulamanın ortamları ve vault'ları, palamar'ın **⚙ Shared
-settings** sayfasının ve pgp'nin de gördüğü ürün ve ortamlardır; `prod: true` bir ortamın vault'u prod
+değişikliği hemen görür. Ortak dosyada bir uygulamanın ortamları ve vault'ları, palamar'ın **⚙ Ortak ayarlar** sayfasının ve pgp'nin de gördüğü ürün ve ortamlardır; `prod: true` bir ortamın vault'u prod
 sayılır.
 
-**Apps.** Her uygulama için bir kart: adı (secret öneki) ve vault'larıyla birlikte ortamları,
+**Uygulamalar.** Her uygulama için bir kart: adı (secret öneki) ve vault'larıyla birlikte ortamları,
 karşılaştırma sütunlarında görmek istediğiniz sırayla. İki ortam aynı vault'u paylaşabilir, örneğin test
 ve stage. Vault alanları mevcut subscription'daki vault'ları önerir, ama herhangi bir ad yazabilirsiniz.
 
@@ -135,19 +136,19 @@ apps:
     prod: kv-shop-prod-01
 ```
 
-**Production guard.** Prod bir vault'a yazmak (oluşturma, güncelleme, açma, kapatma, silme, geri alma,
+**Production koruması.** Prod bir vault'a yazmak (oluşturma, güncelleme, açma, kapatma, silme, geri alma,
 purge) vault'un adını yazmanızı ister. kvm bir vault'un prod olup olmadığını tahmin eder: adında `prod`
 geçiyorsa, içinde `<app>-prod--` secret'ları varsa ya da adında `dev`, `test` veya `tst` yoksa. Sayfadaki
 iki liste şüpheyi ortadan kaldırır: *Always production* ve *Never production*.
 
-**Kube contexts.** Bir vault'u okuyan ExternalSecret'ları bulmak için kvm'nin cluster'ı bilmesi gerekir.
+**Kube context'leri.** Bir vault'u okuyan ExternalSecret'ları bulmak için kvm'nin cluster'ı bilmesi gerekir.
 Kayıt yoksa context'leriniz arasında vault'u gösteren bir ClusterSecretStore arar; buradaki bir kayıt bu
 aramayı atlar.
 
 **Eski ayarları içe aktarmak.** Eski Python araçlarından (ops-portal / opskit) kalan
 `~/.config/ops/config.yaml` varsa sayfa onu içe aktarmayı önerir: product'lar uygulama olur, `prod: true`
 ortamların vault'ları prod vault olur, tek bir context'ten okunan vault o context'i alır. Sonucu gözden
-geçirip **Save**'e basana kadar hiçbir şey yazılmaz.
+geçirip **Kaydet**'e basana kadar hiçbir şey yazılmaz.
 
 ## ExternalSecret'lar ve force-sync
 
@@ -169,7 +170,7 @@ değere daha erken kavuşur. Uygulamanızın değeri yine de yeniden okuması ge
 - **"Azure CLI (az) not found" ya da subscription yok:** Azure CLI'ı kurup `az login` çalıştırın. Servis
   olarak çalışırken kvm, `kvm service install` çalıştırdığınız andaki `PATH`'i kullanır; `az`'ı başka yere
   taşıdıysanız servisi yeniden kurun.
-- **Compare envs "No apps are set up yet" diyor:** uygulamayı Settings'e ekleyin.
-- **Oluşturma formu diğer ortamları sunmuyor:** seçtiğiniz app-env, Settings'teki hiçbir uygulamanın
+- **Ortamları karşılaştır "Henüz uygulama tanımlanmadı" diyor:** uygulamayı Ayarlar'a ekleyin.
+- **Oluşturma formu diğer ortamları sunmuyor:** seçtiğiniz app-env, Ayarlar'daki hiçbir uygulamanın
   eşlemesinde yok.
 - **Bir vault'ta 403:** hesabınızın o vault'a veri erişimi yok (RBAC rolü ya da access policy).

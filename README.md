@@ -243,6 +243,10 @@ the service list. All of them write the same file, keep the previous one as `pal
 refuse to save if someone else changed it in the meantime. kvm and pgp pick changes up right away, hfm on
 **Reload**.
 
+The pages are in English and in Turkish: pick one under **Language** on the **⚙ Shared settings** page. It changes
+every tool at once and is remembered by the browser. Logs, the command line and what Azure, Helm or kubectl say stay
+in English. A tool that runs on its own has the switch in its top bar.
+
 `tools:` lists the tools palamar shows; without it all of them are on. A tool that is off is not started
 and leaves the portal and the top bar, and its settings stay in the file.
 

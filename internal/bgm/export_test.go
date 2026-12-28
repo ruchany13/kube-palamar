@@ -19,7 +19,7 @@ func one(string) string { return "one" }
 
 func book(t *testing.T, v View, months int, title string) sheet {
 	t.Helper()
-	for _, s := range workbook(report(merge([]View{v}, one), months, one, nil, nil, time.Now()), one) {
+	for _, s := range workbook(report(merge([]View{v}, one), months, one, nil, nil, time.Now(), nil), one) {
 		if s.name == title {
 			return s
 		}
