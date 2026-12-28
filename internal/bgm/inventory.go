@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Detail is one fact about a resource. The pages show them as columns and in the drawer.
+// Detail is one fact about a resource. The pages show them under its name and on its own page.
 type Detail struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
@@ -17,6 +17,7 @@ type Detail struct {
 type Part struct {
 	Name  string    `json:"name"`
 	Label string    `json:"label"`
+	Pool  string    `json:"pool,omitempty"` // the node pool it belongs to
 	Cost  []float64 `json:"cost"`
 	// Listed is false when Azure has a cost for it but no such resource any more.
 	Listed bool `json:"listed"`
@@ -33,8 +34,10 @@ type Item struct {
 	Details       []Detail  `json:"details"`
 	Cost          []float64 `json:"cost"` // per month of View.Months, parts included
 	Parts         []*Part   `json:"parts,omitempty"`
+	Pools         []Pool    `json:"pools,omitempty"` // of a cluster
 	Listed        bool      `json:"listed"`
 	Usage         bool      `json:"usage"` // GET api/usage has metrics for it
+	Subscription  string    `json:"subscription"`
 }
 
 // KindRow is one row of the first page.
@@ -45,6 +48,8 @@ type KindRow struct {
 	Count    int       `json:"count"`    // resources that exist
 	Unlisted int       `json:"unlisted"` // charges whose resource does not exist any more
 	Cost     []float64 `json:"cost"`
+	Info     string    `json:"info,omitempty"`    // what to know about the kind
+	Warning  string    `json:"warning,omitempty"` // what could not be read about it
 }
 
 func (i *Item) detail(name, value string) {
@@ -79,6 +84,7 @@ func newItem(r Resource, k string) *Item {
 		it.detail("Tier", r.Tier)
 		it.detail("State", r.Power)
 		it.detail("Node resource group", r.NodeGroup)
+		it.Usage = len(r.NodePools) > 0
 	case kindPostgres:
 		it.detail("Version", r.Version)
 		it.detail("SKU", sku)
@@ -130,14 +136,16 @@ func group(resources []Resource, volumes map[string]Volume, costs []*MonthCost) 
 	partOf := map[string]*Part{} // lowercase resource ID -> cluster part
 	owner := map[*Part]*Item{}
 	clusters := map[string]*Item{} // node resource group -> cluster
+	agents := map[*Item][]AgentPool{}
+	nodes := map[*Item]map[string]int{} // cluster -> node pool -> nodes now
 	add := func(it *Item) *Item {
 		it.Cost = make([]float64, months)
 		items = append(items, it)
 		byID[strings.ToLower(it.ID)] = it
 		return it
 	}
-	part := func(cluster *Item, id, name, label string, listed bool) *Part {
-		p := &Part{Name: name, Label: label, Cost: make([]float64, months), Listed: listed}
+	part := func(cluster *Item, id, name, label, pool string, listed bool) *Part {
+		p := &Part{Name: name, Label: label, Pool: pool, Cost: make([]float64, months), Listed: listed}
 		cluster.Parts = append(cluster.Parts, p)
 		partOf[strings.ToLower(id)] = p
 		owner[p] = cluster
@@ -147,6 +155,7 @@ func group(resources []Resource, volumes map[string]Volume, costs []*MonthCost) 
 	for _, r := range resources {
 		if strings.EqualFold(r.Type, typeAKS) {
 			it := add(newItem(r, kindAKS))
+			agents[it], nodes[it] = r.NodePools, map[string]int{}
 			if r.NodeGroup != "" {
 				clusters[strings.ToLower(r.NodeGroup)] = it
 			}
@@ -183,7 +192,11 @@ func group(resources []Resource, volumes map[string]Volume, costs []*MonthCost) 
 		}
 		k := kindOf(r.Type)
 		if cluster != nil {
-			part(cluster, r.ID, r.Name, k.label, true)
+			pool := poolOf(r.Type, r.Name, r.NodePool)
+			part(cluster, r.ID, r.Name, k.label, pool, true)
+			if pool != "" && strings.EqualFold(r.Type, typeScaleSet) {
+				nodes[cluster][pool] += r.Capacity
+			}
 			continue
 		}
 		add(newItem(r, k.key))
@@ -238,10 +251,12 @@ func group(resources []Resource, volumes map[string]Volume, costs []*MonthCost) 
 				it.Cost[m] += row.Cost
 			case clusters[id.group] != nil:
 				c := clusters[id.group]
-				part(c, row.ID, id.name, k.label, false).Cost[m] += row.Cost
+				part(c, row.ID, id.name, k.label, poolOf(id.kind, id.name, ""), false).Cost[m] += row.Cost
 				c.Cost[m] += row.Cost
 			default:
-				it := add(&Item{ID: row.ID, Name: id.name, Kind: k.key, Type: id.kind, ResourceGroup: id.group, Details: []Detail{}})
+				// Reservation orders and plans such as Defender for Cloud are in no resource group and never listed: one
+				// that is charged counts as there.
+				it := add(&Item{ID: row.ID, Name: id.name, Kind: k.key, Type: id.kind, ResourceGroup: id.group, Details: []Detail{}, Listed: id.group == ""})
 				it.Cost[m] += row.Cost
 			}
 		}
@@ -249,6 +264,9 @@ func group(resources []Resource, volumes map[string]Volume, costs []*MonthCost) 
 
 	rows := map[string]*KindRow{}
 	for _, it := range items {
+		if it.Kind == kindAKS {
+			it.Pools = pools(agents[it], it.Parts, nodes[it])
+		}
 		row := rows[it.Kind]
 		if row == nil {
 			k := kindOf(it.Type)

@@ -28,9 +28,9 @@ per-server roles for monitoring or CDC, with the right grants, and builds their 
 Azure Key Vault turned on it reads the admin password from the vault and stores the connection strings
 there; without it, pgp needs no Azure at all and shows new connection strings once in the page.
 
-**bgm, the Budget Manager.** Shows what an Azure subscription contains, one row per kind of resource (AKS,
-PostgreSQL, PVC, Redis…) with their number and their cost over the last one to six months, and opens each kind
-into its resources. It only reads.
+**bgm, the Budget Manager.** Shows what your Azure subscriptions contain, one by one or together: one row per kind of
+resource (AKS, PostgreSQL, PVC, Redis…) with their number and their cost over the last one to six months. Each kind
+opens into its resources. A report says what was spent and what changed, as a PDF or in Excel. It only reads.
 
 **palamar** puts all four on one port, http://127.0.0.1:8760, with a portal page, a top bar to jump
 between them (Alt+1 to Alt+4) and one settings file. You describe your products and environments

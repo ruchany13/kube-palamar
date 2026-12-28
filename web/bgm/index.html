@@ -11,7 +11,7 @@
 <body>
   <header class="topbar">
     <div class="brand">💰 Budget Manager</div>
-    <label class="sub"><span>Subscription</span><select id="sub"><option value="">Loading…</option></select></label>
+    <details id="subs" class="picker"><summary aria-label="Subscriptions">Loading…</summary><div class="menu"></div></details>
     <div id="range" class="tabs" role="group" aria-label="Period">
       <button class="tab" data-months="1">1 month</button>
       <button class="tab" data-months="3">3 months</button>
@@ -19,25 +19,48 @@
     </div>
     <div class="spacer"></div>
     <span id="status" class="muted" role="status"></span>
+    <button id="to-report" class="btn primary" title="What was spent, on what and what changed, for the chosen period and subscriptions">Report</button>
     <button id="refresh" class="btn" title="Read the resources and the months that can still change again">↻ Refresh</button>
   </header>
   <div class="layout">
     <main class="main">
       <div id="notes"></div>
-      <div id="placeholder" class="placeholder">Pick a subscription.</div>
+      <div id="placeholder" class="placeholder"></div>
       <section id="view" hidden>
+      <div id="report" hidden>
+        <div class="head">
+          <button id="report-back" class="btn">← All resources</button>
+          <div class="spacer"></div>
+          <div class="export" role="group" aria-label="Save the report">
+            <button id="pdf" class="btn" title="Choose “Save as PDF” in the print window">⤓ PDF</button>
+            <button id="excel" class="btn" title="The report and every resource behind it, as an Excel file">⤓ Excel</button>
+          </div>
+        </div>
+        <div id="report-body"></div>
+      </div>
+      <div id="page">
+        <div id="print-head"></div>
+        <div id="head" class="head" hidden>
+          <button id="back" class="btn">← All resources</button>
+          <h2 id="page-title"></h2>
+          <span id="page-badges"></span>
+          <div class="spacer"></div>
+        </div>
         <div id="tiles" class="tiles"></div>
+        <div id="by-sub" hidden></div>
         <div class="filters">
-          <button id="back" class="btn" hidden>← All resources</button>
-          <h2 id="title"></h2>
+          <h2 id="title">What is there</h2>
           <input id="search" type="search" placeholder="Search…" autocomplete="off" spellcheck="false" aria-label="Search">
           <label class="check"><input id="paid" type="checkbox"> Only with a cost</label>
         </div>
+        <div id="kind-notes"></div>
         <table class="grid" id="table"><thead></thead><tbody></tbody><tfoot></tfoot></table>
+        <div id="item" hidden></div>
+        <p id="gone-note" class="muted small" hidden><b>Deleted</b> and <b>probably deleted</b>: Azure still has a cost for the resource in these months but does not list it any more. It cost money, but it is not there now.</p>
         <p class="muted small">Actual cost, as in the Azure portal's Cost analysis with the view set to Actual cost. Azure adds charges with a delay of up to a day or two.</p>
+      </div>
       </section>
     </main>
-    <aside id="drawer" class="drawer" hidden></aside>
   </div>
   <script src="static/app.js"></script>
 </body>
