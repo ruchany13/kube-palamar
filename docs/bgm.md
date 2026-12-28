@@ -36,11 +36,10 @@ hand and volumes whose claim is gone (`Released`).
 
 ## The first page
 
-Pick one or more subscriptions and a period. **All … subscriptions** shows all of them together. In the menu
-beside it a name opens that subscription alone; with three or more you can also tick some and press **Show**.
-The page then adds them up, starts with what each one costs, and says under every resource where it is. A
-subscription whose costs you may not read, or that is billed in another currency, is not in the totals, and
-the page says so.
+Pick one or more subscriptions and a period. In the menu a name opens that subscription alone, and **All**
+shows all of them together. To see only some, tick them and press **Show**. The page then adds them up,
+starts with what each one costs, and says under every resource where it is. A subscription whose costs you may
+not read, or that is billed in another currency, is not in the totals, and the page says so.
 
 The resources appear first. The costs follow month by month: the first time this can take a few minutes per
 subscription, because Azure limits how often costs may be read. Later visits are quick.

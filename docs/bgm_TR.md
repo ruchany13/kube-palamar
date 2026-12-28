@@ -35,11 +35,11 @@ diskleri ve PVC'si silinmiş volume'ları (`Released`) da bulur.
 
 ## İlk sayfa
 
-Bir ya da birden çok abonelik ve bir dönem seçin. **All … subscriptions** düğmesi hepsini birlikte gösterir.
-Yanındaki menüde ada tıklamak yalnızca o aboneliği açar; üç ya da daha çok abonelikte birkaçını işaretleyip
-**Show**'a da basabilirsiniz. Birlikte görünümde sayfa seçilenleri toplar, en üstte her birinin maliyetini verir ve
-her kaynağın altına hangi abonelikte olduğunu yazar. Maliyetini okuyamadığınız ya da başka para biriminde
-faturalanan abonelik toplama girmez, sayfa bunu belirtir.
+Bir ya da birden çok abonelik ve bir dönem seçin. Menüde ada tıklamak yalnızca o aboneliği açar, **All**
+hepsini birlikte gösterir. Yalnızca birkaçını görmek için onları işaretleyip **Show**'a basın. Birlikte görünümde
+sayfa seçilenleri toplar, en üstte her birinin maliyetini verir ve her kaynağın altına hangi abonelikte olduğunu
+yazar. Maliyetini okuyamadığınız ya da başka para biriminde faturalanan abonelik toplama girmez, sayfa bunu
+belirtir.
 
 Önce kaynaklar gelir, maliyetler ay ay eklenir. İlk seferinde bu abonelik başına birkaç dakika sürebilir, çünkü
 Azure maliyetlerin ne sıklıkta okunabileceğini sınırlar. Sonraki açılışlar hızlıdır.
