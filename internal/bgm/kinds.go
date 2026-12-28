@@ -16,6 +16,7 @@ const (
 
 	typeAKS      = "microsoft.containerservice/managedclusters"
 	typeDisk     = "microsoft.compute/disks"
+	typeScaleSet = "microsoft.compute/virtualmachinescalesets"
 	typePostgres = "microsoft.dbforpostgresql/flexibleservers"
 )
 
@@ -24,7 +25,7 @@ const (
 var kinds = []kind{
 	{kindAKS, "AKS", "Compute", []string{typeAKS}},
 	{"vm", "Virtual machine", "Compute", []string{"microsoft.compute/virtualmachines"}},
-	{"vmss", "VM scale set", "Compute", []string{"microsoft.compute/virtualmachinescalesets"}},
+	{"vmss", "VM scale set", "Compute", []string{typeScaleSet}},
 	{"appplan", "App Service plan", "Compute", []string{"microsoft.web/serverfarms"}},
 	{"webapp", "Web app / Function", "Compute", []string{"microsoft.web/sites"}},
 	{"containerapp", "Container app", "Compute", []string{"microsoft.app/containerapps", "microsoft.app/managedenvironments"}},
@@ -68,6 +69,8 @@ var kinds = []kind{
 	{"keyvault", "Key Vault", "Security", []string{"microsoft.keyvault/vaults"}},
 	{"identity", "Managed identity", "Security", []string{"microsoft.managedidentity/userassignedidentities"}},
 
+	{kindReservation, "Reservation", "Other", []string{typeReservation}},
+	{"saas", "Marketplace SaaS", "Other", []string{"microsoft.saas/resources"}},
 	{kindUnassigned, "Not tied to a resource", "Other", nil},
 }
 

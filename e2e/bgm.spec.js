@@ -1,22 +1,37 @@
 const { test, expect } = require("./fixtures");
 
 const rows = (page) => page.locator("#table tbody tr");
-async function open(page, subscription) {
+async function pick(page, subscription) {
   await page.goto("/bgm/");
-  await page.locator("#sub").selectOption({ label: subscription });
+  await page.locator("#subs summary").click();
+  await page.locator("#subs").getByRole("button", { name: subscription, exact: true }).click();
+}
+async function together(page) {
+  await page.goto("/bgm/");
+  await page.locator("#subs summary").click();
+  await page.getByRole("button", { name: "All - 3 Subscriptions" }).click();
+  await expect(page.locator("#status")).toContainText("Costs read", { timeout: 15_000 });
+}
+async function open(page, subscription) {
+  await pick(page, subscription);
   await expect(page.locator("#status")).toContainText("Costs read", { timeout: 15_000 });
 }
 
 test("resources are grouped with their count and cost", async ({ page }) => {
   await open(page, "demo-nonprod");
   const pvc = rows(page).filter({ hasText: "PVC (disk)" });
-  await expect(pvc.locator("td").nth(2)).toHaveText("4");
-  await expect(pvc).toContainText("+1 not listed");
-  await expect(rows(page).filter({ hasText: "Virtual network" }).locator("td").nth(2)).toHaveText("2");
+  await expect(pvc.locator("td").nth(1)).toHaveText("4");
+  await expect(pvc).toContainText("2 deleted");
+  await expect(rows(page).filter({ hasText: "Virtual network" }).locator("td").nth(1)).toHaveText("2");
   // 98 + 612 last month, 588 + 1834 in six months.
   const pg = rows(page).filter({ hasText: "PostgreSQL" }).locator("td");
-  await expect(pg.nth(3)).toContainText("710");
-  await expect(pg.nth(4)).toContainText(/2.422/);
+  await expect(pg.nth(2)).toContainText("710");
+  await expect(pg.nth(5)).toContainText(/2.422/);
+  await expect(page.locator("#table thead th").nth(6)).toHaveText("6-month average");
+  await expect(pg.nth(6)).toContainText("404");
+  await page.getByRole("button", { name: "3 months" }).click();
+  await expect(page.locator("#table thead th").nth(6)).toHaveText("3-month average");
+  await expect(pg.nth(6)).toContainText("709"); // (708 + 710 + 710) / 3
 
   await page.getByRole("button", { name: "1 month" }).click();
   await expect(page.locator("#table thead th")).toHaveCount(6);
@@ -26,33 +41,197 @@ test("resources are grouped with their count and cost", async ({ page }) => {
 
 test("PostgreSQL opens into servers with their usage", async ({ page }) => {
   await open(page, "demo-nonprod");
-  await rows(page).getByRole("button", { name: "PostgreSQL" }).click();
+  await rows(page).getByRole("link", { name: "PostgreSQL" }).click();
   await expect(rows(page)).toHaveCount(2);
+  await expect(page.locator("#tiles")).toContainText("710"); // the servers', not the subscription's
+  await page.locator("#search").fill("psql");
   await rows(page).filter({ hasText: "psql-demo-stage" }).click();
-  const drawer = page.locator("#drawer");
-  await expect(drawer).toContainText("Usage, last 30 days");
-  await expect(drawer.locator("tr", { hasText: "CPU" })).toContainText("1.8%");
-  await expect(drawer.locator("tr", { hasText: "Connections" })).toContainText("no data");
+  const item = page.locator("#item");
+  await expect(page.locator("#page-title")).toHaveText("psql-demo-stage");
+  await expect(page.locator("#tiles")).toContainText("612");
+  await expect(item).toContainText("Usage, last 30 days");
+  await expect(item.locator("tr", { hasText: "CPU" })).toContainText("1.8%");
+  await expect(item.locator("tr", { hasText: "Connections" })).toContainText("no data");
   await page.goBack();
-  await expect(page.locator("#title")).toHaveText("What is there");
-  await expect(drawer).toBeHidden();
+  await expect(page.locator("#page-title")).toHaveText("PostgreSQL");
+  await expect(page.locator("#search")).toHaveValue("psql");
+  await expect(item).toBeHidden();
+  await page.getByRole("button", { name: "← All resources" }).click();
+  await expect(page.locator("#title")).toBeVisible();
+  await expect(page.locator("#search")).toHaveValue("");
 });
 
 test("PVCs show their claim, and a cluster what it is made of", async ({ page }) => {
   await open(page, "demo-nonprod");
-  await rows(page).getByRole("button", { name: "PVC (disk)" }).click();
+  await rows(page).getByRole("link", { name: "PVC (disk)" }).click();
   await expect(rows(page).filter({ hasText: "data-old-search-0" })).toContainText("Released");
+  await expect(rows(page).filter({ hasText: "data-kafka-0" })).not.toContainText("Bound");
   await expect(rows(page).filter({ hasText: "reports" })).toContainText("shop-test");
   await expect(rows(page).filter({ hasText: "reports" })).toContainText("aks-demo-test");
   await page.getByRole("button", { name: "← All resources" }).click();
-  await rows(page).getByRole("button", { name: "AKS" }).click();
+  await rows(page).getByRole("link", { name: "AKS" }).click();
   await rows(page).filter({ hasText: "aks-demo-test" }).click();
-  await expect(page.locator("#drawer")).toContainText("aks-apps-1002-vmss");
+  const item = page.locator("#item");
+  await expect(item).toContainText("Cluster fee");
+  const apps = item.locator(".pools tr").filter({ hasText: "autoscaler 2–6" });
+  await expect(apps).toContainText("4 nodes now");
+  await expect(apps).toContainText("3.3 on average, peak 6");
+  await expect(item.locator(".pools tr").filter({ hasText: "batch" })).toContainText("deleted");
+  await expect(item).not.toContainText("aks-apps-1002-vmss");
+  await apps.getByRole("button", { name: "apps" }).click();
+  await expect(item).toContainText("aks-apps-1002-vmss");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#page-title")).toHaveText("AKS");
+});
+
+test("deleted disks share a row that opens into them", async ({ page }) => {
+  await open(page, "demo-nonprod");
+  await rows(page).getByRole("link", { name: "PVC (disk)" }).click();
+  await expect(rows(page)).toHaveCount(5); // four disks and the row
+  const gone = page.getByRole("button", { name: "Deleted disks (2)" });
+  await expect(rows(page).filter({ has: gone })).toContainText("150"); // 38+38+38+12 and 10+10+4
+  await gone.click();
+  await expect(rows(page)).toHaveCount(7);
+  await expect(rows(page).filter({ hasText: "pvc-9f9" })).toContainText("deleted");
+  await gone.click();
+  await expect(rows(page)).toHaveCount(5);
+});
+
+test("reservations show what they cover, and a warning when the login may not read them", async ({ page }) => {
+  await open(page, "demo-nonprod");
+  await rows(page).getByRole("link", { name: "Reservation" }).click();
+  const row = rows(page).filter({ hasText: "Standard_D4ds_v5" });
+  await expect(row).toContainText("1 Year");
+  await expect(row).toContainText("61%");
+  await expect(page.locator("#kind-notes")).toContainText("may be used by another one");
+  await expect(page.locator("#kind-notes")).not.toContainText("Reservations Reader");
+  await page.getByRole("button", { name: "← All resources" }).click();
+  await expect(page.locator("#kind-notes")).toBeEmpty();
+
+  await open(page, "demo-prod");
+  await rows(page).getByRole("link", { name: "Reservation" }).click();
+  await expect(rows(page).filter({ hasText: "Standard_D8ds_v5" })).toContainText("3 Years");
+  await expect(page.locator("#kind-notes")).toContainText("Reservations Reader");
 });
 
 test("without access to costs the resources are still listed", async ({ page }) => {
-  await page.goto("/bgm/");
-  await page.locator("#sub").selectOption({ label: "demo-no-cost-access" });
+  await pick(page, "demo-no-cost-access");
   await expect(page.locator("#notes")).toContainText("Cost Management Reader");
-  await expect(rows(page).filter({ hasText: "Container registry" }).locator("td").nth(3)).toHaveText("—");
+  await expect(rows(page).filter({ hasText: "Container registry" }).locator("td").nth(2)).toHaveText("—");
+});
+
+test("subscriptions are shown together and one by one", async ({ page }) => {
+  await together(page);
+  await expect(page.locator("#subs summary")).toHaveText("All - 3 Subscriptions");
+  await expect(page.locator("#tiles")).toContainText("5,506"); // 2,153 and 3,353
+  await expect(page.locator("#notes")).toContainText("Its costs are not in the totals");
+  await expect(rows(page).filter({ hasText: "PostgreSQL" }).locator("td").nth(1)).toHaveText("3");
+  await rows(page).getByRole("link", { name: "PostgreSQL" }).click();
+  await expect(rows(page).filter({ hasText: "psql-demo-prod" })).toContainText("demo-prod ·");
+  await page.getByRole("button", { name: "← All resources" }).click();
+
+  // What was picked is still there after a reload.
+  await page.reload();
+  await expect(page.locator("#subs summary")).toHaveText("All - 3 Subscriptions");
+  await page.locator("#by-sub").getByRole("button", { name: "demo-prod" }).click();
+  await expect(page.locator("#subs summary")).toHaveText("demo-prod");
+  await expect(page.locator("#tiles")).toContainText("3,353");
+  await expect(page.locator("#by-sub")).toBeHidden();
+
+  // Two of the three.
+  await page.locator("#subs summary").click();
+  await page.getByLabel("Include demo-nonprod").check();
+  await page.getByRole("button", { name: "Show 2" }).click();
+  await expect(page.locator("#subs summary")).toHaveText("2 Subscriptions");
+  await expect(page.locator("#tiles")).toContainText("5,506");
+});
+
+test("the report says what was spent and what changed", async ({ page }) => {
+  await together(page);
+  await page.getByRole("button", { name: "Report" }).click();
+  const report = page.locator("#report-body");
+  await expect(report).toContainText("Azure cost report", { timeout: 15_000 });
+  await expect(report).toContainText("The last 6 months cost €29,760 together");
+  await expect(report).toContainText("demo-prod has the largest share of the subscriptions: 68%.");
+  const part = (title) => report.locator("section").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+  await expect(part("What changed").locator("tr").filter({ hasText: "aks-demo-test" }).first()).toContainText("+€138");
+  await expect(part("Worth a look")).toContainText("Disks no node uses (1)");
+  await expect(part("Worth a look")).toContainText("does not renew");
+  await expect(part("Cost by kind").locator("tr.total")).toContainText("€29,760");
+  await expect(part("Clusters")).toContainText("3.3 on average, peak 6");
+  await expect(part("Databases")).toContainText("34%, peak 88%");
+  await expect(part("Every resource with a cost")).toContainText("Deleted disks (2)");
+  await expect(part("What is missing")).toContainText("demo-no-cost-access");
+  await expect(report).not.toContainText("[object");
+
+  await page.getByRole("button", { name: "1 month" }).click();
+  await expect(report).toContainText("The largest costs of", { timeout: 15_000 });
+  await expect(report).not.toContainText("The last 6 months");
+  await page.getByRole("button", { name: "← All resources" }).click();
+  await expect(report).toBeHidden();
+  await expect(page.locator("#title")).toBeVisible();
+});
+
+test("after the report every page has its own numbers", async ({ page }) => {
+  await together(page);
+  await page.getByRole("button", { name: "Report" }).click();
+  await expect(page.locator("#report-body .tiles")).toContainText("5,506", { timeout: 15_000 });
+  await expect(page.locator("#tiles")).toHaveCount(1); // no second one in the report
+  await page.getByRole("button", { name: "← All resources" }).click();
+  await rows(page).getByRole("link", { name: "AKS" }).click();
+  await rows(page).filter({ hasText: "aks-demo-test" }).click();
+  await expect(page.locator("#page-title")).toHaveText("aks-demo-test");
+  // Last month, the month so far and six months, as in the chart below them.
+  await expect(page.locator("#tiles .v")).toHaveText(["€923", "€809", "€4,477", "€746"]);
+  await expect(page.locator("#item .chart b").nth(5)).toHaveText("€923");
+  await page.getByRole("button", { name: "3 months" }).click();
+  await expect(page.locator("#tiles .v")).toHaveText(["€923", "€809", "€2,470", "€823"]);
+
+  await pick(page, "demo-prod");
+  await expect(page.locator("#tiles")).toContainText("3,353");
+
+  // The disks of nodes that are gone are counted, and the row says so.
+  await open(page, "demo-nonprod");
+  await rows(page).getByRole("link", { name: "AKS" }).click();
+  await rows(page).filter({ hasText: "aks-demo-test" }).click();
+  await page.locator("#item .pools").getByRole("button", { name: "apps" }).click();
+  await expect(page.locator("#item .pools tr").filter({ hasText: "Disks of the nodes" })).toContainText("2 disks in 7 months");
+});
+
+test("the report is saved as Excel and prints without its controls", async ({ page }) => {
+  await open(page, "demo-nonprod");
+  await page.getByRole("button", { name: "Report" }).click();
+  const excel = page.getByRole("button", { name: "Excel" });
+  await expect(excel).toBeEnabled({ timeout: 15_000 });
+  const [file] = await Promise.all([page.waitForEvent("download"), excel.click()]);
+  expect(file.suggestedFilename()).toMatch(/^budget-demo-nonprod-\d{4}-\d\d-\d\d\.xlsx$/);
+  const data = require("fs").readFileSync(await file.path());
+  expect(data.subarray(0, 2).toString()).toBe("PK");
+
+  await page.evaluate(() => { window.print = () => { window.printed = true; }; });
+  await page.getByRole("button", { name: "PDF" }).click();
+  expect(await page.evaluate(() => window.printed)).toBe(true);
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await page.emulateMedia({ media: "print" });
+  await expect(page).toHaveTitle(/^budget-demo-nonprod-/);
+  await expect(page.locator("#palamar-bar")).toBeHidden();
+  await expect(page.locator(".topbar")).toBeHidden();
+  await expect(page.locator("#report-back")).toBeHidden();
+  await expect(page.locator("#report-body h1")).toBeVisible();
+  await page.emulateMedia({ media: null });
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await expect(page).toHaveTitle("Budget Manager");
+});
+
+test("a list printed from the browser's menu has every property", async ({ page }) => {
+  await open(page, "demo-nonprod");
+  await rows(page).getByRole("link", { name: "PostgreSQL" }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("#print-head")).toContainText("demo-nonprod");
+  await expect(page.locator("#back")).toBeHidden();
+  await expect(page.locator("#table thead th", { hasText: "High availability" })).toBeVisible();
+  await page.emulateMedia({ media: null });
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await expect(page.locator("#table thead th", { hasText: "High availability" })).toHaveCount(0);
 });

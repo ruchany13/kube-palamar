@@ -2,14 +2,15 @@
 
 [Türkçe](bgm_TR.md) | English
 
-bgm answers two questions about an Azure subscription: what is in it, and what does it cost? Instead of a
+bgm answers two questions about your Azure subscriptions: what is in them, and what does it cost? Instead of a
 list of hundreds of resources you see one row per kind (AKS, PostgreSQL, PVC, Redis, virtual network…)
 with the number of resources and their cost over the last one, three or six months. Click a row to see the
 resources behind it.
 
 bgm only reads. It changes nothing in Azure or in your clusters, and nothing has to be installed in either.
 
-This is the first version. Advice on what is too large or unused is not part of it yet.
+A [report](#report) says what was spent, on what, and what changed, on one page, as a PDF or in Excel. bgm does not
+forecast costs, and advice on what is too large is not part of it yet.
 
 ## Before you start
 
@@ -22,8 +23,9 @@ You need the Azure CLI, `az login` and two roles on the subscription:
 
 | Role | For |
 |---|---|
-| Reader | the resources and the usage of PostgreSQL servers |
+| Reader | the resources and the usage of clusters and PostgreSQL servers |
 | Cost Management Reader | the costs. Without it the resources are listed without amounts |
+| Reservations Reader (optional, in the tenant) | expiry and usage of [reservations](#reservations) |
 
 bgm shows the subscriptions of the tenant you are logged in to. For another tenant, run
 `az login --tenant <tenant>`.
@@ -34,15 +36,24 @@ hand and volumes whose claim is gone (`Released`).
 
 ## The first page
 
-Pick a subscription and a period. The resources appear first. The costs follow month by month: the first
-time this can take a few minutes, because Azure limits how often costs may be read. Later visits are quick.
+Pick one or more subscriptions and a period. In the menu a name opens that subscription alone, and **All**
+shows all of them together. To see only some, tick them and press **Show**. The page then adds them up,
+starts with what each one costs, and says under every resource where it is. A subscription whose costs you may
+not read, or that is billed in another currency, is not in the totals, and the page says so.
+
+The resources appear first. The costs follow month by month: the first time this can take a few minutes per
+subscription, because Azure limits how often costs may be read. Later visits are quick.
 
 - **Last month** is the last finished month, and **Trend** compares it with the month before.
 - **This month so far** is not finished and is never part of the period's total.
-- **Only with a cost** hides kinds that cost nothing, such as virtual networks.
+- **6-month average** (or 3-month) is the period's total divided by its months. A resource younger than the period
+  counts as zero in the months before it, so its average is lower than what it costs per month today.
+- **Share** is the kind's part of the period's total.
+- Kinds that cost nothing, such as virtual networks, share the row **Without a cost**; click it to see them.
+  **Only with a cost** leaves them out.
 - A kind bgm has no name for is shown under its Azure type, so nothing is left out.
 
-Every amount is in exactly one row, so the rows add up to the subscription's total. Three rows need a word:
+Every amount is in exactly one row, so the rows add up to the total. Three rows need a word:
 
 - **AKS** holds what a cluster's node resource group contains: nodes, load balancers and public IPs, and the
   cluster's own fee. Click a cluster to see the parts.
@@ -50,14 +61,67 @@ Every amount is in exactly one row, so the rows add up to the subscription's tot
   Azure Files are not listed: Azure bills those per storage account, so they are under **Storage account**.
 - **Not tied to a resource** holds charges Azure names no resource for, such as marketplace offers.
 
-**not listed** marks a cost whose resource Azure does not list: it was deleted since, or it is a plan such as
-Defender for Cloud.
+**Deleted** and **probably deleted** mark a resource that Azure has a cost for in these months but does not list any
+more. It cost money, but it is not there now. For disks that is certain, because Azure lists every one. Of other
+kinds it may leave some out, hence the *probably*.
 
 ## Details
 
-Click a kind for its resources with one column per month, and a resource for its properties. A PostgreSQL
-flexible server also shows CPU, memory, storage and connections of the last 30 days: the average, and the
-highest value of any hour.
+Click a kind for its resources. Under each name is what it is: the namespace, cluster and size of a PVC, the version
+and size of a PostgreSQL server. The small columns show its months, the last one being the month so far; hold the
+mouse over them for the amounts. A yellow label is a state to look at, such as **Unattached**: no node uses the disk,
+and it is charged all the same. Deleted disks share one row; click it to see them.
+
+Click a resource for its own page: the cost of each month, its properties, and for a cluster what it is made of, by
+kind. Click a kind of part to see each one. **Esc**, the button on top and the browser's back button lead back.
+
+A cluster shows its **node pools**: how many nodes each has now and the limits of its autoscaler, how the number of
+nodes went up and down in the last 30 days, their CPU and memory, and the cost of the pool with the disks of its nodes.
+Click a pool to see what is in it. The number beside **Disks of the nodes** counts every disk that was charged in the
+months bgm read, not the disks that exist: each new node gets its own OS disk, and the autoscaler and upgrades replace
+nodes. Nodes that a reservation covers cost little or nothing here, because the
+reservation is a cost of its own.
+
+A PostgreSQL flexible server also shows CPU, memory, storage and
+connections of the last 30 days: the average (the bar), and the highest value of any hour (the mark).
+
+## Reservations
+
+A reservation is charged to one subscription, but its discount may be used by another one in the tenant. Azure does
+not list reservations as resources, so bgm shows the orders it finds in the costs: what each one covers and its
+term come from the bill and need no other role.
+
+Quantity, expiry date, renewal and how much of it was used in the last 7 and 30 days need the **Reservations
+Reader** role in the tenant, or Reader on the reservation order. Someone who is Reservations Administrator or User
+Access Administrator there can give it. Without it the **Reservation** page says what is missing, and everything
+else works.
+
+## Report
+
+**Report**, at the top, opens the report for the chosen subscriptions and period. It holds only what is and what was:
+
+- **What happened**: the last month against the one before, the period's total, the dearest and the cheapest month,
+  the largest costs, the largest rise and fall, in sentences and as a chart
+- **Subscriptions**: what each one costs, when there are several
+- **What changed**: the resources whose cost moved most, against the month before and against the start of the period,
+  with those that are new or gone
+- **Worth a look**: disks no node uses, clusters and servers that are stopped but still charged, reservations that end
+  within 90 days or were used less than 80%
+- **Cost by kind**, month by month, and **Every resource with a cost**
+- **Clusters** with their node pools, and **Databases** with their usage
+- **What is missing**: whatever could not be read, so nobody takes a gap for a zero
+
+Two buttons save it. Both are off while costs are still being read.
+
+- **⤓ PDF** opens the browser's print window; choose **Save as PDF** there.
+- **⤓ Excel** saves the same numbers and sentences as an `.xlsx` file, with everything behind them: a sheet each for
+  the summary, the changes, the findings, every resource with its properties (also those without a cost, and each
+  deleted disk), the parts of the clusters, the node pools and the databases. The totals follow Excel's filters. A
+  month that could not be read is empty, not zero. The charts are only in the PDF.
+
+Any other page can be printed from the browser's menu; a list then gets a column for every month and property.
+
+The files hold the names, IDs and costs of your resources, so mind who you send them to.
 
 ## Are the numbers right?
 

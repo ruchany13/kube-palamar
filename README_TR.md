@@ -28,9 +28,9 @@ ya da CDC rolleriyle birlikte doğru yetkilerle oluşturur, bağlantı cümleler
 admin parolasını vault'tan okur ve bağlantı cümlelerini oraya yazar; kapalıyken hiç Azure gerektirmez ve
 yeni bağlantı cümlelerini sayfada bir kez gösterir.
 
-**bgm (Budget Manager).** Bir Azure aboneliğinde ne olduğunu gösterir: her kaynak türü için (AKS, PostgreSQL,
-PVC, Redis…) tek satırda adedi ve son bir ila altı aydaki maliyeti. Türe tıklayınca kaynakları açılır.
-Yalnızca okur.
+**bgm (Budget Manager).** Azure aboneliklerinizde ne olduğunu tek tek ya da birlikte gösterir: her kaynak türü
+için (AKS, PostgreSQL, PVC, Redis…) tek satırda adedi ve son bir ila altı aydaki maliyeti. Türe tıklayınca kaynakları
+açılır. Neye harcandığını ve neyin değiştiğini anlatan raporu PDF ya da Excel olarak verir. Yalnızca okur.
 
 **palamar** hepsini tek bir portta, http://127.0.0.1:8760 adresinde toplar: bir giriş sayfası, araçlar
 arasında geçiş için bir üst çubuk (Alt+1 – Alt+4) ve tek bir ayar dosyası. Ürünlerinizi ve
