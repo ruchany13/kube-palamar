@@ -77,7 +77,9 @@ kind. Click a kind of part to see each one. **Esc**, the button on top and the b
 
 A cluster shows its **node pools**: how many nodes each has now and the limits of its autoscaler, how the number of
 nodes went up and down in the last 30 days, their CPU and memory, and the cost of the pool with the disks of its nodes.
-Click a pool to see what is in it. Nodes that a reservation covers cost little or nothing here, because the
+Click a pool to see what is in it. The number beside **Disks of the nodes** counts every disk that was charged in the
+months bgm read, not the disks that exist: each new node gets its own OS disk, and the autoscaler and upgrades replace
+nodes. Nodes that a reservation covers cost little or nothing here, because the
 reservation is a cost of its own.
 
 A PostgreSQL flexible server also shows CPU, memory, storage and
