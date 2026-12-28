@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ruchany13/kube-palamar/internal/core/i18n"
 	"github.com/ruchany13/kube-palamar/internal/core/server"
 )
 
@@ -30,6 +31,8 @@ type Report struct {
 	Usage map[string]Usage `json:"usage"`
 	// Gaps is what could not be read.
 	Gaps []string `json:"gaps"`
+
+	lang *i18n.Lang // the sentences are written in it
 }
 
 // Change is a resource whose cost moved.
@@ -67,13 +70,13 @@ const (
 )
 
 // Report reads the usage of the clusters and servers and puts the report together.
-func (s *Service) Report(ctx context.Context, subscriptions []string, months int) (Report, error) {
+func (s *Service) Report(ctx context.Context, subscriptions []string, months int, lang *i18n.Lang) (Report, error) {
 	v, err := s.Last(subscriptions)
 	if err != nil {
 		return Report{}, err
 	}
 	usage, problems := s.usageOf(ctx, v)
-	return report(v, months, s.name, usage, problems, s.now()), nil
+	return report(v, months, s.name, usage, problems, s.now(), lang), nil
 }
 
 func (s *Service) usageOf(ctx context.Context, v View) (map[string]Usage, []string) {
@@ -106,50 +109,52 @@ func (s *Service) usageOf(ctx context.Context, v View) (map[string]Usage, []stri
 	return out, problems
 }
 
-func report(v View, months int, name func(string) string, usage map[string]Usage, problems []string, now time.Time) Report {
+func report(v View, months int, name func(string) string, usage map[string]Usage, problems []string, now time.Time, l *i18n.Lang) Report {
 	r := Report{View: v, Span: months, Generated: now, Total: make([]float64, len(v.Months)), Usage: usage,
-		Highlights: []string{}, Changes: []Change{}, PeriodChanges: []Change{}, Attention: []Finding{}, Gaps: []string{}}
-	p := newPeriod(v, months)
+		Highlights: []string{}, Changes: []Change{}, PeriodChanges: []Change{}, Attention: []Finding{}, Gaps: []string{}, lang: l}
+	p := newPeriod(v, months, l)
 	labels := map[string]string{}
 	for _, k := range v.Kinds {
-		labels[k.Key] = k.Label
+		labels[k.Key] = l.M(k.Label)
 		for m, c := range k.Cost {
 			r.Total[m] += c
 		}
 	}
 	last := p.cur - 1
 	if p.known(last, last-1) {
-		r.Changes = changes(v, labels, name, last-1, last)
+		r.Changes = changes(v, labels, name, last-1, last, l)
 	}
 	if months > 2 && p.known(p.months[0], last) {
-		r.PeriodChanges = changes(v, labels, name, p.months[0], last)
+		r.PeriodChanges = changes(v, labels, name, p.months[0], last, l)
 	}
 	r.Highlights = highlights(r, p, name)
-	r.Attention = attention(v, labels, name, last, now)
+	r.Attention = attention(v, labels, name, last, now, l)
 
 	for _, t := range v.Subscriptions {
 		if t.Problem != "" {
-			r.Gaps = append(r.Gaps, t.Name+": "+t.Problem)
+			r.Gaps = append(r.Gaps, t.Name+": "+l.M(t.Problem))
 		}
 	}
 	for _, m := range append(append([]int{}, p.months...), p.cur) {
 		if x := v.Months[m]; x.State == "error" {
-			r.Gaps = append(r.Gaps, "No costs for "+monthLabel(x.Key)+": "+x.Error)
+			r.Gaps = append(r.Gaps, l.T("No costs for %s: %s", p.label(m), l.M(x.Error)))
 		}
 	}
 	for _, k := range v.Kinds {
 		if k.Warning != "" {
-			r.Gaps = append(r.Gaps, k.Label+": "+k.Warning)
+			r.Gaps = append(r.Gaps, l.M(k.Label)+": "+l.M(k.Warning))
 		}
 	}
-	r.Gaps = append(append(r.Gaps, problems...), v.Notes...)
+	for _, text := range append(append([]string{}, problems...), v.Notes...) {
+		r.Gaps = append(r.Gaps, l.M(text))
+	}
 	return r
 }
 
 // goneDisk: clusters leave hundreds of deleted disks behind, which the report counts as one line.
 func goneDisk(it *Item) bool { return !it.Listed && (it.Kind == kindPVC || it.Kind == "disk") }
 
-func changes(v View, labels map[string]string, name func(string) string, from, to int) []Change {
+func changes(v View, labels map[string]string, name func(string) string, from, to int, l *i18n.Lang) []Change {
 	out := []Change{}
 	disks, n := Change{Kind: labels[kindPVC], State: "gone"}, 0
 	for _, it := range v.Items {
@@ -169,7 +174,7 @@ func changes(v View, labels map[string]string, name func(string) string, from, t
 		out = append(out, c)
 	}
 	if n > 0 {
-		disks.Name = fmt.Sprintf("Deleted disks (%d)", n)
+		disks.Name = l.T("Deleted disks (%d)", n)
 		if disks.After >= 0.005 {
 			disks.State = ""
 		}
@@ -186,18 +191,19 @@ func changes(v View, labels map[string]string, name func(string) string, from, t
 }
 
 // money writes an amount for a sentence, as the page does: whole units, and cents below ten.
-func money(v float64, currency string) string {
+func money(v float64, currency string, l *i18n.Lang) string {
 	digits := 0
 	if v != 0 && math.Abs(v) < 9.995 {
 		digits = 2
 	}
+	thousands, decimal := l.Separators()
 	s := strconv.FormatFloat(math.Abs(v), 'f', digits, 64)
 	whole, cents, _ := strings.Cut(s, ".")
 	for i := len(whole) - 3; i > 0; i -= 3 {
-		whole = whole[:i] + "," + whole[i:]
+		whole = whole[:i] + thousands + whole[i:]
 	}
 	if cents != "" {
-		whole += "." + cents
+		whole += decimal + cents
 	}
 	sign := ""
 	if v < 0 {
@@ -210,13 +216,12 @@ func money(v float64, currency string) string {
 	return sign + currency + " " + whole
 }
 
-func percent(part, whole float64) string { return fmt.Sprintf("%.0f%%", part/whole*100) }
-
 func highlights(r Report, p period, name func(string) string) []string {
-	out := []string{}
-	add := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
-	cash := func(v float64) string { return money(v, r.Currency) }
-	month := func(i int) string { return monthLabel(r.Months[i].Key) }
+	l, out := r.lang, []string{}
+	add := func(format string, args ...any) { out = append(out, l.T(format, args...)) }
+	cash := func(v float64) string { return money(v, r.Currency, l) }
+	percent := func(part, whole float64) string { return l.Percent(fmt.Sprintf("%.0f", part/whole*100)) }
+	month := p.label
 	last, before := p.cur-1, p.cur-2
 
 	switch {
@@ -226,14 +231,14 @@ func highlights(r Report, p period, name func(string) string) []string {
 		add("%s cost %s.", month(last), cash(r.Total[last]))
 	default:
 		d := r.Total[last] - r.Total[before]
-		word := "more"
+		text := "%s cost %s. That is %s (%s) more than %s."
 		if d < 0 {
-			word = "less"
+			text = "%s cost %s. That is %s (%s) less than %s."
 		}
 		if math.Abs(d)/r.Total[before] < 0.005 {
 			add("%s cost %s, about the same as %s.", month(last), cash(r.Total[last]), month(before))
 		} else {
-			add("%s cost %s. That is %s (%s) %s than %s.", month(last), cash(r.Total[last]), cash(math.Abs(d)), percent(math.Abs(d), r.Total[before]), word, month(before))
+			add(text, month(last), cash(r.Total[last]), cash(math.Abs(d)), percent(math.Abs(d), r.Total[before]), month(before))
 		}
 	}
 	sum := p.sum(r.Total)
@@ -253,7 +258,7 @@ func highlights(r Report, p period, name func(string) string) []string {
 	if p.known(p.months...) && sum > 0 {
 		in := month(last)
 		if len(p.months) > 1 {
-			in = fmt.Sprintf("the last %d months", len(p.months))
+			in = l.T("the last %d months", len(p.months))
 		}
 		kinds := append([]KindRow{}, r.Kinds...)
 		sort.SliceStable(kinds, func(a, b int) bool { return p.sum(kinds[a].Cost) > p.sum(kinds[b].Cost) })
@@ -262,7 +267,7 @@ func highlights(r Report, p period, name func(string) string) []string {
 			if i == 3 || p.sum(k.Cost) < 0.005 {
 				break
 			}
-			top = append(top, k.Label+" ("+percent(p.sum(k.Cost), sum)+")")
+			top = append(top, l.M(k.Label)+" ("+percent(p.sum(k.Cost), sum)+")")
 		}
 		if n := len(top); n > 1 {
 			add("The largest costs of %s: %s and %s.", in, strings.Join(top[:n-1], ", "), top[n-1])
@@ -295,18 +300,18 @@ func highlights(r Report, p period, name func(string) string) []string {
 			}
 		}
 		if up.Label != "" {
-			add("The largest increase in %s was %s: %s more than in %s.", month(last), up.Label, cash(most), month(before))
+			add("The largest increase in %s was %s: %s more than in %s.", month(last), l.M(up.Label), cash(most), month(before))
 		}
 		if down.Label != "" {
-			add("The largest decrease in %s was %s: %s less than in %s.", month(last), down.Label, cash(-least), month(before))
+			add("The largest decrease in %s was %s: %s less than in %s.", month(last), l.M(down.Label), cash(-least), month(before))
 		}
 	}
 	if p.known(p.cur) {
-		more := ""
 		if p.known(last) && r.Total[p.cur] > r.Total[last] {
-			more = ", which is already more than all of " + month(last)
+			add("%s is at %s so far, which is already more than all of %s. It is not finished and not part of the totals.", month(p.cur), cash(r.Total[p.cur]), month(last))
+		} else {
+			add("%s is at %s so far. It is not finished and not part of the totals.", month(p.cur), cash(r.Total[p.cur]))
 		}
-		add("%s is at %s so far%s. It is not finished and not part of the totals.", month(p.cur), cash(r.Total[p.cur]), more)
 	}
 	return out
 }
@@ -320,11 +325,11 @@ func (i *Item) fact(name string) string {
 	return ""
 }
 
-func attention(v View, labels map[string]string, name func(string) string, last int, now time.Time) []Finding {
-	unattached := Finding{Title: "Disks no node uses", Why: "They are not attached to any node and are charged all the same."}
-	stopped := Finding{Title: "Stopped, but still charged", Why: "A stopped cluster or server still costs its disks, addresses and storage."}
-	ending := Finding{Title: "Reservations that end soon", Why: fmt.Sprintf("They end within %d days. Unless they renew, the resources go back to the full price.", endsWithin)}
-	unused := Finding{Title: "Reservations that are not fully used", Why: fmt.Sprintf("Less than %d%% was used in the last 30 days. The rest is paid for nothing.", lowUse)}
+func attention(v View, labels map[string]string, name func(string) string, last int, now time.Time, l *i18n.Lang) []Finding {
+	unattached := Finding{Title: l.T("Disks no node uses"), Why: l.T("They are not attached to any node and are charged all the same.")}
+	stopped := Finding{Title: l.T("Stopped, but still charged"), Why: l.T("A stopped cluster or server still costs its disks, addresses and storage.")}
+	ending := Finding{Title: l.T("Reservations that end soon"), Why: l.T("They end within %d days. Unless they renew, the resources go back to the full price.", endsWithin)}
+	unused := Finding{Title: l.T("Reservations that are not fully used"), Why: l.T("Less than %d%% was used in the last 30 days. The rest is paid for nothing.", lowUse)}
 	for _, it := range v.Items {
 		if !it.Listed {
 			continue
@@ -344,7 +349,7 @@ func attention(v View, labels map[string]string, name func(string) string, last 
 			if strings.EqualFold(it.fact("Disk state")+it.fact("State"), "Unattached") {
 				claim := ""
 				if it.fact("Volume") == "Released" {
-					claim = "claim deleted"
+					claim = l.T("claim deleted")
 				}
 				row(&unattached, it.fact("Size"), it.fact("SKU"), it.fact("Namespace"), it.fact("Cluster"), claim)
 			}
@@ -356,14 +361,14 @@ func attention(v View, labels map[string]string, name func(string) string, last 
 			// Several reservations of an order have their dates in order, separated by commas.
 			first, _, _ := strings.Cut(it.fact("Expires"), ", ")
 			if end, err := time.Parse("2006-01-02", first); err == nil && end.Sub(now) < endsWithin*24*time.Hour {
-				renews := "does not renew"
+				renews := l.T("does not renew")
 				if it.fact("Renews") == "yes" {
-					renews = "renews"
+					renews = l.T("renews")
 				}
-				row(&ending, "ends "+end.Format("2 Jan 2006"), renews)
+				row(&ending, l.T("ends %s", l.Day(end)), renews)
 			}
 			if use, err := strconv.ParseFloat(strings.TrimSuffix(it.fact("Used, 30 days"), "%"), 64); err == nil && use < lowUse {
-				row(&unused, it.fact("Used, 30 days")+" used")
+				row(&unused, l.T("%s used", factValue(l, it.fact("Used, 30 days"))))
 			}
 		}
 	}

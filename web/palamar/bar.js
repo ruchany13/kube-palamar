@@ -14,7 +14,7 @@
   bar.append(link("/", "palamar", "home"));
   const tools = document.createElement("span");
   tools.style.display = "contents";
-  bar.append(tools, Object.assign(document.createElement("span"), { className: "sp" }), link("/#settings", "⚙ Shared settings"));
+  bar.append(tools, Object.assign(document.createElement("span"), { className: "sp" }), link("/#settings", T("⚙ Shared settings")));
   let list = [];
   let timer = 0;
 
@@ -23,7 +23,7 @@
       const a = link("/" + t.name + "/", "", t.name === here ? "cur" : "");
       const dot = document.createElement("span");
       dot.className = "dot " + t.state;
-      a.title = `${t.title} — ${t.state}${t.error ? ": " + t.error : ""} (Alt+${i + 1})`;
+      a.title = `${t.title} — ${M(t.state)}${t.error ? ": " + M(t.error) : ""} (Alt+${i + 1})`;
       a.append(dot, `${t.icon} ${t.name}`);
       return a;
     }));

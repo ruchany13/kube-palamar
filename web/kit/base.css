@@ -26,3 +26,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn.danger:hover { background: var(--danger); color: #fff; }
 .btn.sm { padding: 3px 8px; font-size: 12px; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
+
+/* English | Türkçe */
+.lang { display: inline-flex; flex: none; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.lang button { background: none; border: 0; padding: 5px 12px; white-space: nowrap; color: var(--muted); cursor: pointer; }
+.lang button:hover { color: var(--text); }
+.lang button[aria-pressed=true] { background: var(--accent); color: #fff; }
+/* Capitals follow the language: in Turkish "Diff" would become "DİFF". */
+html:lang(tr) * { text-transform: none !important; }
