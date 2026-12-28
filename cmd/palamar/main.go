@@ -1,4 +1,4 @@
-// palamar runs hfm, kvm and pgp together on one port, with a portal page and shared settings.
+// palamar runs hfm, kvm, pgp and bgm together on one port, with a portal page and shared settings.
 package main
 
 import (
@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ruchany13/kube-palamar/internal/bgm"
 	"github.com/ruchany13/kube-palamar/internal/core/cli"
 	"github.com/ruchany13/kube-palamar/internal/core/daemon"
 	"github.com/ruchany13/kube-palamar/internal/core/server"
@@ -36,6 +37,7 @@ func main() {
 	h := hfm.Setup(store)
 	k := kvm.Setup(store)
 	p := pgp.Setup(store)
+	b := bgm.Setup(store)
 	// A new tool is one more entry here: the portal, the top bar, Alt+N, setup and Settings follow.
 	tools := []palamar.Tool{
 		{Name: "hfm", Title: "Helmfile Manager", Icon: "⎈", Build: h.Build,
@@ -49,6 +51,10 @@ func main() {
 		{Name: "pgp", Title: "PG Provision Manager", Icon: "🐘", Build: p.Build,
 			About: "Create PostgreSQL roles and databases per service, with or without Key Vault.",
 			Needs: []palamar.Need{{Cmd: "az", Why: "only with Key Vault turned on", Optional: true}}},
+		{Name: "bgm", Title: "Budget Manager", Icon: "💰", Build: b.Build,
+			About: "See what an Azure subscription contains and what each kind of resource costs.",
+			Needs: []palamar.Need{{Cmd: "az", Why: "run az login once"},
+				{Cmd: "kubectl", Why: "naming the PVC of a disk that carries no tag", Optional: true}}},
 	}
 	set := palamar.Settings{Store: store, Seed: func() (shared.Config, error) {
 		return palamar.Seed(k.Source.OwnView(), p.Source.OwnView(), hfm.LoadConfig().File)
@@ -56,13 +62,13 @@ func main() {
 	diffText := false
 	spec := cli.Spec{
 		Prog:        "palamar",
-		Description: "hfm, kvm and pgp together on one port",
+		Description: "hfm, kvm, pgp and bgm together on one port",
 		Title:       "palamar",
 		// The port opens at once; the tools load behind it (hfm renders every environment).
 		Daemon:      daemon.New("palamar", 60*time.Second),
 		DefaultPort: port,
 		Hosts:       hosts,
-		EnvPrefixes: []string{"HFM_", "KVM_", "PGP_"},
+		EnvPrefixes: []string{"HFM_", "KVM_", "PGP_", "BGM_"},
 		Build:       func() (http.Handler, error) { return palamar.New(tools, set, hosts), nil },
 		Flags: func(fs *flag.FlagSet) {
 			fs.BoolVar(&diffText, "diff-text", false, "mcp: let the assistant read the changed lines of a diff")

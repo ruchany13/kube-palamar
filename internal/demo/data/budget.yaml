@@ -1,0 +1,48 @@
+# The fake resources and costs of palamar-demo's Budget Manager. Read once at start. `cost` is per month,
+# oldest first: six finished months, then the current one so far. IDs are /subscriptions/<sub>/resourceGroups/
+# <group>/providers/<type>/<name>.
+currency: EUR
+subscriptions:
+  - id: 00000000-0000-0000-0000-000000000001
+    name: demo-nonprod
+    resources:
+      - {name: aks-demo-test, group: rg-demo-test, type: Microsoft.ContainerService/managedClusters, sku: Base, tier: Standard, node_resource_group: MC_rg-demo-test_aks-demo-test_westeurope, kubernetes_version: 1.34.1, power_state: Running, cost: [66, 68, 66, 68, 68, 66, 58]}
+      - {name: aks-system-1001-vmss, group: MC_rg-demo-test_aks-demo-test_westeurope, type: Microsoft.Compute/virtualMachineScaleSets, sku: Standard_D2ds_v5, cost: [160, 164, 160, 165, 165, 160, 140]}
+      - {name: aks-apps-1002-vmss, group: MC_rg-demo-test_aks-demo-test_westeurope, type: Microsoft.Compute/virtualMachineScaleSets, sku: Standard_D4ds_v5, cost: [320, 330, 320, 480, 495, 640, 560]}
+      - {name: kubernetes, group: MC_rg-demo-test_aks-demo-test_westeurope, type: Microsoft.Network/loadBalancers, sku: Standard, cost: [18, 18, 18, 18, 18, 18, 16]}
+      - {name: aks-outbound-ip, group: MC_rg-demo-test_aks-demo-test_westeurope, type: Microsoft.Network/publicIPAddresses, sku: Standard, cost: [3.4, 3.4, 3.4, 3.4, 3.4, 3.4, 3]}
+      - {name: pvc-0a1, group: MC_rg-demo-test_aks-demo-test_westeurope, type: Microsoft.Compute/disks, sku: Premium_LRS, disk_gb: 128, disk_state: Attached, pvc: data-kafka-0, pvc_namespace: shop-test, cost: [19, 19, 19, 19, 19, 19, 17]}
+      - {name: pvc-0a2, group: MC_rg-demo-test_aks-demo-test_westeurope, type: Microsoft.Compute/disks, sku: Premium_LRS, disk_gb: 128, disk_state: Attached, pvc: data-kafka-1, pvc_namespace: shop-test, cost: [19, 19, 19, 19, 19, 19, 17]}
+      - {name: pvc-0a3, group: MC_rg-demo-test_aks-demo-test_westeurope, type: Microsoft.Compute/disks, sku: Premium_LRS, disk_gb: 512, disk_state: Unattached, pvc: data-old-search-0, pvc_namespace: shop-stage, cost: [0, 0, 0, 73, 73, 73, 64]}
+      - {name: disk-imported, group: rg-demo-test, type: Microsoft.Compute/disks, sku: StandardSSD_LRS, disk_gb: 64, disk_state: Attached, cost: [4.8, 4.8, 4.8, 4.8, 4.8, 4.8, 4.2]} # a claim only the cluster knows
+      - {name: psql-demo-test, group: rg-demo-test, type: Microsoft.DBforPostgreSQL/flexibleServers, sku: Standard_B2ms, engine_version: "17", storage_gb: 64, ha_mode: Disabled, resource_state: Ready, cost: [98, 98, 98, 98, 98, 98, 86], usage: {cpu_percent: [6.4, 41], memory_percent: [38, 52], storage_percent: [12, 13], active_connections: [14, 37]}}
+      - {name: psql-demo-stage, group: rg-demo-stage, type: Microsoft.DBforPostgreSQL/flexibleServers, sku: Standard_D4ds_v5, engine_version: "17", storage_gb: 256, ha_mode: ZoneRedundant, resource_state: Ready, cost: [0, 0, 0, 610, 612, 612, 540], usage: {cpu_percent: [1.8, 12], memory_percent: [21, 26], storage_percent: [4, 4]}}
+      - {name: redis-demo-test, group: rg-demo-test, type: Microsoft.Cache/Redis, property_sku: Standard 1, cost: [86, 86, 86, 86, 86, 86, 76]}
+      - {name: stdemotest, group: rg-demo-test, type: Microsoft.Storage/storageAccounts, sku: Standard_LRS, cost: [7.2, 7.4, 7.9, 8.1, 8.4, 9.1, 8]}
+      - {name: log-demo, group: rg-demo-test, type: Microsoft.OperationalInsights/workspaces, property_sku: PerGB2018, cost: [41, 44, 52, 96, 141, 188, 171]}
+      - {name: vnet-demo-test, group: rg-demo-test, type: Microsoft.Network/virtualNetworks}
+      - {name: vnet-demo-stage, group: rg-demo-stage, type: Microsoft.Network/virtualNetworks}
+      - {name: kv-demo-test-01, group: rg-demo-test, type: Microsoft.KeyVault/vaults, cost: [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]}
+      - {name: kv-demo-stage-01, group: rg-demo-stage, type: Microsoft.KeyVault/vaults}
+      - {name: ip-forgotten, group: rg-demo-test, type: Microsoft.Network/publicIPAddresses, sku: Standard, cost: [3.4, 3.4, 3.4, 3.4, 3.4, 3.4, 3]}
+      - {name: demo-lab, group: rg-demo-test, type: Microsoft.LabServices/labs, cost: [0, 2, 2, 2, 2, 2, 1.8]} # a type the page has no name for
+    # Charges whose resource is gone, and charges without one.
+    charges:
+      - {name: pvc-9f9, group: mc_rg-demo-test_aks-demo-test_westeurope, type: microsoft.compute/disks, cost: [38, 38, 38, 12, 0, 0, 0]}
+      - {name: vm-old-jumpbox, group: rg-demo-test, type: microsoft.compute/virtualmachines, cost: [62, 62, 20, 0, 0, 0, 0]}
+      - {type: microsoft.marketplace/offers, cost: [25, 25, 25, 25, 25, 25, 25]}
+  - id: 00000000-0000-0000-0000-000000000002
+    name: demo-prod
+    resources:
+      - {name: aks-demo-prod, group: rg-demo-prod, type: Microsoft.ContainerService/managedClusters, sku: Base, tier: Standard, node_resource_group: MC_rg-demo-prod_aks-demo-prod_westeurope, kubernetes_version: 1.33.4, power_state: Running, cost: [66, 68, 66, 68, 68, 66, 58]}
+      - {name: aks-apps-2001-vmss, group: MC_rg-demo-prod_aks-demo-prod_westeurope, type: Microsoft.Compute/virtualMachineScaleSets, sku: Standard_D8ds_v5, cost: [1290, 1330, 1290, 1330, 1330, 1290, 1130]}
+      - {name: pvc-1b1, group: MC_rg-demo-prod_aks-demo-prod_westeurope, type: Microsoft.Compute/disks, sku: Premium_LRS, disk_gb: 1024, disk_state: Attached, pvc: data-kafka-0, pvc_namespace: shop-prod, cost: [135, 135, 135, 135, 135, 135, 118]}
+      - {name: psql-demo-prod, group: rg-demo-prod, type: Microsoft.DBforPostgreSQL/flexibleServers, sku: Standard_D8ds_v5, engine_version: "17", storage_gb: 512, ha_mode: ZoneRedundant, resource_state: Ready, cost: [1180, 1210, 1180, 1210, 1210, 1180, 1030], usage: {cpu_percent: [34, 88], memory_percent: [61, 74], storage_percent: [57, 59], active_connections: [120, 310]}}
+      - {name: redis-demo-prod, group: rg-demo-prod, type: Microsoft.Cache/Redis, property_sku: Premium 1, cost: [372, 372, 372, 372, 372, 372, 326]}
+      - {name: vnet-demo-prod, group: rg-demo-prod, type: Microsoft.Network/virtualNetworks}
+  - id: 00000000-0000-0000-0000-000000000003
+    name: demo-no-cost-access # the resources are readable, the costs are not
+    costs_denied: true
+    resources:
+      - {name: vnet-shared, group: rg-shared, type: Microsoft.Network/virtualNetworks}
+      - {name: acrdemo, group: rg-shared, type: Microsoft.ContainerRegistry/registries, sku: Standard}

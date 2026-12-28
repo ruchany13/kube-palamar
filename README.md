@@ -10,7 +10,7 @@ Every tool starts a web page on your own machine (`127.0.0.1`) and does its work
 you already have: `helmfile`, `helm`, `kubectl`, `az`. There is no agent to install in the cluster.
 The tools use your existing access; pgp can optionally save an admin password on this computer.
 
-There are three tools, and **palamar** runs them together:
+There are four tools, and **palamar** runs them together:
 
 **hfm, the Helmfile Manager.** Point it at a helmfile and you get every release across all environments
 on one page. Run `diff` and `apply` for one release or many at once and watch the output live. It shows
@@ -28,8 +28,12 @@ per-server roles for monitoring or CDC, with the right grants, and builds their 
 Azure Key Vault turned on it reads the admin password from the vault and stores the connection strings
 there; without it, pgp needs no Azure at all and shows new connection strings once in the page.
 
-**palamar** puts all three on one port, http://127.0.0.1:8760, with a portal page, a top bar to jump
-between them (Alt+1, Alt+2, Alt+3) and one settings file. You describe your products and environments
+**bgm, the Budget Manager.** Shows what an Azure subscription contains, one row per kind of resource (AKS,
+PostgreSQL, PVC, Redis…) with their number and their cost over the last one to six months, and opens each kind
+into its resources. It only reads.
+
+**palamar** puts all four on one port, http://127.0.0.1:8760, with a portal page, a top bar to jump
+between them (Alt+1 to Alt+4) and one settings file. You describe your products and environments
 once, with their vault, kube context, namespace and PostgreSQL server, and every tool uses that.
 
 Everything runs on macOS, Linux and Windows.
@@ -44,6 +48,7 @@ that must be on your `PATH`, so you only need the ones for the tools you use:
 | **hfm** | `helmfile`, `helm`, the `helm-diff` plugin, a kubeconfig with your clusters | `kubectl`: skips clusters that do not answer instead of waiting for a timeout. Required for the CRDs in a `crds.yaml` |
 | **kvm** | Azure CLI (`az`) and `az login` | `kubectl`: finds and syncs ExternalSecrets |
 | **pgp** | network access to your PostgreSQL servers (16 or newer) | Azure CLI and `az login`: only with Key Vault turned on |
+| **bgm** | Azure CLI (`az`) and `az login`, with the Reader and Cost Management Reader roles | `kubectl`: names the PVC of a disk that carries no tag |
 
 ```powershell
 # Windows (PowerShell)
@@ -125,9 +130,9 @@ $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 if ($UserPath -notlike "*$Bin*") { [Environment]::SetEnvironmentVariable('Path', "$UserPath;$Bin", 'User') }
 ```
 
-The `palamar` binary contains all three tools; the setup page on the first run lets you pick the ones
+The `palamar` binary contains all four tools; the setup page on the first run lets you pick the ones
 you use. Releases carry only palamar. To run one tool on its own, build it with Go, as its guide shows:
-[hfm](docs/hfm.md), [kvm](docs/kvm.md), [pgp](docs/pgp.md).
+[hfm](docs/hfm.md), [kvm](docs/kvm.md), [pgp](docs/pgp.md), [bgm](docs/bgm.md).
 
 A few things that can trip you up:
 
@@ -156,7 +161,7 @@ shows whether the commands it runs (`helmfile`, `az` …) are on your `PATH`. Th
 start from: the tools' own files if you used them before, the earlier ops config, or nothing. Setup
 writes `~/.config/palamar/palamar.yaml`, and palamar shows only the tools you picked. You can turn tools on
 and off later under **Tools** on the **⚙ Shared settings** page, without a restart. **Skip for now**
-keeps all three on, each with its own file.
+keeps all of them on, each with its own file.
 
 The portal at http://127.0.0.1:8760 shows a card per tool. Each tool starts in the background, so the
 page is there at once; hfm takes a little longer because it renders every environment of your helmfile
@@ -167,7 +172,7 @@ If a command is missing, see [Requirements](#requirements).
 
 Then open **⚙ Shared settings** (top right) and tell palamar about your products, unless setup already
 brought them over from your earlier files. The guides walk
-through each tool: [hfm](docs/hfm.md), [kvm](docs/kvm.md), [pgp](docs/pgp.md).
+through each tool: [hfm](docs/hfm.md), [kvm](docs/kvm.md), [pgp](docs/pgp.md), [bgm](docs/bgm.md).
 
 ## Keeping it running
 
@@ -181,8 +186,8 @@ palamar service install --open
 Pass `--port` to use another port than 8760. On macOS this creates a launchd agent in
 `~/Library/LaunchAgents`, and on Linux a systemd user unit in `~/.config/systemd/user`.
 
-- The service remembers your current `PATH`, `KUBECONFIG` and the `PALAMAR_*`, `HFM_*`, `KVM_*` and
-  `PGP_*` variables, because launchd and systemd start programs with an almost empty environment. If you
+- The service remembers your current `PATH`, `KUBECONFIG` and the `PALAMAR_*`, `HFM_*`, `KVM_*`,
+  `PGP_*` and `BGM_*` variables, because launchd and systemd start programs with an almost empty environment. If you
   later install `helmfile` or `az` somewhere else, run `palamar service install` again.
 - `palamar service status` tells you whether it runs, `palamar logs -F` follows its log, and
   `palamar service uninstall` removes it.
@@ -274,7 +279,8 @@ The tools are built to be safe on a laptop that also browses the web:
 - Settings hold names and addresses, not secret values. kvm reads a value when you click **Show value**
   and hides it after 30 seconds; pgp keeps generated connection strings in memory only. If you choose
   **Remember**, pgp saves the admin password in the OS keychain or an encrypted file; see the
-  [pgp guide](docs/pgp.md#saved-admin-passwords).
+  [pgp guide](docs/pgp.md#saved-admin-passwords). bgm keeps the monthly cost of your resources on this computer;
+  see the [bgm guide](docs/bgm.md#what-is-stored).
 - They act with your credentials, so they can do whatever you can do. Treat them like your terminal.
 
 ## Development
@@ -294,10 +300,10 @@ make demo                                  # http://127.0.0.1:8770
 go run ./cmd/palamar-demo --dir ./tmp-demo # keep and edit the demo files in a directory of your own
 ```
 
-It is hfm and kvm on a made-up helmfile, clusters and Key Vaults from `internal/demo/data`. It never runs
+It is hfm, kvm and bgm on a made-up helmfile, clusters, Key Vaults and costs from `internal/demo/data`. It never runs
 `helmfile`, `helm`, `kubectl` or `az`, so it cannot reach a real cluster or vault. Diff, apply, version
 updates and secret changes work and are forgotten when it stops. `cluster.yaml` (deployed releases, chart
-versions) and `azure.yaml` (vaults, secrets) set the cases to show. Files you edit with `--dir` are read at
+versions), `azure.yaml` (vaults, secrets) and `budget.yaml` (resources, costs) set the cases to show. Files you edit with `--dir` are read at
 the next start. Never put real names or values into `internal/demo/data`. pgp is not in the demo.
 
 `cmd/<tool>` holds the entry points, `internal/<tool>` the logic and API of each tool, `internal/palamar`

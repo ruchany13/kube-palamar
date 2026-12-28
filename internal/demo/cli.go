@@ -38,7 +38,16 @@ type cluster struct {
 	CRDs            map[string]string       `yaml:"crds"`     // name: bundle version
 	Vaults          []string                `yaml:"vaults"`
 	ExternalSecrets []*externalSecret       `yaml:"external_secrets"`
+	Volumes         []volume                `yaml:"volumes"`
 	deployed        map[string]*deployment
+}
+
+// volume is a PersistentVolume on an Azure disk.
+type volume struct {
+	Claim     string `yaml:"claim"`
+	Namespace string `yaml:"namespace"`
+	Phase     string `yaml:"phase"`
+	Disk      string `yaml:"disk"`
 }
 
 type releaseDrift struct {
@@ -558,6 +567,14 @@ func (c *cli) kubectl(cmd []string, unknown error) (any, error) {
 		for _, v := range k.Vaults {
 			items = append(items, map[string]any{"spec": map[string]any{"provider": map[string]any{
 				"azurekv": map[string]any{"vaultUrl": keyvault.URI(v)}}}})
+		}
+		return map[string]any{"items": items}, nil
+	case has(cmd, "get") && has(cmd, "pv"):
+		items := []any{}
+		for _, v := range k.Volumes {
+			items = append(items, map[string]any{"status": map[string]any{"phase": v.Phase}, "spec": map[string]any{
+				"csi":      map[string]any{"driver": "disk.csi.azure.com", "volumeHandle": v.Disk},
+				"claimRef": map[string]any{"name": v.Claim, "namespace": v.Namespace}}})
 		}
 		return map[string]any{"items": items}, nil
 	case has(cmd, "annotate"):
