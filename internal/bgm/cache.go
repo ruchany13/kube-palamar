@@ -54,7 +54,10 @@ func (c cache) save(subscription string, first time.Time, m savedMonth) error {
 	if err != nil {
 		return err
 	}
-	path := c.path(subscription, first)
+	return writeFile(c.path(subscription, first), data)
+}
+
+func writeFile(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}

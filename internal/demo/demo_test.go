@@ -370,7 +370,7 @@ func TestBudget(t *testing.T) {
 	for _, k := range v.Kinds {
 		counts[k.Key] = [2]int{k.Count, k.Unlisted}
 	}
-	for key, want := range map[string][2]int{"aks": {1, 0}, "pvc": {4, 1}, "postgresql": {2, 0}, "vnet": {2, 0}, "vm": {0, 1}, "disk": {0, 0}} {
+	for key, want := range map[string][2]int{"aks": {1, 0}, "pvc": {4, 2}, "postgresql": {2, 0}, "vnet": {2, 0}, "vm": {0, 1}, "disk": {0, 0}, "reservation": {1, 0}} {
 		if counts[key] != want {
 			t.Errorf("%s: %v, want %v", key, counts[key], want)
 		}

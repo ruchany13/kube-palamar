@@ -1,6 +1,6 @@
 // Package bgm is the Budget Manager: what a subscription contains, grouped by kind, and what each kind and
 // each resource cost in the last months. It only reads. The list comes from Azure Resource Graph, the
-// amounts from Cost Management and the usage of a database from Azure Monitor, all with the `az login`
+// amounts from Cost Management and the usage of a database or a node pool from Azure Monitor, all with the `az login`
 // session.
 package bgm
 
@@ -30,7 +30,7 @@ type Subscription struct {
 }
 
 // Resource is one row of Resource Graph with the few properties the pages show. Tags are not read, except
-// for the two in which the AKS disk driver notes the claim a disk was created for.
+// for three of AKS: the claim a disk was created for (two tags) and the node pool of a scale set.
 type Resource struct {
 	ID            string `json:"id" yaml:"id"`
 	Name          string `json:"name" yaml:"name"`
@@ -51,6 +51,10 @@ type Resource struct {
 	StorageGB     int    `json:"storageGB" yaml:"storage_gb"`
 	PVC           string `json:"pvcName" yaml:"pvc"`
 	PVCNamespace  string `json:"pvcNamespace" yaml:"pvc_namespace"`
+
+	NodePool  string      `json:"nodePool" yaml:"node_pool"` // of a scale set
+	Capacity  int         `json:"capacity" yaml:"capacity"`  // of a scale set: its nodes now
+	NodePools []AgentPool `json:"nodePools" yaml:"node_pools"`
 }
 
 const resourceQuery = `resources
@@ -68,7 +72,10 @@ const resourceQuery = `resources
   diskState = tostring(properties.diskState),
   storageGB = toint(properties.storage.storageSizeGB),
   pvcName = tostring(tags['kubernetes.io-created-for-pvc-name']),
-  pvcNamespace = tostring(tags['kubernetes.io-created-for-pvc-namespace'])
+  pvcNamespace = tostring(tags['kubernetes.io-created-for-pvc-namespace']),
+  nodePool = tostring(tags['aks-managed-poolName']),
+  capacity = toint(sku.capacity),
+  nodePools = properties.agentPoolProfiles
 | order by id asc`
 
 // CostRow is what one resource cost in one month. ID is empty for charges that belong to no resource.
@@ -98,6 +105,10 @@ type Backend interface {
 	// Costs is the actual cost from the first to the last day (inclusive).
 	Costs(ctx context.Context, subscription string, first, last time.Time) (MonthCost, error)
 	Metrics(ctx context.Context, resourceID string, names []string, from, to time.Time) (map[string]Stat, error)
+	// NodePools is the usage of a cluster by the name of its node pools.
+	NodePools(ctx context.Context, clusterID string, from, to time.Time) (map[string]PoolUsage, error)
+	Reservations(ctx context.Context) ([]Reservation, error)
+	Products(ctx context.Context, subscription string, first, last time.Time) (map[string]string, error)
 }
 
 // Azure is the real Backend. Every request is a read; the queries are POST because of their bodies.
@@ -276,8 +287,14 @@ func (a *Azure) Resources(ctx context.Context, subscription string) ([]Resource,
 	}
 }
 
-// Costs asks for one total per resource. The answer names its columns, so their order does not matter.
+// Costs asks for one total per resource.
 func (a *Azure) Costs(ctx context.Context, subscription string, first, last time.Time) (MonthCost, error) {
+	return a.costs(ctx, subscription, first, last, "ResourceType")
+}
+
+// costs asks for one total per resource and value of another dimension, which becomes the rows' Type. The
+// answer names its columns, so their order does not matter.
+func (a *Azure) costs(ctx context.Context, subscription string, first, last time.Time, by string) (MonthCost, error) {
 	dimension := func(name string) map[string]string { return map[string]string{"type": "Dimension", "name": name} }
 	body := map[string]any{
 		"type": "ActualCost", "timeframe": "Custom",
@@ -285,7 +302,7 @@ func (a *Azure) Costs(ctx context.Context, subscription string, first, last time
 		"dataset": map[string]any{
 			"granularity": "None",
 			"aggregation": map[string]any{"totalCost": map[string]string{"name": "Cost", "function": "Sum"}},
-			"grouping":    []any{dimension("ResourceId"), dimension("ResourceType")},
+			"grouping":    []any{dimension("ResourceId"), dimension(by)},
 		},
 	}
 	out := MonthCost{Rows: []CostRow{}}
@@ -336,7 +353,7 @@ func (a *Azure) Costs(ctx context.Context, subscription string, first, last time
 			} else if currency != "" && currency != out.Currency {
 				return MonthCost{}, fmt.Errorf("the subscription is billed in %s and %s; they cannot be added up", out.Currency, currency)
 			}
-			out.Rows = append(out.Rows, CostRow{ID: text(row, "resourceid"), Type: text(row, "resourcetype"), Cost: amount})
+			out.Rows = append(out.Rows, CostRow{ID: text(row, "resourceid"), Type: text(row, strings.ToLower(by)), Cost: amount})
 		}
 		next = page.Properties.NextLink
 	}

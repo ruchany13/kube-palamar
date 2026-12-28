@@ -1,12 +1,15 @@
 package bgm
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ruchany13/kube-palamar/internal/core/config"
@@ -75,33 +78,68 @@ func NewServer(s *Service, hosts []string) http.Handler {
 			return v, keyvault.HTTPError(err)
 		}))
 	}
-	subscription := func(r *http.Request) (string, error) {
-		sub := r.URL.Query().Get("subscription")
-		if !subscriptionRE.MatchString(sub) {
-			return "", server.BadRequest("subscription must be a subscription ID.")
+	// subscriptions are the IDs in ?subscription=a,b, each once.
+	subscriptions := func(r *http.Request) ([]string, error) {
+		var out []string
+		for _, sub := range strings.Split(r.URL.Query().Get("subscription"), ",") {
+			if !subscriptionRE.MatchString(sub) {
+				return nil, server.BadRequest("subscription must be subscription IDs, separated by commas.")
+			}
+			if sub = strings.ToLower(sub); !slices.Contains(out, sub) {
+				out = append(out, sub)
+			}
 		}
-		return sub, nil
+		return out, nil
+	}
+	// report reads what a report is about; it can take a minute the first time, for the usage of the clusters.
+	report := func(r *http.Request) (Report, error) {
+		subs, err := subscriptions(r)
+		if err != nil {
+			return Report{}, err
+		}
+		months, err := strconv.Atoi(r.URL.Query().Get("months"))
+		if err != nil || months < 1 || months > closedMonths {
+			return Report{}, server.BadRequest("months must be 1 to %d.", closedMonths)
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+		defer cancel()
+		return s.Report(ctx, subs, months)
 	}
 	h("GET /api/subscriptions", func(r *http.Request) (any, error) {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 		defer cancel()
-		return s.backend.Subscriptions(ctx)
+		return s.Subscriptions(ctx)
 	})
 	h("GET /api/inventory", func(r *http.Request) (any, error) {
-		sub, err := subscription(r)
+		subs, err := subscriptions(r)
 		if err != nil {
 			return nil, err
 		}
-		return s.Inventory(sub, r.URL.Query().Get("refresh") == "true"), nil
+		return s.Views(subs, r.URL.Query().Get("refresh") == "true"), nil
 	})
 	h("GET /api/usage", func(r *http.Request) (any, error) {
-		sub, err := subscription(r)
+		subs, err := subscriptions(r)
 		if err != nil {
 			return nil, err
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 		defer cancel()
-		return s.Usage(ctx, sub, r.URL.Query().Get("id"))
+		return s.Usage(ctx, subs[0], r.URL.Query().Get("id"))
+	})
+	h("GET /api/report", func(r *http.Request) (any, error) { return report(r) })
+	mux.HandleFunc("GET /api/export.xlsx", func(w http.ResponseWriter, r *http.Request) {
+		rep, err := report(r)
+		var b bytes.Buffer
+		if err == nil {
+			err = writeXLSX(&b, workbook(rep, s.name))
+		}
+		if err != nil {
+			server.WriteJSON(w, server.StatusOf(err, http.StatusInternalServerError), map[string]string{"detail": err.Error()})
+			return
+		}
+		w.Header().Set("Content-Type", xlsxType)
+		w.Header().Set("Content-Disposition", `attachment; filename="budget.xlsx"`)
+		_, _ = w.Write(b.Bytes())
 	})
 
 	ui := web.Sub("bgm")
