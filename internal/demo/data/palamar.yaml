@@ -15,5 +15,26 @@ products:
         kube_context: demo-prod
         namespace: shop-prod
         prod: true
+  storefront:
+    environments:
+      test: {vault: kv-demo-test-01}
+      stage: {vault: kv-demo-stage-01}
+      prod: {vault: kv-demo-prod-01, prod: true}
+  blog:
+    environments:
+      test: {vault: kv-demo-test-01}
+      stage: {vault: kv-demo-stage-01}
+      prod: {vault: kv-demo-prod-01, prod: true}
+  crm:
+    environments:
+      test: {vault: kv-demo-test-01}
+      stage: {vault: kv-demo-stage-01}
+      prod: {vault: kv-demo-prod-01, prod: true}
+# shop's names are built the usual way; these apps have their own.
+naming:
+  apps:
+    storefront: "{app}-{env}-{scope}-{key}"
+    blog: "{app}--{scope}--{key}"
+    crm: "{app}-{scope}-{key}"
 keyvault:
   use_naming: false # kvm as it starts for a new user

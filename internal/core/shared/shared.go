@@ -283,8 +283,8 @@ func validateEnvs(product string, envs Envs, conv eso.Convention) error {
 	seen := map[string]bool{}
 	for _, e := range envs {
 		w := product + "/" + e.Name
-		if err := conv.CheckPart("env", e.Name); err != nil {
-			if !conv.DefaultLayout() {
+		if err := conv.CheckPart(product, "env", e.Name); err != nil {
+			if !conv.DefaultLayout(product) {
 				return invalid("%v", err)
 			}
 			return invalid("%s: environment name %q: use lowercase letters and digits only; it is part of the `<app>-<env>--` secret prefix.", product, e.Name)
@@ -325,8 +325,8 @@ func (c Config) Validate() error {
 	}
 	seen := map[string]bool{}
 	for _, p := range c.Products {
-		if err := conv.CheckPart("app", p.Name); err != nil {
-			if !conv.DefaultLayout() {
+		if err := conv.CheckPart(p.Name, "app", p.Name); err != nil {
+			if !conv.DefaultLayout(p.Name) {
 				return invalid("%v", err)
 			}
 			return invalid("Product name %q: use lowercase letters and digits only; it is the `<app>-<env>--` secret prefix.", p.Name)

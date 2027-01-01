@@ -66,7 +66,9 @@ const isProd = () => !!S.data?.prod;
 // What the secret names mean (the naming settings with their defaults), as the server read them. Without the apps and
 // environments view S.data.naming, every secret's eso and its relations are null, and the page shows none of it.
 const isShared = (e, naming = S.data.naming) => e.kind === "app" && e.scope === naming.shared_scope;
-const hasScope = (naming) => naming.template.includes("{scope}"); // a team may have names without a service
+// How the names of an app are built; an app may have its own way. The names may be without a service.
+const layoutOf = (naming, app) => naming.apps?.[app] || naming.template;
+const hasScope = (naming, app) => layoutOf(naming, app).includes("{scope}");
 const presetKey = (p) => `${p.kind}:${p.id}`;
 const ofApp = (app, env) => (x) => x.kind === "app" && x.app === app && x.env === env;
 
@@ -172,7 +174,7 @@ async function loadSecrets(refresh) {
 function showVault() {
   const other = S.compare || S.settings;
   $("#btn-compare").hidden = !S.state.naming;
-  $("#secret-table").classList.toggle("no-scope", !S.data?.naming || !hasScope(S.data.naming));
+  $("#secret-table").classList.toggle("no-scope", !S.data?.secrets.some((s) => s.eso?.scope));
   renderProtection();
   $("#compare-view").hidden = !S.compare;
   $("#settings-view").hidden = !S.settings;
@@ -649,13 +651,14 @@ async function newSecret() {
 
   const res = await modal((box, close) => {
     const mode = { value: naming ? "eso" : "raw" }; // built from parts, or typed
-    const modeLink = h("button", { class: "link", type: "button", onclick: () => { mode.value = mode.value === "raw" ? "eso" : "raw"; update(); } });
+    const modeTab = (value, text) => h("button", { class: "tab", type: "button", "data-mode": value, onclick: () => { mode.value = value; update(); } }, text);
+    const modeTabs = h("div", { class: "tabs mode-tabs" }, modeTab("eso", T("By app and environment")), modeTab("raw", T("Outside environments and scopes")));
     const prefix = h("select", {}, owners.map((o) => h("option", { value: presetKey(o) }, o.label === o.id ? o.id : `${o.id} (${o.label})`)));
     const first = owners.find((o) => presetKey(o) === S.preset) || owners.find((o) => o.kind === "app") || owners[0];
     if (first) prefix.value = presetKey(first);
     const owner = () => owners.find((o) => presetKey(o) === prefix.value);
     const scope = h("select");
-    const scoped = () => owner()?.kind === "platform" || (!!naming && hasScope(naming));
+    const scoped = () => owner()?.kind === "platform" || (!!naming && hasScope(naming, owner()?.app));
     const scopeManual = h("input", { type: "text", placeholder: T("new scope (e.g. api, otel)"), hidden: true });
     const key = h("input", { type: "text", placeholder: T("ConnectionStrings:DefaultConnection  or  ConnectionStrings__DefaultConnection") });
     const raw = h("input", { type: "text", placeholder: T("full secret name") });
@@ -722,7 +725,7 @@ async function newSecret() {
     const update = async () => {
       const turn = ++latest;
       esoFields.hidden = mode.value !== "eso"; rawFields.hidden = mode.value !== "raw";
-      modeLink.textContent = mode.value === "raw" ? T("Build the name from its parts") : T("Type the full name myself");
+      modeTabs.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.mode === mode.value));
       scopeManual.hidden = scope.value !== "__manual";
       scopeField.hidden = !scoped();
       const mapping = mode.value === "eso" ? mappingForPrefix() : null;
@@ -767,7 +770,7 @@ async function newSecret() {
 
     add(box, h("h3", {}, T("New secret")),
       isProd() ? h("div", { class: "note err" }, T`PROD vault: ${S.vault.name}`) : null,
-      esoFields, rawFields, naming ? modeLink : null, preview, notes,
+      naming ? modeTabs : null, esoFields, rawFields, preview, notes,
       commonValue,
       h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(null) }, T("Cancel")),
         h("button", { class: "btn primary", onclick: async () => {
@@ -1040,7 +1043,7 @@ function cmpView() {
 function renderCompare() {
   const r = S.cmp;
   if (!r) return;
-  const scoped = hasScope(r.naming);
+  const scoped = hasScope(r.naming, r.app);
   if (!scoped) S.cmpMode = "all";
   $('[data-cmp-mode="scope"]').hidden = !scoped;
   $("#cmp-scope").hidden = S.cmpMode !== "scope";
@@ -1148,11 +1151,11 @@ loadSubs();
 
 // ---- how the names are built --------------------------------------------------
 // The user explains one real name: what is the app, the environment, the service and the key. Saves in the file at once.
-async function explainNames() {
+async function explainNames(app = "") {
   if (!S.vault || !S.data) return toast(T("Open a vault on the left first. kvm needs its secret names."), true);
   if (settingsDirty()) return toast(T("Save or discard your other changes first."), true);
   const vault = S.vault.name;
-  const ask = (body) => api("POST", "/api/layout", { vault, ...body });
+  const ask = (body) => api("POST", "/api/layout", { vault, app, ...body });
   let st;
   try { st = await ask({}); } catch (e) { return toast(e.message, true); }
   const ROLES = [["app", T("App")], ["env", T("Environment")], ["scope", T("Service")], ["key", T("Key")]];
@@ -1165,7 +1168,7 @@ async function explainNames() {
     const save = h("button", { class: "btn primary", onclick: async () => {
       if (st.regex && !(await confirmDialog({ title: T("Replace the regex?"), prod: false, okText: T("Replace"),
         body: T("Your settings file reads the names with a regex. Saving this removes it and uses what you chose here.") }))) return;
-      try { S.state = await api("PUT", "/api/layout", { vault, name: st.name, pieces: st.pieces, replace: st.regex }); close(true); }
+      try { S.state = await api("PUT", "/api/layout", { vault, name: st.name, pieces: st.pieces, own: st.own, replace: st.regex }); close(true); }
       catch (e) { toast(e.message, true); }
     } }, T("Save"));
     let turn = 0;
@@ -1176,8 +1179,9 @@ async function explainNames() {
     const choose = (i, role) => {
       st.pieces[i].role = role;
       if (role === "key") st.pieces.slice(i + 1).forEach((p) => { p.role ||= "join"; });
-      load({ name: st.name, pieces: st.pieces });
+      load({ name: st.name, pieces: st.pieces, own: st.own });
     };
+    const forWhom = h("div", { class: "for-whom" });
     const draw = () => {
       parts.replaceChildren(...st.pieces.map((p, i) => h("div", { class: "piece" + (p.role === "join" ? " joined" : "") },
         h("div", { class: "mono" }, p.dash, h("b", {}, p.text)),
@@ -1185,6 +1189,9 @@ async function explainNames() {
           h("option", { value: "", selected: !p.role }, T("choose…")),
           ROLES.map(([v, text]) => h("option", { value: v, selected: p.role === v }, text)),
           i ? h("option", { value: "join", selected: p.role === "join" }, T("same as before")) : null))));
+      const pick = (own, text) => h("label", { class: "check" }, h("input", { type: "radio", name: "for-whom", checked: st.own === own,
+        onchange: () => load({ name: st.name, pieces: st.pieces, own }) }), text);
+      forWhom.replaceChildren(...(st.app ? [pick(true, T`Only ${st.app}`), pick(false, T("Every app that has no names of its own"))] : []));
       result.replaceChildren();
       if (st.error) add(result, h("div", { class: "note" }, M(st.error)));
       else if (st.samples.length) add(result, h("div", { class: "f" }, T("kvm will then read names of this vault like this:")),
@@ -1193,11 +1200,11 @@ async function explainNames() {
     };
     let typing;
     name.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => load({ name: name.value.trim() || " " }), 200); });
-    add(box, h("h3", {}, T("How are your secret names built?")),
+    add(box, h("h3", {}, app ? T`How are the secret names of ${app} built?` : T("How are your secret names built?")),
       h("p", { class: "muted" }, st.name ? T("kvm picked a name from this vault. Say what its parts are, or take another name.")
         : T("Pick a name from this vault or type one, then say what its parts are.")),
       name, h("datalist", { id: "example-names" }, S.data.secrets.map((s) => h("option", { value: s.name }))),
-      parts, result,
+      parts, forWhom, result,
       h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(false) }, T("Cancel")), save));
     draw();
   });
@@ -1306,6 +1313,9 @@ function renderSettings() {
     h("button", { class: "btn ghost sm", title: T("Remove"), onclick: () => { d.filters = filters.filter((_, k) => k !== i); rerender(); } }, "✕"));
 
   // ---- apps
+  const exampleName = (app) => (d.naming?.regex && !d.naming.apps?.[app.app] ? T("as the settings file says")
+    : layoutOf({ template: d.naming?.template || "{app}-{env}--{scope}--{key}", apps: d.naming?.apps }, app.app)
+      .replace("{app}", app.app).replace("{env}", app.envs[0]?.env || "test").replace("{scope}", T("service")).replace("{key}", T("Key")));
   const appCard = (app, ai) => {
     const envRow = (env, ei) => h("div", { class: "set-row" },
       h("input", { type: "text", class: "env-in", value: env.env, placeholder: T("env (test, stage, prod…)"),
@@ -1321,7 +1331,9 @@ function renderSettings() {
         h("input", { type: "text", class: "app-in", value: app.app, placeholder: T("app name, e.g. shop"),
           oninput: (e) => { app.app = e.target.value.trim(); changed(); } }),
         h("div", { class: "spacer" }),
-        h("button", { class: "btn ghost sm danger-text", onclick: () => { d.apps.splice(ai, 1); rerender(); } }, T("Remove app"))),
+        h("button", { class: "btn ghost sm danger-text", onclick: () => { d.apps.splice(ai, 1); delete d.naming?.apps?.[app.app]; rerender(); } }, T("Remove app"))),
+      st.saved.apps.some((a) => a.app === app.app) ? h("div", { class: "set-row app-names" }, h("span", { class: "muted small" }, T("Names: ")),
+        h("span", { class: "mono" }, exampleName(app)), h("button", { class: "link", onclick: () => explainNames(app.app) }, T("Change…"))) : null,
       app.envs.map(envRow),
       h("button", { class: "btn sm", onclick: () => { app.envs.push({ env: "", vault: "" }); rerender(); } }, T("+ Environment")));
   };
@@ -1343,7 +1355,7 @@ function renderSettings() {
         h("button", { class: "btn sm", onclick: () => { d.filters = [...filters, { match: "", label: "" }]; rerender(); } }, T("+ Filter"))] : null),
     section("set-layout", T("Apps and environments"), T("For secret names such as shop-test--api--Key. kvm then sorts them by app, environment and service, and compares environments."),
       toggle("use_naming", T("Show apps and environments")),
-      h("div", { class: "row" }, h("button", { class: "btn sm", onclick: explainNames }, T("Show kvm how your names are built…"))),
+      h("div", { class: "row" }, h("button", { class: "btn sm", onclick: () => explainNames() }, T("Show kvm how your names are built…"))),
       on("use_naming") ? [
         h("h4", {}, T("Which vault does each environment use?")),
         d.apps.map(appCard),
@@ -1367,6 +1379,7 @@ async function importLegacy() {
 
 async function saveSettings() {
   const d = S.set.draft;
+  const added = d.apps.filter((a) => !S.set.saved.apps.some((b) => b.app === a.app)).map((a) => a.app);
   const body = { ...d, apps: d.apps.map((a) => ({ ...a, envs: a.envs.filter((e) => e.env || e.vault) })),
     kube_contexts: Object.fromEntries(Object.entries(d.kube_contexts).filter(([v, c]) => v || c)),
     filters: d.filters && d.filters.filter((f) => f.match || f.label) };
@@ -1375,9 +1388,14 @@ async function saveSettings() {
     S.set = { ...st, saved: clone(st.config), draft: clone(st.config) };
     S.cmpApps = []; // the comparison and the create dialog read the new mapping
     S.state = await api("GET", "/api/state");
-    if (S.vault) loadSecrets(false); else showVault(); // and the list the new naming
+    if (S.vault) await loadSecrets(false); else showVault(); // and the list the new naming
     renderSettings();
     toast(T("Settings saved."));
+    // A new app may have names of its own: ask when the open vault has some that kvm cannot read yet.
+    if (S.vault && (st.config.use_naming ?? true)) for (const app of added) {
+      const p = await api("POST", "/api/layout", { vault: S.vault.name, app });
+      if (p.name && !p.known) { explainNames(app); break; }
+    }
   } catch (e) { toast(e.message, true); }
 }
 

@@ -31,6 +31,7 @@ func (p parts) get(field string) string {
 // layout is a compiled template, and the regex that reads names instead of it when one is given.
 type layout struct {
 	template string
+	app      string // the only app it reads; "": any
 	pieces   []piece
 	derived  *regexp.Regexp            // reads what the template builds
 	read     *regexp.Regexp            // reads names: derived, or the regex of the settings
@@ -94,6 +95,29 @@ func (l *layout) label(app, env string) string {
 	return app + "/" + env
 }
 
+// start is what the names of an app's environment begin with, when nothing else comes first.
+func (l *layout) start(app, env string) (string, bool) {
+	out, left := "", 1
+	if l.has("env") {
+		left = 2
+	}
+	for _, x := range l.pieces {
+		switch {
+		case x.field == "":
+			out += x.text
+			if left == 0 {
+				return out, true
+			}
+		case x.field == "app" || x.field == "env":
+			out += parts{app: app, env: env}.get(x.field)
+			left--
+		default:
+			return "", false
+		}
+	}
+	return "", false
+}
+
 // head is how many fields stand before the first `--` of the template.
 func (l *layout) head() int {
 	n := 0
@@ -114,18 +138,19 @@ var (
 	anyPartRE = regexp.MustCompile(`^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$`)
 
 	layoutMu sync.Mutex
-	layouts  = map[[2]string]*layout{}
+	layouts  = map[[3]string]*layout{}
 )
 
-// compileLayout checks a template and a regex ("" reads what the template builds).
-func compileLayout(template, regex string) (*layout, error) {
-	id := [2]string{template, regex}
+// compileLayout checks a template and a regex ("" reads what the template builds). With an app the layout reads
+// the names of that app only.
+func compileLayout(template, regex, app string) (*layout, error) {
+	id := [3]string{template, regex, app}
 	layoutMu.Lock()
 	defer layoutMu.Unlock()
 	if l := layouts[id]; l != nil {
 		return l, nil
 	}
-	l, err := newLayout(template, regex)
+	l, err := newLayout(template, regex, app)
 	if err != nil {
 		return nil, err
 	}
@@ -136,8 +161,8 @@ func compileLayout(template, regex string) (*layout, error) {
 	return l, nil
 }
 
-func newLayout(template, regex string) (*layout, error) {
-	l := &layout{template: template}
+func newLayout(template, regex, app string) (*layout, error) {
+	l := &layout{template: template, app: app}
 	if err := l.split(); err != nil {
 		return nil, err
 	}
@@ -151,6 +176,9 @@ func newLayout(template, regex string) (*layout, error) {
 				pattern[x.field] = words
 			}
 		}
+	}
+	if app != "" {
+		pattern["app"] = regexp.QuoteMeta(app)
 	}
 	// A scope often has dashes (billing-api), so it may have them wherever they can be read back.
 	for _, pattern["scope"] = range []string{words, word} {
@@ -252,6 +280,9 @@ func (l *layout) reversible(pattern map[string]string) bool {
 	values := func(field string, dashed ...string) []string {
 		if !l.has(field) {
 			return []string{""}
+		}
+		if field == "app" && l.app != "" {
+			return []string{l.app}
 		}
 		v := []string{"a", "shop", "b2"}
 		if pattern[field] == words {

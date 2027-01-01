@@ -1,6 +1,7 @@
 const { test, expect } = require("./fixtures");
 
 const name = "shop-test--api--Browser--Test";
+const ALL = 39; // secrets in kv-demo-test-01
 const toast = (page, text) => expect(page.locator("#toasts")).toContainText(text);
 const ask = (page) => page.locator("#vault-ask");
 const chip = (page, text) => page.locator("#presets .chip", { hasText: text });
@@ -35,11 +36,11 @@ async function saveSettings(page) {
 // These run first and in this order: nothing has been chosen on the new server.
 test("a first visit works without any settings", async ({ page }) => {
   await openVault(page, "kv-demo-test-01");
-  await expect(rows(page)).toHaveCount(16);
+  await expect(rows(page)).toHaveCount(ALL);
   await expect(page.locator("#btn-compare")).toBeHidden();
   await expect(page.locator("th.scope")).toBeHidden();
   await expect(chip(page, "mail")).toContainText("5");
-  await openSecret(page, "smtp-host");
+  await openSecret(page, "mail-smtp-host");
   await page.locator("#drawer").getByRole("button", { name: "Show value" }).click();
   await expect(page.locator("#drawer .value-box")).toHaveText("smtp.example.internal");
 });
@@ -127,7 +128,7 @@ test("a production vault asks for its name", async ({ page }) => {
   await page.locator("#sub-select").selectOption({ label: "demo-prod" });
   await page.locator("#vault-list li", { hasText: "kv-demo-prod-01" }).click();
   await expect(page.locator("#prod-banner")).toBeVisible();
-  await openSecret(page, "Queue");
+  await openSecret(page, "worker--Queue");
   await page.locator("#drawer").getByRole("button", { name: "Disable" }).click();
   const modal = page.locator("#modal-root .modal");
   const ok = modal.locator(".actions button").last();
@@ -152,7 +153,7 @@ test("the protection of production is turned off and on", async ({ page }) => {
   await page.locator("#sub-select").selectOption({ label: "demo-prod" });
   await page.locator("#vault-list li", { hasText: "kv-demo-prod-01" }).click();
   await expect(bar).toBeVisible();
-  await openSecret(page, "Queue");
+  await openSecret(page, "worker--Queue");
   await page.locator("#drawer").getByRole("button", { name: /^(Enable|Disable)$/ }).click();
   await expect(modal(page)).toContainText("Protection is off");
   await expect(modal(page).locator("input")).toHaveCount(0);
@@ -192,24 +193,24 @@ test("filter buttons are found, named, hidden and turned off", async ({ page }) 
   await page.getByRole("button", { name: "Change the button Mail server" }).click();
   await modal(page).getByRole("button", { name: "Hide this button" }).click();
   await expect(chip(page, "Mail")).toHaveCount(0);
-  await expect(rows(page)).toHaveCount(16);
+  await expect(rows(page)).toHaveCount(ALL);
 
   // A search becomes a button of one's own.
-  await page.locator("#search").fill("url");
+  await page.locator("#search").fill("tls");
   await page.locator("#save-filter").click();
-  await modal(page).locator("input").fill("Addresses");
+  await modal(page).locator("input").fill("Certificates");
   await modal(page).getByRole("button", { name: "Save" }).click();
-  await expect(chip(page, "Addresses")).toHaveClass(/active/);
+  await expect(chip(page, "Certificates")).toHaveClass(/active/);
   await expect(rows(page)).toHaveCount(3);
 
   // All of them can go, and come back with what was saved.
   await page.getByRole("button", { name: "Hide filters" }).click();
   await expect(page.locator("#presets")).toBeHidden();
-  await expect(rows(page)).toHaveCount(16);
+  await expect(rows(page)).toHaveCount(ALL);
   await openVault(page, "kv-demo-test-01");
   await expect(page.locator("#presets")).toBeHidden();
   await page.getByRole("button", { name: "Show filters" }).click();
-  await expect(chip(page, "Addresses")).toBeVisible();
+  await expect(chip(page, "Certificates")).toBeVisible();
 
   await openSettings(page);
   const row = (i) => page.locator("#set-filters .filter-row").nth(i);
@@ -223,7 +224,7 @@ test("filter buttons are found, named, hidden and turned off", async ({ page }) 
   await openSettings(page);
   await row(0).getByTitle("Remove").click();
   await saveSettings(page);
-  await expect(chip(page, "Addresses")).toHaveCount(0);
+  await expect(chip(page, "Certificates")).toHaveCount(0);
   await expect(chip(page, "mail")).toBeVisible();
 });
 
@@ -258,7 +259,7 @@ test("apps and environments are a view that can be turned on", async ({ page }) 
   await openVault(page, "kv-demo-test-01");
   await openSettings(page);
   await page.getByLabel("Show apps and environments").check();
-  await expect(page.locator("#set-layout .app-in")).toHaveValue("shop");
+  await expect(page.locator("#set-layout .app-in").first()).toHaveValue("shop");
   await saveSettings(page);
   await expect(chip(page, "mail")).toBeVisible(); // names outside the layout keep their buttons
   await chip(page, "shop-test").click();
@@ -275,13 +276,13 @@ test("apps and environments are a view that can be turned on", async ({ page }) 
   await modal(page).getByPlaceholder(/new scope/).fill("Api_v2");
   await modal(page).getByRole("button", { name: "Save" }).click();
   await toast(page, "does not fit the naming template");
-  await modal(page).getByRole("button", { name: "Type the full name myself" }).click();
+  await modal(page).getByRole("button", { name: "Outside environments and scopes" }).click();
   await expect(modal(page).getByPlaceholder("full secret name")).toBeVisible();
   await modal(page).getByRole("button", { name: "Cancel" }).click();
 
   // The buttons can be hidden here too, and the list stays.
   await page.getByRole("button", { name: "Hide filters" }).click();
-  await expect(rows(page)).toHaveCount(16);
+  await expect(rows(page)).toHaveCount(ALL);
   await page.getByRole("button", { name: "Show filters" }).click();
 
   await page.locator("#btn-compare").click();
@@ -301,10 +302,12 @@ test("the user shows with one name how the names are built", async ({ page }) =>
   await open.click();
   // kvm picked a real name and knows its parts; there is no template to read or write.
   const piece = (text) => modal(page).getByRole("combobox", { name: text, exact: true });
-  await expect(modal(page).getByLabel("Example name")).toHaveValue("shop-test--api--ConnectionStrings--Default");
+  await expect(modal(page).getByLabel("Example name")).toHaveValue("platform--grafana--admin"); // not read yet
+  await modal(page).getByLabel("Example name").fill("shop-test--api--ConnectionStrings--Default");
   await expect(piece("shop")).toHaveValue("app");
   await expect(piece("test")).toHaveValue("env");
   await expect(piece("api")).toHaveValue("scope");
+  await modal(page).getByLabel("Every app that has no names of its own").check();
   await expect(modal(page)).toContainText("App: shop · Environment: test · Service: api");
   await expect(modal(page)).not.toContainText("{");
 
@@ -326,6 +329,45 @@ test("the user shows with one name how the names are built", async ({ page }) =>
   await expect(page.locator("#btn-compare")).toBeVisible();
 
   await openSettings(page);
+  await page.getByLabel("Show apps and environments").uncheck();
+  await saveSettings(page);
+});
+
+test("every app can have names of its own", async ({ page }) => {
+  await openVault(page, "kv-demo-test-01");
+  await openSettings(page);
+  await page.getByLabel("Show apps and environments").check();
+  await saveSettings(page);
+  // storefront-test-web-NEXT-PUBLIC-API-URL, blog--web--CDN-URL and crm-api-SMTP-HOST, next to shop's usual names.
+  for (const [button, n] of [["shop-test", 6], ["storefront-test", 8], ["blog", 6], ["crm", 6]]) await expect(chip(page, button)).toContainText(String(n));
+  await chip(page, "storefront-test").click();
+  await expect(rows(page).first()).toContainText("api");
+
+  await page.locator("#btn-new").click();
+  await modal(page).locator("select").first().selectOption({ label: "crm" });
+  await modal(page).locator("select").nth(1).selectOption("api");
+  await modal(page).getByPlaceholder(/ConnectionStrings:DefaultConnection/).fill("API-VERSION");
+  await expect(modal(page).locator(".preview")).toHaveText("crm-api-API-VERSION");
+  await modal(page).getByRole("button", { name: "Cancel" }).click();
+
+  // A new app: kvm finds its names, asks how they are built, and makes its button.
+  await expect(chip(page, "platform")).toHaveCount(0);
+  await openSettings(page);
+  await page.getByRole("button", { name: "+ App" }).click();
+  const card = page.locator("#set-layout .set-card").last();
+  await card.locator(".app-in").fill("platform");
+  await card.locator(".vault-in").first().fill("kv-demo-test-01");
+  await card.getByTitle("Remove environment").last().click();
+  await page.locator("#settings-view").getByRole("button", { name: "Save" }).click();
+  await expect(modal(page)).toContainText("How are the secret names of platform built?");
+  await expect(modal(page).getByLabel("Only platform")).toBeChecked();
+  await expect(modal(page)).toContainText("App: platform · Environment: test · Service: loki · Key: bucket");
+  await modal(page).getByRole("button", { name: "Save" }).click();
+  await expect(chip(page, "platform")).toContainText("2");
+  await expect(chip(page, "shop-test")).toContainText("6"); // the others are read as before
+
+  await openSettings(page);
+  await expect(page.locator("#set-layout .app-names").last()).toContainText("platform--service--Key");
   await page.getByLabel("Show apps and environments").uncheck();
   await saveSettings(page);
 });

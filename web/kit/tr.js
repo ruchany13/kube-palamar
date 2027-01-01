@@ -108,7 +108,6 @@
   "Give the services.yaml to read.": "Okunacak services.yaml dosyasını girin.",
   "File paths must be one line.": "Dosya yolları tek satır olmalı.",
   "A product needs a name.": "Ürünün bir adı olmalı.",
-  "pgp cannot write to Key Vault yet when naming.template or naming.regex is set.": "naming.template ya da naming.regex ayarlıyken pgp henüz Key Vault'a yazamaz.",
   "naming: template %q is ambiguous: a name built from it cannot be split into the same parts again. Separate them with `--`.": "naming: template \"{0}\" belirsiz: ondan üretilen bir ad yeniden aynı parçalara ayrılamıyor. Parçaları `--` ile ayırın.",
   "naming: template: %s is not a placeholder here; use {app}, {env}, {scope} and {key}.": "naming: template: {0} burada kullanılamaz; {app}, {env}, {scope} ve {key} kullanın.",
   "naming: template has %s twice.": "naming: template içinde {0} iki kez geçiyor.",
@@ -134,7 +133,6 @@
   "The label of filter %q must be one line of at most 40 characters.": "\"{0}\" filtresinin görünen adı tek satır ve en fazla 40 karakter olmalı.",
   "A filter needs the text to look for.": "Filtre için aranacak metni yazın.",
   "Filter %q: secret names hold letters, digits and '-' only.": "Filtre \"{0}\": secret adlarında yalnızca harf, rakam ve '-' bulunur.",
-  "Your secret names do not say the environment, so %s and %s of %s cannot share the vault %s: both would use the same names.": "Secret adlarınız ortamı söylemiyor; bu yüzden {2} uygulamasının {0} ve {1} ortamları aynı vault'u ({3}) kullanamaz: ikisinin adları aynı olurdu.",
   "naming: the regex needs a group (?P<name>…) for each part of the template and no other; look at %s.": "naming: regex'te şablonun her parçası için bir (?P<name>…) grubu olmalı, başkası olmamalı; {0} grubuna bakın.",
   "naming: template has no {%s}; it needs {app} and {key}.": "naming: template içinde {{0}} yok; {app} ve {key} gerekli.",
   "Choose what %q is.": "\"{0}\" parçasının ne olduğunu seçin.",
@@ -143,5 +141,8 @@
   "kvm cannot tell where one part ends and the next begins in such names.": "kvm böyle adlarda bir parçanın nerede bitip diğerinin nerede başladığını anlayamaz.",
   "With only single dashes and no environment, every name with a dash would look like an app's.": "Yalnızca tek tire varken ortam da yoksa, içinde tire olan her ad bir uygulamanınmış gibi görünür.",
   "%q has capital letters. kvm knows apps, environments and services in small letters only.": "\"{0}\" büyük harf içeriyor. kvm uygulama, ortam ve servis adlarını yalnızca küçük harfle tanır.",
-  "%q has a dash, and a single dash also separates it from the next part, so kvm cannot tell where it ends.": "\"{0}\" içinde tire var ve sonraki parçadan da tek tireyle ayrılıyor; kvm nerede bittiğini anlayamaz."
+  "%q has a dash, and a single dash also separates it from the next part, so kvm cannot tell where it ends.": "\"{0}\" içinde tire var ve sonraki parçadan da tek tireyle ayrılıyor; kvm nerede bittiğini anlayamaz.",
+  "These secret names do not say the environment, so %s and %s of %s cannot share the vault %s: both would use the same names.": "Bu secret adları ortamı söylemiyor; bu yüzden {2} uygulamasının {0} ve {1} ortamları aynı vault'u ({3}) kullanamaz: ikisinin adları aynı olurdu.",
+  "pgp cannot write to Key Vault yet for %s: its secret names have a layout of their own.": "pgp henüz {0} için Key Vault'a yazamaz: secret adlarının kendine özel bir düzeni var.",
+  "naming: apps: %q cannot be an app's name: lowercase letters, digits and single dashes, at most 40 characters.": "naming: apps: \"{0}\" bir uygulama adı olamaz: küçük harf, rakam ve tek tire, en fazla 40 karakter."
 });

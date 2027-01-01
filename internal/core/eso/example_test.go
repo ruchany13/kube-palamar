@@ -20,7 +20,7 @@ func TestTemplatesFromExamples(t *testing.T) {
 		"shop--live2--api--Key":             "{app}--{env}--{scope}--{key}",
 	} {
 		ps, ok := Guess(name, []string{"live2"})
-		got, err := FromExample(ps)
+		got, err := FromExample(ps, false)
 		if !ok || err != nil || got != want {
 			t.Errorf("%s: %q %v, want %s", name, got, err, want)
 			continue
@@ -66,7 +66,7 @@ func TestExamplesThatAreNotClear(t *testing.T) {
 		{"shop-test--a--b", "app env key scope", ""},
 		{"shop-key-test-api", "app key env scope", ""},
 	} {
-		tmpl, err := FromExample(explain(x.name, x.roles))
+		tmpl, err := FromExample(explain(x.name, x.roles), false)
 		if x.want == "" != (err == nil) || err != nil && !strings.Contains(err.Error(), x.want) {
 			t.Errorf("%s (%s): %q %v, want %q", x.name, x.roles, tmpl, err, x.want)
 		}

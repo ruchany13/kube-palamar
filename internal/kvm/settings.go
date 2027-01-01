@@ -61,8 +61,8 @@ func (c Config) Validate() error {
 	}
 	seenApp := map[string]bool{}
 	for _, app := range c.Apps {
-		if err := conv.CheckPart("app", app.Name); err != nil {
-			if !conv.DefaultLayout() {
+		if err := conv.CheckPart(app.Name, "app", app.Name); err != nil {
+			if !conv.DefaultLayout(app.Name) {
 				return invalid("%v", err)
 			}
 			return invalid("App name %q: use lowercase letters and digits only; it is the `<app>-<env>--` secret prefix.", app.Name)
@@ -76,8 +76,8 @@ func (c Config) Validate() error {
 		}
 		seenEnv := map[string]bool{}
 		for _, e := range app.Envs {
-			if err := conv.CheckPart("env", e.Env); err != nil {
-				if !conv.DefaultLayout() {
+			if err := conv.CheckPart(app.Name, "env", e.Env); err != nil {
+				if !conv.DefaultLayout(app.Name) {
 					return invalid("%v", err)
 				}
 				return invalid("%s: environment name %q: use lowercase letters and digits only.", app.Name, e.Env)

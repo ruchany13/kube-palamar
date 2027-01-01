@@ -95,7 +95,7 @@ func TestEarlierFilesReadNamesAsBefore(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !reflect.DeepEqual(c, Default()) || !c.DefaultLayout() {
+		if !reflect.DeepEqual(c, Default()) || !c.DefaultLayout("shop") {
 			t.Fatalf("%s: %+v", doc, c)
 		}
 	}

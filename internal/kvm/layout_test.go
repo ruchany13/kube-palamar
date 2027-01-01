@@ -126,3 +126,42 @@ func TestNamesWithoutEnvOrService(t *testing.T) {
 	apps[0].Envs = []EnvVault{{"prod", "kv-plain-test"}}
 	eq(t, Config{Naming: cfg.Naming, Apps: apps}.suggest("kv-plain-test", []string{"shop--A"}), markProd, "the settings say prod")
 }
+
+// Explaining one app must not change how the others are read.
+func TestAnAppWithNamesOfItsOwn(t *testing.T) {
+	names := []string{"shop-test--api--A", "shop-test--common--B", "platform--loki--bucket", "platform--grafana--admin", "crm-web-URL", "crm-web-THEME", "crm-api-PORT"}
+	c, src := files(t, "products: {shop: {environments: {test: {vault: kv-t}}}, platform: {environments: {test: {vault: kv-t}}}}\nkeyvault: {use_naming: true}\n", newFake(names...), nil)
+	buttons := func() map[string]int {
+		var r struct{ Presets []Preset }
+		c.req("GET", "/api/vaults/kv-t/secrets", nil, hd).json(t, &r)
+		out := map[string]int{}
+		for _, p := range r.Presets {
+			out[p.Kind+" "+p.Label] = p.Count
+		}
+		return out
+	}
+	// An app that was only added has its button already.
+	eq(t, buttons(), map[string]int{"app shop-test": 2, "filter platform": 2, "other Other names": 5}, "added")
+	for _, app := range []string{"platform", "crm"} { // crm is not in the settings yet
+		p, _ := c.layout("POST", map[string]any{"vault": "kv-t", "app": app})
+		if p.App != app || !p.Own || p.Error != "" || p.Known || len(p.Samples) < 2 {
+			t.Fatalf("%+v", p)
+		}
+		if _, r := c.layout("PUT", map[string]any{"vault": "kv-t", "pieces": p.Pieces, "own": true}); r.code != 200 {
+			t.Fatalf("%s", r.body)
+		}
+	}
+	eq(t, buttons(), map[string]int{"app shop-test": 2, "app platform": 2, "app crm": 3}, "explained")
+	got := src.Get()
+	eq(t, got.Naming.Template, "", "the others stay")
+	eq(t, got.Naming.Apps, map[string]string{"platform": "{app}--{scope}--{key}", "crm": "{app}-{scope}-{key}"}, "saved")
+	eq(t, got.Apps[2], App{Name: "crm", Envs: []EnvVault{{"test", "kv-t"}}}, "the environment as the other apps call it")
+
+	// Back to the usual way.
+	usual := eso.Pieces("platform-test--api--Key")
+	for i, r := range []string{"app", "env", "scope", "key"} {
+		usual[i].Role = r
+	}
+	c.layout("PUT", map[string]any{"vault": "kv-t", "pieces": usual, "own": true})
+	eq(t, src.Get().Naming.Apps, map[string]string{"crm": "{app}-{scope}-{key}"}, "no rule of its own")
+}
