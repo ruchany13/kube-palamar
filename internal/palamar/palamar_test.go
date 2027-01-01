@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ruchany13/kube-palamar/internal/core/eso"
 	"github.com/ruchany13/kube-palamar/internal/core/server"
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
 )
@@ -257,6 +258,33 @@ func TestSettingsCreateAndEdit(t *testing.T) {
 	}
 }
 
+func TestSettingsKeepNaming(t *testing.T) {
+	e := newEnv(t)
+	const file = `products: {shop: {environments: {test: {vault: kv-shop-test-01}}}}
+naming: {shared_scope: shared, groups: [{prefix: infra, label: Infra}]}
+`
+	if err := os.WriteFile(e.store.File(), []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st := decode[settingsResp](t, e.do("GET", "/_palamar/api/settings", "", api))
+	put := func(config any) settingsResp {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"sha": st.SHA, "config": config})
+		return decode[settingsResp](t, e.do("PUT", "/_palamar/api/settings", string(body), api))
+	}
+	check := func(what string) {
+		t.Helper()
+		if n := st.Config.Naming; n == nil || n.SharedScope != "shared" || len(n.Groups) != 1 || n.Groups[0].Prefix != "infra" {
+			t.Fatalf("%s: %+v", what, n)
+		}
+	}
+	check("read")
+	st = put(st.Config)
+	check("saved as it was loaded")
+	st = put(map[string]any{"products": st.Config.Products}) // e.g. a page from before naming
+	check("saved without it")
+}
+
 func TestSettingsKeepPortAndUpgradePostgres(t *testing.T) {
 	e := newEnv(t)
 	if err := os.WriteFile(e.store.File(), []byte(`port: 9000
@@ -338,6 +366,14 @@ func TestSeedFromToolFiles(t *testing.T) {
 	// an empty pgp.yaml is skipped, not an error.
 	if _, err := Seed(shared.KVMView{}, shared.PGPView{}, shared.Helmfile{}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSeedTakesKVMsNaming(t *testing.T) {
+	n := &eso.Naming{SharedScope: "shared"}
+	c, err := Seed(shared.KVMView{Naming: n}, shared.PGPView{}, shared.Helmfile{})
+	if err != nil || c.Naming == nil || c.Naming.SharedScope != "shared" {
+		t.Fatalf("%+v %v", c.Naming, err)
 	}
 }
 
