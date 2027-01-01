@@ -68,7 +68,9 @@ type Config struct {
 	shared.Features `yaml:",inline"`  // what kvm shows
 	// ProdEnvs names the production environment of a vault, from the shared file.
 	ProdEnvs map[string]string `yaml:"-"`
-	Naming   *eso.Naming       `yaml:"naming"` // how secret names are read; nil: the defaults
+	// PGPEnvs are those in which pgp goes by the same mark.
+	PGPEnvs map[string]string `yaml:"-"`
+	Naming  *eso.Naming       `yaml:"naming"` // how secret names are read; nil: the defaults
 }
 
 // UnmarshalYAML reads kvm.yaml.

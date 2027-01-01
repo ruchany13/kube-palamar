@@ -417,7 +417,7 @@ func settingsState(store SettingsStore, legacy string) (any, error) {
 	}
 	_, legacyErr := os.Stat(legacy)
 	return map[string]any{"file": fileOf(store), "sha": sha, "exists": sha != "", "config": toSettingsJSON(store.Get()),
-		"shared": usesShared(store), "prod_envs": store.Get().ProdEnvs,
+		"shared": usesShared(store), "prod_envs": store.Get().ProdEnvs, "pgp_envs": store.Get().PGPEnvs,
 		"legacy": map[string]any{"path": legacy, "found": legacyErr == nil}}, nil
 }
 

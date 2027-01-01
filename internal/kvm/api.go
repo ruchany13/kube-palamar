@@ -198,8 +198,11 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 				if m != markTest && m != markProd {
 					return invalid("A vault is test or prod.")
 				}
-				if env := c.ProdEnvs[vault]; env != "" && m == markTest {
-					return prodEnvError(vault, env)
+				if m == markTest {
+					if err := c.confirmTest(vault, r.Header.Get("X-KVM-Confirm")); err != nil {
+						return err
+					}
+					delete(c.ProdEnvs, vault)
 				}
 				is := func(v string) bool { return v == vault }
 				c.ProdVaults, c.NonProdVaults = slices.DeleteFunc(c.ProdVaults, is), slices.DeleteFunc(c.NonProdVaults, is)
@@ -306,6 +309,11 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 			return nil, err
 		}
 		body.Config.ProdConfirmation = nil // has its own question
+		for _, vault := range body.Config.NonProdVaults {
+			if err := cfg().confirmTest(vault, r.Header.Get("X-KVM-Confirm")); err != nil {
+				return nil, err
+			}
+		}
 		if err := store.Save(body.Config.config(), body.SHA); err != nil {
 			return nil, err
 		}

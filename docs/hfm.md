@@ -44,8 +44,8 @@ that is set counts:
 
 **hfm never uses the context that kubectl has selected at the moment.** An environment with an installed release
 that has no context is an error, "kube context not found": hfm names the releases, hides the environment and
-runs nothing there, while the others keep working. If no environment has one, hfm does not start and its card in
-palamar shows the error.
+runs nothing there, while the others keep working. If no environment has one, hfm shows the error
+instead of the releases.
 
 Often the context comes from an environment value. The value's name (`cluster` here) is up to you:
 
@@ -254,6 +254,9 @@ You can turn the question off at the bottom of the same list. hfm then shows a r
 
 ## Configuration
 
+Press **Settings** at the top of hfm to enter the path of your Helmfile and how many diffs run at once. When hfm does
+not know your Helmfile yet, it asks for the path when you open it.
+
 Everything is optional. `~/.config/palamar/hfm.yaml`:
 
 ```yaml
@@ -263,8 +266,7 @@ concurrency: 8                                    # parallel diff runs
 hosts: [hfm.mybox.internal]                       # extra host names for the UI
 ```
 
-`file` and `concurrency` can also be written under `helmfile:` in the shared `palamar.yaml`, where the
-**Shared settings** page edits them; it comes before `hfm.yaml`. `--concurrency` wins over both files. What you
+`file` and `concurrency` can also be written under `helmfile:` in the shared `palamar.yaml`; it comes before `hfm.yaml`. `--concurrency` wins over both files. What you
 choose on hfm's page is saved under `helmfile:` in `palamar.yaml`, or in `hfm.yaml` when there is no
 `palamar.yaml`. Only that one file counts, and if it cannot be read, everything is production. If you installed the hfm service with an earlier version, run `hfm service install` again: the old one
 was started with a fixed `--concurrency`.
@@ -274,12 +276,12 @@ The helmfile is found in this order: `--file`, `$HFM_FILE`, `helmfile.file` in t
 `helmfile.yaml.gotmpl`, `helmfile.yaml`, `helmfile.yml`, then `helmfile.yaml.tmpl` in the current
 directory. **Reload** re-resolves a path from settings, so you can switch helmfiles without restarting.
 A path passed with
-`--file`, `$HFM_FILE`, or discovered in the working directory remains fixed; restart hfm to change it.
+`--file` or `$HFM_FILE` stays; restart hfm to change it.
 
 ## Troubleshooting
 
 - **The page doesn't load and the log keeps repeating an error:** run `hfm logs`. If no environment
-  renders at all, hfm cannot start; run `helmfile -e <env> build` in a terminal to see the full error.
+  renders at all, hfm shows no releases; run `helmfile -e <env> build` in a terminal to see the full error.
 - **"cluster unreachable: <context>":** the cluster's API server didn't answer within 5 seconds: a VPN
   is off, the cluster is stopped, or the address in your kubeconfig is wrong. `kubectl --context <name>
   get ns` shows the error. A context that doesn't exist on this machine, or that you aren't logged in

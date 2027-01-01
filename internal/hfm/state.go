@@ -570,10 +570,13 @@ type HelmfileState struct {
 	path string
 	// PathProvider, when set, is asked for the file on every Load (Reload picks up a changed config).
 	PathProvider func() string
-	Runner       run.Runner
+	// PathFixed: the path comes from --file or HFM_FILE, so the one in the settings is not used.
+	PathFixed bool
+	Runner    run.Runner
 	// Settings has the user's choices. nil: every environment is production.
 	Settings *Settings
 	snap     *Snapshot
+	problem  error // why there is no snapshot yet
 }
 
 func NewState(path string, runner run.Runner) *HelmfileState {
@@ -581,6 +584,9 @@ func NewState(path string, runner run.Runner) *HelmfileState {
 }
 
 func absPath(p string) string {
+	if p == "" {
+		return ""
+	}
 	if a, err := filepath.Abs(p); err == nil {
 		p = a
 	}
@@ -603,6 +609,17 @@ func (s *HelmfileState) Helmfile(env string, args ...string) []string {
 }
 
 func (s *HelmfileState) Load() (*Snapshot, error) {
+	snap, err := s.loadNext()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.problem = nil
+	if s.snap == nil {
+		s.problem = err
+	}
+	return snap, err
+}
+
+func (s *HelmfileState) loadNext() (*Snapshot, error) {
 	if s.PathProvider != nil {
 		next := absPath(s.PathProvider())
 		s.mu.Lock()
@@ -613,7 +630,9 @@ func (s *HelmfileState) Load() (*Snapshot, error) {
 			snap, err := s.load()
 			if err != nil {
 				s.mu.Lock()
-				s.path = old // keep serving the file the current snapshot came from
+				if s.snap != nil {
+					s.path = old // keep serving the file the current snapshot came from
+				}
 				s.mu.Unlock()
 			}
 			return snap, err
@@ -660,6 +679,9 @@ func (s *Snapshot) unchanged(r *Run, b *envBuild) error {
 
 func (s *HelmfileState) load() (*Snapshot, error) {
 	path := s.Path()
+	if path == "" {
+		return nil, StateError("hfm does not know your Helmfile yet.")
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, StateError("Helmfile not found: %s", path)
@@ -889,8 +911,11 @@ func (s *HelmfileState) buildDefinitions(snap *Snapshot) ([]*Definition, error) 
 
 func (s *HelmfileState) Current() (*Snapshot, error) {
 	s.mu.Lock()
-	snap := s.snap
+	snap, problem := s.snap, s.problem
 	s.mu.Unlock()
+	if problem != nil {
+		return nil, problem // until Reload
+	}
 	if snap == nil {
 		return s.Load()
 	}
@@ -949,9 +974,14 @@ func (s *HelmfileState) VerifySelector(r *Rendered, selector string) error {
 }
 
 func (s *HelmfileState) Public() (map[string]any, error) {
+	settings := s.Settings.public()
+	settings["fixed"] = s.PathFixed
+	out := map[string]any{"settings": settings, "prod_confirmation": s.Settings.prodConfirmation(), "problem": nil}
 	snap, err := s.Current()
-	if err != nil {
-		return nil, err
+	if err != nil { // the page shows why, and asks for the file
+		out["problem"], out["file"], out["loaded_at"] = err.Error(), s.Path(), nil
+		out["envs"], out["definitions"], out["failed_envs"] = []any{}, []any{}, []any{}
+		return out, nil
 	}
 	envs := make([]map[string]any, 0, len(snap.EnvNames))
 	for _, n := range snap.EnvNames {
@@ -967,8 +997,8 @@ func (s *HelmfileState) Public() (map[string]any, error) {
 	if failed == nil {
 		failed = []EnvFailure{}
 	}
-	return map[string]any{"file": snap.Path, "loaded_at": snap.LoadedAt, "envs": envs, "definitions": snap.Definitions,
-		"failed_envs": failed, "settings": s.Settings.public(), "prod_confirmation": s.Settings.prodConfirmation()}, nil
+	out["file"], out["loaded_at"], out["envs"], out["definitions"], out["failed_envs"] = snap.Path, snap.LoadedAt, envs, snap.Definitions, failed
+	return out, nil
 }
 
 // contexts are the kube contexts the installed releases go to, sorted.

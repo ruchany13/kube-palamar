@@ -348,7 +348,7 @@ func (s *Server) notReady(w http.ResponseWriter, r *http.Request, m *mount, stat
 		fmt.Fprintf(&b, `<p class="muted">Starting… (%ds). This page reloads by itself.</p>`, int(time.Since(m.since).Seconds()))
 	default:
 		b.WriteString(`<p>It could not start:</p><pre class="box err-text">` + html.EscapeString(msg) + `</pre>`)
-		b.WriteString(`<p class="muted">Fix the settings (<a href="/#settings">Settings</a>) or the tool's own file, then press Retry on the <a href="/">portal</a>.</p>`)
+		b.WriteString(`<p class="muted">Fix this, then press Retry on the <a href="/">portal</a>.</p>`)
 	}
 	b.WriteString(end)
 	w.WriteHeader(http.StatusServiceUnavailable)

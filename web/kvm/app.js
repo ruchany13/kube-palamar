@@ -179,10 +179,16 @@ function showVault() {
 }
 
 // ---- test or production? --------------------------------------------------
-const seg = (name, value, pick, locked = false) => h("div", { class: "seg", role: "radiogroup", "aria-label": name },
-  [["test", T("Test")], ["prod", T("Prod")]].map(([v, text]) => h("label", { class: v + (value === v ? " on" : "") + (locked ? " locked" : "") },
-    h("input", { type: "radio", name: `mark-${name}`, checked: value === v, disabled: locked, onchange: () => pick(v) }), text)));
-const lockedNote = (env) => T`${env} is marked as production on the Shared settings page.`;
+const seg = (name, value, pick) => h("div", { class: "seg", role: "radiogroup", "aria-label": name },
+  [["test", T("Test")], ["prod", T("Prod")]].map(([v, text]) => h("label", { class: v + (value === v ? " on" : "") },
+    h("input", { type: "radio", name: `mark-${name}`, checked: value === v, onchange: () => pick(v) }), text)));
+const prodNote = (env) => T`${env} is marked as production.`;
+
+// pgp goes by the same mark in envs ("shop/prod, crm/prod"): returns what was typed, "" when there is nothing to
+// ask, null after Cancel. The server checks it.
+const askForPGP = async (vault, envs) => (!envs ? "" : (await confirmDialog({ title: T`Mark ${vault} as test?`, prod: false, require: vault, okText: T("Mark as test"),
+  body: [h("p", {}, T`pgp uses this mark too: ${envs}. It will also count as test there, so pgp changes its databases without asking for the environment's name.`),
+    h("p", { class: "muted" }, T("If you choose Prod here again later, also tick prod in pgp's Settings. An environment called prod always stays production in pgp."))] })) && vault);
 
 function renderMark() {
   const m = S.data?.mark, pill = $("#vault-mark"), box = $("#vault-ask");
@@ -201,15 +207,18 @@ function renderMark() {
       ? T("In a production vault kvm asks you to type the vault's name before it changes anything.")
       : T("kvm shows production vaults in red. It does not ask before a change, because protection is off.")),
     error ? h("div", { class: "note err" }, T`kvm cannot read ${S.state.file}, so every vault counts as production. Fix the file, then press Refresh.`, h("pre", {}, error)) : null,
-    h("div", { class: "row" }, seg(S.vault.name, value, (v) => { S.markPick = v; renderMark(); }, !!m.env),
-      h("button", { class: "btn primary", disabled: !!error || !!m.env, onclick: () => saveMark(value) }, T("Save")),
+    h("div", { class: "row" }, seg(S.vault.name, value, (v) => { S.markPick = v; renderMark(); }),
+      h("button", { class: "btn primary", disabled: !!error, onclick: () => saveMark(value) }, T("Save")),
       m.state !== "new" ? h("button", { class: "btn", onclick: () => { S.ask = false; S.markPick = null; renderMark(); } }, T("Close")) : null,
-      h("span", { class: "muted small" }, m.env ? lockedNote(m.env) : m.state === "new" ? T("Until you save, it counts as production.") : null)));
+      h("span", { class: "muted small" }, m.env ? prodNote(m.env) : m.state === "new" ? T("Until you save, it counts as production.") : null)));
 }
 
 async function saveMark(value) {
+  const vault = S.vault.name;
+  const confirm = value === "test" ? await askForPGP(vault, S.data.mark.pgp) : "";
+  if (confirm === null) return;
   try {
-    S.state = await api("PUT", "/api/vault-marks", { vaults: { [S.vault.name]: value } });
+    S.state = await api("PUT", "/api/vault-marks", { vaults: { [vault]: value } }, { confirm });
     S.ask = false; S.markPick = null;
     await loadSecrets(false);
     toast(T("Saved. Click Test or Prod next to the vault's name to change it."));
@@ -1263,8 +1272,11 @@ function renderSettings() {
   names.delete("");
   const markRow = (vault) => {
     const env = st.prod_envs?.[vault];
-    const value = env || d.prod_vaults.includes(vault) ? "prod" : d.non_prod_vaults.includes(vault) ? "test" : null;
-    const pick = (v) => {
+    const value = d.prod_vaults.includes(vault) ? "prod" : d.non_prod_vaults.includes(vault) ? "test" : null;
+    const pick = async (v) => {
+      const typed = v === "test" ? await askForPGP(vault, st.pgp_envs?.[vault]) : "";
+      if (typed === null) return rerender();
+      if (typed) (st.confirmed ||= []).push(typed);
       const without = (list) => list.filter((x) => x !== vault);
       d.prod_vaults = v === "prod" ? [...without(d.prod_vaults), vault] : without(d.prod_vaults);
       d.non_prod_vaults = v === "test" ? [...without(d.non_prod_vaults), vault] : without(d.non_prod_vaults);
@@ -1272,8 +1284,9 @@ function renderSettings() {
     };
     return h("div", { class: "mark-row" },
       h("div", {}, h("div", { class: "mono" }, vault),
-        env || !value ? h("div", { class: "muted small" }, env ? lockedNote(env) : T("not chosen yet, counts as production")) : null),
-      seg(vault, value, pick, !!env));
+        !value ? h("div", { class: "muted small" }, T("not chosen yet, counts as production"))
+          : env && value === "prod" ? h("div", { class: "muted small" }, prodNote(env)) : null),
+      seg(vault, value, pick));
   };
   const protection = S.state.prod_confirmation
     ? [h("span", { class: "muted" }, T("kvm asks for the vault's name before it changes a production vault.")),
@@ -1373,7 +1386,7 @@ async function saveSettings() {
     kube_contexts: Object.fromEntries(Object.entries(d.kube_contexts).filter(([v, c]) => v || c)),
     filters: d.filters && d.filters.filter((f) => f.match || f.label) };
   try {
-    const st = await api("PUT", "/api/settings", { sha: S.set.sha, config: body });
+    const st = await api("PUT", "/api/settings", { sha: S.set.sha, config: body }, { confirm: S.set.confirmed?.join(",") });
     S.set = { ...st, saved: clone(st.config), draft: clone(st.config) };
     S.cmpApps = []; // the comparison and the create dialog read the new mapping
     S.state = await api("GET", "/api/state");

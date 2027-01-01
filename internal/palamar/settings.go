@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ruchany13/kube-palamar/internal/core/cli"
 	"github.com/ruchany13/kube-palamar/internal/core/config"
 	"github.com/ruchany13/kube-palamar/internal/core/server"
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
@@ -19,6 +20,7 @@ type settingsState struct {
 	Config       shared.Config `json:"config"`
 	LegacyPath   string        `json:"legacy_path"`
 	LegacyExists bool          `json:"legacy_exists"`
+	Version      string        `json:"version"`
 }
 
 func (set Settings) legacy() string {
@@ -38,7 +40,7 @@ func (set Settings) state() (any, error) {
 	c.Port, c.Hosts = 0, nil
 	legacy := set.legacy()
 	_, lerr := os.Stat(legacy)
-	return settingsState{File: set.Store.File(), Exists: exists, SHA: sha, Config: c, LegacyPath: legacy, LegacyExists: lerr == nil}, nil
+	return settingsState{File: set.Store.File(), Exists: exists, SHA: sha, Config: c, LegacyPath: legacy, LegacyExists: lerr == nil, Version: cli.Version}, nil
 }
 
 // checkTools rejects tool names palamar does not have; known is palamar's tools in order.
@@ -81,16 +83,6 @@ func (set Settings) routes(mux *http.ServeMux, known []string) {
 			return nil, err
 		}
 		return set.state()
-	}))
-	mux.Handle("GET /_palamar/api/settings/seed", server.Handler(500, func(*http.Request) (any, error) {
-		if set.Seed == nil {
-			return map[string]any{"config": shared.Config{}}, nil
-		}
-		c, err := set.Seed()
-		if err != nil {
-			return nil, server.BadRequest("%v", err)
-		}
-		return map[string]any{"config": c}, nil
 	}))
 	mux.Handle("GET /_palamar/api/settings/legacy", server.Handler(500, func(*http.Request) (any, error) {
 		path := set.legacy()

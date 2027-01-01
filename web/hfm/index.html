@@ -18,6 +18,7 @@
     <div class="spacer"></div>
     <span class="muted mono file" id="file"></span>
     <button class="btn sm" id="env-open">Environments</button>
+    <button class="btn sm" id="set-open" data-icon="gear">Settings</button>
     <button class="btn sm" id="reload" data-icon="sync" title="Reload Helmfile (helmfile build) and rescan clusters">Reload</button>
   </header>
 
@@ -34,6 +35,7 @@
         <span class="muted small" id="live-at"></span>
         <button class="btn sm" id="live-refresh" title="Runs helmfile diff for every active installation (read-only); releases with changes are marked out of sync. Also refreshes deployed versions (helm list) for Updates.">Rescan clusters</button>
       </div>
+      <section class="card ask env-setup" id="settings" hidden></section>
       <section class="card ask env-setup" id="env-setup" hidden></section>
       <div class="note env-failures" id="env-failures" hidden></div>
       <div class="bulk-bar action-panel" id="action-panel" hidden></div>

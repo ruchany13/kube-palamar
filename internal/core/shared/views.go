@@ -29,8 +29,10 @@ type KVMView struct {
 	KubeContexts  map[string]string
 	Naming        *eso.Naming // nil: no section; ApplyKVM then leaves the file's alone
 	Features      Features    // the same for what is nil in it
-	// ProdEnvs names the production environment of a vault (shop/prod). kvm only reads it: pgp uses the flag too.
+	// ProdEnvs names the production environment of a vault (shop/prod); ApplyKVM leaves the flags alone, see ClearProd.
 	ProdEnvs map[string]string
+	// PGPEnvs names all production environments of a vault in which pgp goes by the flag too (shop/prod, crm/prod).
+	PGPEnvs map[string]string
 }
 
 // envContexts maps a vault to the kube context of its environments when they agree on exactly one.
@@ -70,6 +72,36 @@ func (c Config) prodEnvs() (vaults []string, envs map[string]string) {
 	return vaults, envs
 }
 
+// pgpEnvs maps a vault to its production environments in which pgp works: it is on, and the environment has a
+// PostgreSQL server or the product has services.
+func (c Config) pgpEnvs() map[string]string {
+	out := map[string]string{}
+	for _, p := range c.Products {
+		for _, e := range p.Envs {
+			if e.Prod && e.Vault != "" && c.ToolOn("pgp") && (e.Postgres != "" || len(e.PostgresServers) > 0 || len(p.Services()) > 0) {
+				if out[e.Vault] != "" {
+					out[e.Vault] += ", "
+				}
+				out[e.Vault] += p.Name + "/" + e.Name
+			}
+		}
+	}
+	return out
+}
+
+// ClearProd takes the production flag off the environments that have one of vaults, and had it in was too: an
+// environment that only now moves to a test vault stays production.
+func (c *Config) ClearProd(vaults []string, was Products) {
+	for _, p := range c.Products {
+		old, _ := was.Find(p.Name)
+		for i := range p.Envs {
+			if before, ok := old.Envs.Find(p.Envs[i].Name); ok && before.Vault == p.Envs[i].Vault && contains(vaults, before.Vault) {
+				p.Envs[i].Prod = false
+			}
+		}
+	}
+}
+
 // KVM derives kvm's settings: vaults of prod environments are production vaults, and a vault whose
 // environments name one kube context gets it (a vault read from several is left to kvm's discovery).
 func (c Config) KVM() KVMView {
@@ -87,7 +119,7 @@ func (c Config) KVM() KVMView {
 		}
 	}
 	vaults, envs := c.prodEnvs()
-	v.ProdEnvs = envs
+	v.ProdEnvs, v.PGPEnvs = envs, c.pgpEnvs()
 	for _, vault := range vaults {
 		if !contains(v.ProdVaults, vault) {
 			v.ProdVaults = append(v.ProdVaults, vault)
