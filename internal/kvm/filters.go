@@ -123,6 +123,19 @@ func Presets(conv *eso.Convention, saved []shared.Filter, names []string) []Pres
 		})
 	}
 	var beginnings []Preset
+	// An app of the settings whose names kvm cannot read yet: what starts with its name.
+	if conv != nil {
+		for _, app := range conv.KnownApps() {
+			if slices.ContainsFunc(found, func(p Preset) bool { return p.App == app }) {
+				continue
+			}
+			if p := patternPreset(shared.Filter{Match: app + "-*"}, rest); p.Count > 0 {
+				p.Label, p.Found = app, true
+				beginnings = append(beginnings, p)
+				rest = slices.DeleteFunc(rest, func(n string) bool { return strings.HasPrefix(n, app+"-") })
+			}
+		}
+	}
 	for _, m := range FoundFilters(rest, len(names)) {
 		p := patternPreset(shared.Filter{Match: m}, names)
 		p.Label, p.Found = strings.TrimRight(m, "-*"), true
@@ -167,17 +180,20 @@ func Presets(conv *eso.Convention, saved []shared.Filter, names []string) []Pres
 func DiscoverPresets(conv eso.Convention, names []string) []Preset {
 	groups, apps, other := map[string]int{}, map[string]*Preset{}, 0
 	for _, n := range names {
-		if g, ok := conv.GroupOf(n); ok {
-			groups[g.Prefix]++
-		} else if p := conv.Parse(n); p.Kind == eso.KindApp {
+		if p := conv.Parse(n); p.Kind == eso.KindApp {
 			id := *p.Prefix
 			if apps[id] == nil {
 				apps[id] = &Preset{Kind: p.Kind, ID: id, Label: id, App: p.App, Env: p.Env, Found: true}
-				if conv.DefaultLayout() { // also lists names that only start like the app's
-					apps[id].Regex, apps[id].Match = startsWith(id), id+"--*"
+				if start, ok := conv.Start(p.App, p.Env); ok {
+					apps[id].Match = start + "*"
+				}
+				if conv.DefaultLayout(p.App) { // also lists names that only start like the app's
+					apps[id].Regex = startsWith(id)
 				}
 			}
 			apps[id].Count++
+		} else if g, ok := conv.GroupOf(n); ok {
+			groups[g.Prefix]++
 		} else {
 			other++
 		}

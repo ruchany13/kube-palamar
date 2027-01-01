@@ -121,7 +121,7 @@ adları şöyle okur:
 
 Uymayan adların sıradan filtre düğmeleri kalır. Her uygulama ve ortam için bir düğme, servis için bir sütun ve hangi değerin hangisinin yerine geçtiği bilgisi gelir.
 **+ Yeni secret** adı parçalarından kurar ve onu birkaç ortamda aynı anda, her birinde ayrı değerle oluşturabilir. Geri
-okuyamayacağı bir adı kabul etmez. Başka adlar için **Tam adı kendim yazayım** bağlantısı vardır.
+okuyamayacağı bir adı kabul etmez. Başka adlar için formun üstünde **Ortam ve scope dışında ekle** vardır.
 
 Birden fazla ortam ve karşılaştırma için her ortamın hangi vault'u kullandığını aynı sayfada belirtin.
 
@@ -148,12 +148,20 @@ da yazabilirsiniz. Altında, kvm'nin o vault'taki adları nasıl okuyacağını 
 Ortam ve servis olmayabilir, `shop--Key` adındaki gibi. Adlarda ortam yoksa kvm onu vault'tan anlar; bu yüzden bir
 uygulamanın iki ortamı aynı vault'u kullanamaz. Seçim belirsizse kvm nedenini söyler ve kaydetmez.
 
+Her uygulamanın kendi adlandırması olabilir: seçiminizi **Yalnızca** o uygulamaya ya da bütün uygulamalara uygulayın.
+Uygulama listesindeki **Değiştir…** aynı soruyu tek bir uygulama için açar; adlarını henüz okuyamadığı bir uygulama
+eklediğinizde kvm bunu kendiliğinden sorar. Cevaplayana kadar, adı uygulamanın adıyla başlayan secret'lar için bir filtre
+düğmesi çıkar.
+
 kvm cevabı `palamar.yaml` (ya da `kvm.yaml`) dosyasının `naming:` bölümünde saklar; bunu elle de yazabilirsiniz:
 
 ```yaml
 naming:
   template: "{app}-{env}--{scope}--{key}"
   regex: ""
+  apps:                          # adları farklı kurulan uygulamalar
+    blog: "{app}--{scope}--{key}"
+    crm: "{app}-{scope}-{key}"
   shared_scope: common
   groups: []                     # ör. [{prefix: platform, label: Infra}]
 ```
@@ -176,7 +184,7 @@ uyuşmayan bir regex, Key Vault'un 127 karakter sınırını aşan bir ad, iki k
 uygulamanın ön ekine benzeyen `shop-test` gibi bir grup kabul edilmez. Bölüm hatalıysa kvm
 secret'lar yerine nedenini gösterir.
 
-`template` ya da `regex` ayarlıyken pgp henüz Key Vault'a yazamaz; başka adlar kullanmak yerine bunu söyler.
+Adları alışılmış düzende kurulmayan bir ürün için pgp henüz Key Vault'a yazamaz; başka adlar kullanmak yerine bunu söyler.
 
 ## Ayar dosyası
 

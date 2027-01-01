@@ -23,7 +23,7 @@ func sp(s string) *string { return &s }
 func Related(conv eso.Convention, name string, all map[string]bool) map[string]any {
 	p := conv.Parse(name)
 	out := map[string]any{"overrides": nil, "overridden_by": []string{}}
-	if p.Kind != eso.KindApp || !conv.Has("scope") {
+	if p.Kind != eso.KindApp || !conv.Has(p.App, "scope") {
 		return out
 	}
 	by := []string{}

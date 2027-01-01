@@ -134,6 +134,9 @@ body { display: flex; flex-direction: column; }
 
 .modal.wide { width: 820px; }
 .pieces { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
+.for-whom { display: flex; gap: 18px; flex-wrap: wrap; margin: 0 0 14px; }
+.mode-tabs { width: fit-content; max-width: 100%; margin-bottom: 12px; }
+.app-names .mono { font-size: 12px; overflow-wrap: anywhere; }
 .piece { display: flex; flex-direction: column; gap: 6px; }
 .piece .mono { font-size: 14px; } .piece.joined { opacity: .6; } .piece select { width: auto; }
 .naming-preview table { width: 100%; border-collapse: collapse; }

@@ -114,7 +114,7 @@ kvm then reads the names as:
 
 Names that do not fit keep their ordinary filter buttons. You get a button for each app and environment, a column for the service, and a note on which value overrides which.
 **+ New secret** builds the name from its parts and can create it in several environments at once, each with its own
-value. It refuses a name it could not read back. **Type the full name myself** is there for other names.
+value. It refuses a name it could not read back. **Outside environments and scopes** at the top of the form is for any other name.
 
 For several environments and for the comparison, tell kvm which vault each environment uses, on the same page.
 
@@ -141,12 +141,19 @@ you see how kvm would then read names of that vault.
 The environment and the service may be missing, as in `shop--Key`. Without an environment in the names, kvm takes it from
 the vault, so two environments of an app cannot share one. If a choice is not clear, kvm says why and does not save it.
 
+Each app can have names of its own: choose **Only** that app or every app. In the list of apps, **Change…** opens the same
+question for one app, and kvm asks it by itself when you add an app whose names it cannot read yet. Until you answer, the
+app gets a filter button for the names that start with its name.
+
 kvm keeps the answer in the `naming:` section of `palamar.yaml` (or `kvm.yaml`), which you can also write by hand:
 
 ```yaml
 naming:
   template: "{app}-{env}--{scope}--{key}"
   regex: ""
+  apps:                          # apps with names of their own
+    blog: "{app}--{scope}--{key}"
+    crm: "{app}-{scope}-{key}"
   shared_scope: common
   groups: []                     # e.g. [{prefix: platform, label: Infra}]
 ```
@@ -169,7 +176,8 @@ for your apps and environments, a name over Key Vault's 127 characters, a group 
 as `shop-test` that looks like an app's prefix. If the section is wrong, kvm shows the reason instead of the
 secrets.
 
-pgp cannot write to Key Vault yet when `template` or `regex` is set; it says so instead of using other names.
+pgp cannot write to Key Vault yet for a product whose names are not built the usual way; it says so instead of using
+other names.
 
 ## Settings file
 

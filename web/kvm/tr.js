@@ -266,8 +266,6 @@
   "Change the button {0}": "{0} düğmesini değiştir",
   "Find in cluster": "Kümede bul",
   ".NET key: {0}": ".NET key'i: {0}",
-  "Build the name from its parts": "Adı parçalarından kur",
-  "Type the full name myself": "Tam adı kendim yazayım",
   "Several clusters read this vault. Which one should kvm look in? It remembers your answer.": "Bu vault'u birden fazla cluster okuyor. kvm hangisine baksın? Cevabınızı hatırlar.",
   "Look here": "Buraya bak",
   "Nothing in {0} reads this secret.": "{0} içinde bu secret'ı okuyan bir şey yok.",
@@ -325,5 +323,14 @@
   "Show kvm how your names are built…": "Adlarınızın nasıl kurulduğunu gösterin…",
   "%s/%s from your settings does not fit names like this.": "Ayarlarınızdaki {0}/{1} böyle adlara uymuyor.",
   "This does not go with the rest of naming: in your settings file.": "Bu, ayar dosyanızdaki naming: bölümünün geri kalanıyla uyuşmuyor.",
-  "Your settings file reads the names with a regex. Saving this replaces it.": "Ayar dosyanız adları bir regex ile okuyor. Bunu kaydetmek onun yerine geçer."
+  "Your settings file reads the names with a regex. Saving this replaces it.": "Ayar dosyanız adları bir regex ile okuyor. Bunu kaydetmek onun yerine geçer.",
+  "By app and environment": "Uygulama ve ortama göre",
+  "Outside environments and scopes": "Ortam ve scope dışında ekle",
+  "Only {0}": "Yalnızca {0}",
+  "Every app that has no names of its own": "Kendi kuralı olmayan bütün uygulamalar",
+  "How are the secret names of {0} built?": "{0} uygulamasının secret adları nasıl kuruluyor?",
+  "Names: ": "Adlar: ",
+  "Change…": "Değiştir…",
+  "as the settings file says": "ayar dosyasında yazdığı gibi",
+  "service": "servis"
 });

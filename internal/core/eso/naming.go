@@ -2,6 +2,9 @@ package eso
 
 import (
 	"fmt"
+	"maps"
+	"slices"
+	"sort"
 	"strings"
 )
 
@@ -33,15 +36,17 @@ type Group struct {
 // called app, env, scope and key, only changes how they are read. Without groups no prefix is special. Use
 // Resolve to work with names.
 type Naming struct {
-	Template    string  `yaml:"template,omitempty" json:"template"`
-	Regex       string  `yaml:"regex,omitempty" json:"regex"`
-	SharedScope string  `yaml:"shared_scope,omitempty" json:"shared_scope"`
-	Groups      []Group `yaml:"groups,omitempty" json:"groups"` // nil: not written; there are none
+	Template    string `yaml:"template,omitempty" json:"template"`
+	Regex       string `yaml:"regex,omitempty" json:"regex"`
+	SharedScope string `yaml:"shared_scope,omitempty" json:"shared_scope"`
+	// Apps are the templates of apps whose names are built differently from Template.
+	Apps   map[string]string `yaml:"apps,omitempty" json:"apps,omitempty"`
+	Groups []Group           `yaml:"groups,omitempty" json:"groups"` // nil: not written; there are none
 }
 
 // IsZero: nothing is set, so the section is left out of the file. An empty list of groups is a setting.
 func (n Naming) IsZero() bool {
-	return n.Template == "" && n.Regex == "" && n.SharedScope == "" && n.Groups == nil
+	return n.Template == "" && n.Regex == "" && n.SharedScope == "" && len(n.Apps) == 0 && n.Groups == nil
 }
 
 // MarshalYAML keeps `groups: []`, which omitempty would drop.
@@ -51,11 +56,12 @@ func (n Naming) MarshalYAML() (any, error) {
 		return plain(n), nil
 	}
 	return struct {
-		Template    string  `yaml:"template,omitempty"`
-		Regex       string  `yaml:"regex,omitempty"`
-		SharedScope string  `yaml:"shared_scope,omitempty"`
-		Groups      []Group `yaml:"groups"`
-	}{n.Template, n.Regex, n.SharedScope, n.Groups}, nil
+		Template    string            `yaml:"template,omitempty"`
+		Regex       string            `yaml:"regex,omitempty"`
+		SharedScope string            `yaml:"shared_scope,omitempty"`
+		Apps        map[string]string `yaml:"apps,omitempty"`
+		Groups      []Group           `yaml:"groups"`
+	}{n.Template, n.Regex, n.SharedScope, n.Apps, n.Groups}, nil
 }
 
 // Clone copies n; nil stays nil.
@@ -64,6 +70,7 @@ func (n *Naming) Clone() *Naming {
 		return nil
 	}
 	out := *n
+	out.Apps = maps.Clone(n.Apps)
 	if n.Groups != nil {
 		out.Groups = append([]Group{}, n.Groups...)
 	}
@@ -83,8 +90,8 @@ func (n *Naming) Check(targets []AppEnv) error {
 	envs := map[[2]string]string{}
 	for _, t := range targets {
 		at := [2]string{t.App, t.Vault}
-		if other, ok := envs[at]; ok && t.Vault != "" && !c.Has("env") {
-			return fmt.Errorf("Your secret names do not say the environment, so %s and %s of %s cannot share the vault %s: both would use the same names.", other, t.Env, t.App, t.Vault)
+		if other, ok := envs[at]; ok && t.Vault != "" && !c.Has(t.App, "env") {
+			return fmt.Errorf("These secret names do not say the environment, so %s and %s of %s cannot share the vault %s: both would use the same names.", other, t.Env, t.App, t.Vault)
 		}
 		envs[at] = t.Env
 		if _, err := c.AppSecret(t.App, t.Env, c.SharedScope, "ConnectionStrings--Default"); err != nil {
@@ -95,7 +102,7 @@ func (n *Naming) Check(targets []AppEnv) error {
 }
 
 func (c Convention) validate() error {
-	if c.Has("scope") && !c.layout.part["scope"].MatchString(c.SharedScope) || len(c.SharedScope) > maxPart {
+	if c.layout.has("scope") && !c.layout.part["scope"].MatchString(c.SharedScope) || len(c.SharedScope) > maxPart {
 		return fmt.Errorf("naming: shared_scope %q does not fit the template: lowercase letters and digits, and single dashes where the template allows them, at most 40 characters.", c.SharedScope)
 	}
 	seen := map[string]bool{}
@@ -139,22 +146,29 @@ type Convention struct {
 	Regex       string  `json:"regex"`
 	SharedScope string  `json:"shared_scope"`
 	Groups      []Group `json:"groups"`
-	layout      *layout
-	vault       *vault
+	// Apps are the templates of the apps with names of their own.
+	Apps   map[string]string `json:"apps,omitempty"`
+	layout *layout
+	own    []*layout // of Apps, the longest name first
+	vault  *vault
 }
 
 // vault is what the settings say about a vault: the environment each app has there.
 type vault struct {
 	envs  map[string]string // app -> env
 	known map[string]bool   // app/env of the settings
+	apps  []string          // the apps of the settings
 }
 
 // In is c for the names of one vault. It fills in the environment where the names do not say it. In a layout
 // with single dashes only the apps and environments of the settings count; anything could look like one.
 func (c Convention) In(name string, targets []AppEnv) Convention {
-	v := &vault{map[string]string{}, map[string]bool{}}
+	v := &vault{envs: map[string]string{}, known: map[string]bool{}}
 	for _, t := range targets {
 		v.known[t.App+"/"+t.Env] = true
+		if !slices.Contains(v.apps, t.App) {
+			v.apps = append(v.apps, t.App)
+		}
 		if t.Vault == name {
 			v.envs[t.App] = t.Env
 		}
@@ -163,8 +177,29 @@ func (c Convention) In(name string, targets []AppEnv) Convention {
 	return c
 }
 
-// Has reports whether the names say field: env or scope may be missing.
-func (c Convention) Has(field string) bool { return c.layout.has(field) }
+// layoutOf is how the names of an app are built.
+func (c Convention) layoutOf(app string) *layout {
+	for _, l := range c.own {
+		if l.app == app {
+			return l
+		}
+	}
+	return c.layout
+}
+
+// Has reports whether the names of an app say field: env or scope may be missing.
+func (c Convention) Has(app, field string) bool { return c.layoutOf(app).has(field) }
+
+// Apps of the settings; only in a convention from In.
+func (c Convention) KnownApps() []string {
+	if c.vault == nil {
+		return nil
+	}
+	return c.vault.apps
+}
+
+// Start is what the names of an app's environment begin with; false when something else comes first.
+func (c Convention) Start(app, env string) (string, bool) { return c.layoutOf(app).start(app, env) }
 
 // Default is the convention without a `naming:` section.
 func Default() Convention {
@@ -186,31 +221,49 @@ func (n *Naming) Resolve() (Convention, error) {
 		n = &Naming{}
 	}
 	c := Convention{Template: or(n.Template, DefaultTemplate), Regex: n.Regex, SharedScope: or(n.SharedScope, DefaultSharedScope),
-		Groups: append([]Group{}, n.Groups...)}
+		Apps: n.Apps, Groups: append([]Group{}, n.Groups...)}
 	for i := range c.Groups {
 		c.Groups[i].Label = or(c.Groups[i].Label, c.Groups[i].Prefix)
 	}
 	var err error
-	if c.layout, err = compileLayout(c.Template, c.Regex); err != nil {
+	if c.layout, err = compileLayout(c.Template, c.Regex, ""); err != nil {
 		return Convention{}, err
 	}
 	if err := c.validate(); err != nil {
 		return Convention{}, err
 	}
+	for app, t := range n.Apps {
+		if !ScopeRE.MatchString(app) || len(app) > maxPart {
+			return Convention{}, fmt.Errorf("naming: apps: %q cannot be an app's name: lowercase letters, digits and single dashes, at most 40 characters.", app)
+		}
+		l, err := compileLayout(t, "", app)
+		if err != nil {
+			return Convention{}, err
+		}
+		c.own = append(c.own, l)
+	}
+	sort.Slice(c.own, func(i, j int) bool {
+		a, b := c.own[i].app, c.own[j].app
+		return len(a) > len(b) || len(a) == len(b) && a < b
+	})
 	return c, nil
 }
 
-// DefaultLayout: names are laid out as `<app>-<env>--<scope>--<key>`.
-func (c Convention) DefaultLayout() bool { return c.Template == DefaultTemplate && c.Regex == "" }
+// DefaultLayout: the names of an app are laid out as `<app>-<env>--<scope>--<key>`.
+func (c Convention) DefaultLayout(app string) bool {
+	l := c.layoutOf(app)
+	return l.template == DefaultTemplate && l.read == l.derived
+}
 
-// CheckPart reports why value cannot be an app, env or scope (field) of a secret name.
-func (c Convention) CheckPart(field, value string) error {
-	part := c.layout.part[field]
+// CheckPart reports why value cannot be the app, env or scope (field) in a secret name of app.
+func (c Convention) CheckPart(app, field, value string) error {
+	l := c.layoutOf(app)
+	part := l.part[field]
 	if part == nil { // not in the names
 		part = ScopeRE
 	}
 	if !part.MatchString(value) || len(value) > maxPart {
-		return fmt.Errorf("%s %q does not fit the naming template %s: lowercase letters and digits, and single dashes where the template allows them, at most 40 characters.", field, value, c.Template)
+		return fmt.Errorf("%s %q does not fit the naming template %s: lowercase letters and digits, and single dashes where the template allows them, at most 40 characters.", field, value, l.template)
 	}
 	return nil
 }
@@ -226,49 +279,55 @@ func (c Convention) GroupOf(name string) (Group, bool) {
 	return Group{}, false
 }
 
-// Parse classifies a Key Vault secret name. A group comes before an app.
+// Parse classifies a Key Vault secret name: first the apps with names of their own, then the groups.
 func (c Convention) Parse(name string) Name {
+	for _, l := range c.own {
+		if p, ok := match(l.read, name); ok {
+			return c.appName(l, p)
+		}
+	}
 	if g, ok := c.GroupOf(name); ok {
 		if m := componentRE.FindStringSubmatch(name[len(g.Prefix)+2:]); m != nil {
 			return Name{Kind: KindGroup, Prefix: sp(g.Prefix), Scope: sp(m[1]), Path: sp(m[2])}
 		}
 		return Name{Kind: KindOther}
 	}
-	if p, ok := match(c.layout.read, name); ok {
-		if c.vault != nil {
-			if c.layout.loose() && !c.vault.known[p.app+"/"+p.env] {
-				return Name{Kind: KindOther}
-			}
-			if !c.Has("env") {
-				p.env = c.vault.envs[p.app]
-			}
-		}
-		return Name{Kind: KindApp, Prefix: sp(c.layout.label(p.app, p.env)), App: p.app, Env: p.env, Scope: sp(p.scope), Path: sp(p.key),
-			DotnetKey: sp(strings.ReplaceAll(p.key, "--", "__"))}
+	p, ok := match(c.layout.read, name)
+	if !ok || c.layoutOf(p.app) != c.layout || c.vault != nil && c.layout.loose() && !c.vault.known[p.app+"/"+p.env] {
+		return Name{Kind: KindOther}
 	}
-	return Name{Kind: KindOther}
+	return c.appName(c.layout, p)
 }
 
-// AppSecret builds the name of an app's secret from the template. It fails when the name would not read back
-// as the same app, env, scope and key, so that nothing is written under a name that means something else.
-func (c Convention) AppSecret(app, env, scope, key string) (string, error) {
-	if !c.Has("scope") {
-		scope = ""
+func (c Convention) appName(l *layout, p parts) Name {
+	if c.vault != nil && !l.has("env") {
+		p.env = c.vault.envs[p.app]
 	}
-	for _, p := range [][2]string{{"app", app}, {"env", env}, {"scope", scope}} {
-		if p[0] == "scope" && !c.Has("scope") {
-			continue
-		}
-		if err := c.CheckPart(p[0], p[1]); err != nil {
-			return "", err
+	return Name{Kind: KindApp, Prefix: sp(l.label(p.app, p.env)), App: p.app, Env: p.env, Scope: sp(p.scope), Path: sp(p.key),
+		DotnetKey: sp(strings.ReplaceAll(p.key, "--", "__"))}
+}
+
+// AppSecret builds the name of an app's secret from its template. It fails when the name would not read back
+// as the same app, env, scope and key, so that nothing is written under a name that means something else.
+// What the names of the app do not say, env or scope, is ignored.
+func (c Convention) AppSecret(app, env, scope, key string) (string, error) {
+	l := c.layoutOf(app)
+	want := parts{app, env, scope, NormalizeKey(key)}
+	if !l.has("env") {
+		want.env = ""
+	}
+	if !l.has("scope") {
+		want.scope = ""
+	}
+	for _, f := range fields[:3] {
+		if l.has(f) {
+			if err := c.CheckPart(app, f, want.get(f)); err != nil {
+				return "", err
+			}
 		}
 	}
 	c.vault = nil // read back the name alone
-	if !c.Has("env") {
-		env = ""
-	}
-	want := parts{app, env, scope, NormalizeKey(key)}
-	return c.readBack(c.layout.build(want), want.key, func(n Name) bool {
+	return c.readBack(l.build(want), want.key, func(n Name) bool {
 		return n.Kind == KindApp && parts{n.App, n.Env, *n.Scope, *n.Path} == want
 	})
 }

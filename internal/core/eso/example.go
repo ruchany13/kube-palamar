@@ -20,6 +20,9 @@ type Piece struct {
 	Role string `json:"role"` // app, env, scope, key, join; empty: not chosen
 }
 
+// IsEnvWord reports whether s is a usual name of an environment.
+func IsEnvWord(s string) bool { return slices.Contains(envWords, s) }
+
 var piecesRE = regexp.MustCompile(`(-*)([^-]+)`)
 
 // Pieces cuts a name at its dashes.
@@ -87,8 +90,73 @@ func Guess(name string, envs []string) ([]Piece, bool) {
 	return ps, true
 }
 
-// FromExample is the template that reads the pieces the way their roles say.
-func FromExample(ps []Piece) (string, error) {
+// GuessApp is Guess for a name of a known app; names are the others of its vault. They tell a service from the
+// beginning of a key where only single dashes stand: services come back.
+func GuessApp(name, app string, envs, names []string) ([]Piece, bool) {
+	ps := Pieces(name)
+	isEnv := func(i int) bool {
+		return i < len(ps) && (slices.Contains(envWords, ps[i].Text) || slices.Contains(envs, ps[i].Text))
+	}
+	set := func(from, to int, role string) {
+		for i := from; i < to; i++ {
+			ps[i].Role = roleJoin
+		}
+		ps[from].Role = role
+	}
+	n, at := len(Pieces(app)), 0
+	if isEnv(0) && !belongs(name, app) {
+		ps[0].Role, at = "env", 1
+	}
+	if len(ps) < at+n+1 || !belongs(text(ps[at:]), app) {
+		return ps, false
+	}
+	set(at, at+n, "app")
+	at += n
+	if ps[0].Role != "env" && isEnv(at) && at+1 < len(ps) {
+		ps[at].Role = "env"
+		at++
+	}
+	rest := at
+	for i := at + 1; i < len(ps); i++ {
+		if len(ps[i].Dash) > 1 { // a section of its own before the key
+			set(at, i, "scope")
+			rest = i
+			break
+		}
+	}
+	if rest == at && at+1 < len(ps) {
+		seen, all := map[string]bool{}, 0
+		for _, other := range names {
+			if o := Pieces(other); len(o) > at && text(o[:at]) == text(ps[:at]) {
+				seen[o[at].Text] = true
+				all++
+			}
+		}
+		if all > 1 && 3*len(seen) <= 2*all {
+			ps[at].Role, rest = "scope", at+1
+		}
+	}
+	set(rest, len(ps), "key")
+	return ps, true
+}
+
+// belongs reports whether a name starts with the app and a dash.
+func belongs(name, app string) bool { return strings.HasPrefix(name, app+"-") }
+
+func text(ps []Piece) string {
+	out := ""
+	for i, p := range ps {
+		if i > 0 {
+			out += p.Dash
+		}
+		out += p.Text
+	}
+	return out
+}
+
+// FromExample is the template that reads the pieces the way their roles say: for the names of its app only
+// (own), or for those of every app.
+func FromExample(ps []Piece, own bool) (string, error) {
 	values, t, last := map[string]string{}, "", ""
 	for i, p := range ps {
 		switch {
@@ -108,11 +176,17 @@ func FromExample(ps []Piece) (string, error) {
 	if values["app"] == "" || values["key"] == "" {
 		return "", fmt.Errorf("Choose which part is the app and which is the key. The environment and the service may be missing.")
 	}
-	l, err := compileLayout(t, "")
+	app := ""
+	if own {
+		if app = Value(ps, "app"); !ScopeRE.MatchString(app) {
+			return "", fmt.Errorf("%q has capital letters. kvm knows apps, environments and services in small letters only.", app)
+		}
+	}
+	l, err := compileLayout(t, "", app)
 	if err != nil {
 		return "", fmt.Errorf("kvm cannot tell where one part ends and the next begins in such names.")
 	}
-	if !l.has("env") && l.loose() {
+	if !own && !l.has("env") && l.loose() {
 		return "", fmt.Errorf("With only single dashes and no environment, every name with a dash would look like an app's.")
 	}
 	want := parts{values["app"], values["env"], values["scope"], values["key"]}
