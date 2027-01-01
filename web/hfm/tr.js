@@ -230,6 +230,7 @@
   "A sync scan is already running.": "Senkron taraması zaten çalışıyor.",
   "A job is already running; wait for it or stop it.": "Bir iş zaten çalışıyor; bitmesini bekleyin ya da durdurun.",
   "Cluster unreachable: %s. Its targets were not run.": "Cluster'a erişilemiyor: {0}. Hedefleri çalıştırılmadı.",
+  "%s/%s: the Helmfile or its values changed since they were loaded. Press Reload, then run the diff again.": "{0}/{1}: Helmfile ya da değerleri yüklendikten sonra değişmiş. Yeniden yükle'ye basın, sonra diff'i yeniden alın.",
   "%s/%s: Helmfile definition changed after the diff; run the diff again.": "{0}/{1}: Helmfile'daki tanım diff'ten sonra değişmiş; diff'i yeniden alın.",
   "%s/%s failed; remaining installations were skipped.": "{0}/{1} başarısız oldu; kalan kurulumlar atlandı.",
   "Cluster unreachable, not applied: %s.": "Cluster'a erişilemediği için uygulanmadı: {0}.",

@@ -408,3 +408,65 @@ func TestReloadWithoutKubeContextsStopsOldDiffs(t *testing.T) {
 	eq(t, len(e.post("/api/reload", nil).json(t)["envs"].([]any)), 3, "fixed")
 	eq(t, e.post("/api/jobs/apply", diff()).code, 200, "apply")
 }
+
+// The files change after they were loaded, without a Reload. Nothing may run on what the page does not show.
+func TestChangedHelmfileStopsDiffAndApply(t *testing.T) {
+	commands := func(e *env, verb string) int {
+		return len(e.cli.Calls(func(c []string) bool { return (c[0] == "helmfile" || c[0] == "kubectl") && has(c, verb) }))
+	}
+	targets := []Target{{Index: 2, Env: "a-tst"}}
+	for what, change := range map[string]map[string]string{
+		"another context": {"kubeContext: c1\n": "kubeContext: c2\n"},
+		"no context":      {"kubeContext: c1\n": "kubeContext: \"\"\n"},
+		"namespace":       {"namespace: monitoring\n": "namespace: other\n"},
+		"name":            {"name: redis-insight\n": "name: redis-other\n"},
+		"not installed":   {"installed: true\n": "installed: false\n"},
+		"production now":  {"tier: test\n": "tier: prod\n"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			e := newEnv(t)
+			if err := os.WriteFile(filepath.Join(e.state.Cwd(), CRDFile), []byte("redis-insight: {sources: [crd.yaml]}\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			job := e.startDiff(targets, "apply")
+			var all, release []any
+			for _, r := range job["runs"].([]any) {
+				m := r.(map[string]any)
+				all = append(all, m["id"])
+				if m["kind"] != crdKind {
+					release = append(release, m["id"])
+				}
+			}
+			eq(t, []int{len(all), len(release)}, []int{2, 1}, "runs")
+			diffs := commands(e, "diff")
+			e.cli.mu.Lock()
+			e.cli.replace = change
+			e.cli.mu.Unlock()
+			for _, ids := range [][]any{all, release} { // the CRDs first, and the release alone
+				got := e.wait(e.post("/api/jobs/apply", map[string]any{"diff_job": job["id"], "runs": ids}).json(t)["id"].(string))
+				if msg, _ := got["error"].(string); got["status"] != "error" || !strings.Contains(msg, "Press Reload") {
+					t.Fatalf("apply: %v %v", got["status"], got["error"])
+				}
+			}
+			eq(t, commands(e, "apply"), 0, "applies")
+			for _, intent := range []string{"diff", "apply"} {
+				got := e.startDiff(targets, intent)
+				if msg, _ := got["error"].(string); !strings.Contains(msg, "Press Reload") {
+					t.Fatalf("diff: %v", got["error"])
+				}
+			}
+			eq(t, commands(e, "diff"), diffs, "no further diff")
+		})
+	}
+}
+
+func TestChangedVersionsAndValuesStillRun(t *testing.T) {
+	e := newEnv(t)
+	e.cli.replace = map[string]string{"version: 2.6.7\n": "version: 2.7.0\n"}
+	job := e.startDiff([]Target{{Index: 2, Env: "a-tst"}, {Index: 2, Env: "a-stage"}, {Index: 3, Env: "a-tst"}}, "diff")
+	if job["error"] != nil {
+		t.Fatal(job["error"])
+	}
+	builds := len(e.cli.Calls(func(c []string) bool { return has(c, "build") }))
+	eq(t, builds, len(testEnvs)+2, "one build for each environment of the diff")
+}

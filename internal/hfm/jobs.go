@@ -649,6 +649,57 @@ func (m *JobManager) prepareAndProbe(job *Job) error {
 	return nil
 }
 
+// checkUnchanged renders each environment of the job once and marks the runs that would not go where the page
+// says as errors (see Snapshot.unchanged).
+func (m *JobManager) checkUnchanged(job *Job, workers int) error {
+	snap, err := m.state.Current()
+	if err != nil {
+		return err
+	}
+	byEnv := map[string][]*Run{}
+	m.mu.Lock()
+	for _, r := range job.Runs {
+		if r.Status == "pending" {
+			byEnv[r.Env] = append(byEnv[r.Env], r)
+		}
+	}
+	m.mu.Unlock()
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, workers)
+	for env, runs := range byEnv {
+		wg.Add(1)
+		go func(env string, runs []*Run) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			if m.cancelled(job) {
+				return
+			}
+			b, err := m.state.build(env)
+			for _, r := range runs {
+				why := err
+				if why == nil {
+					why = snap.unchanged(r, b)
+				}
+				if why == nil {
+					continue
+				}
+				m.mu.Lock()
+				r.Status = "error"
+				r.Command = run.CommandText(m.state.Helmfile(env, "build"))
+				r.Started, r.Finished = fptr(now()), fptr(now())
+				r.output = append([]string{}, strings.Split("Error: "+why.Error(), "\n")...)
+				if job.Error == nil {
+					job.setError(firstLine(why.Error()))
+				}
+				m.mu.Unlock()
+			}
+		}(env, runs)
+	}
+	wg.Wait()
+	return nil
+}
+
 func firstLine(s string) string {
 	line, _, _ := strings.Cut(s, "\n")
 	return strings.TrimSpace(line)
@@ -713,9 +764,20 @@ func (m *JobManager) diff(job *Job) {
 		m.finish(job, "error")
 		return
 	}
+	workers := max(m.concurrency(), 1)
+	if job.Intent == "scan" && scanConcurrency > workers {
+		workers = scanConcurrency
+	}
+	if err := m.checkUnchanged(job, workers); err != nil {
+		m.mu.Lock()
+		job.setError(err.Error())
+		m.mu.Unlock()
+		m.finish(job, "error")
+		return
+	}
 	one := func(r *Run) {
 		m.mu.Lock()
-		done := r.Status != "pending" // cluster unreachable
+		done := r.Status != "pending" // cluster unreachable or the Helmfile changed
 		m.mu.Unlock()
 		if done {
 			return
@@ -750,10 +812,6 @@ func (m *JobManager) diff(job *Job) {
 		default:
 			r.Status = "error"
 		}
-	}
-	workers := max(m.concurrency(), 1)
-	if job.Intent == "scan" && scanConcurrency > workers {
-		workers = scanConcurrency
 	}
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
@@ -844,21 +902,37 @@ func (m *JobManager) apply(job *Job) {
 			m.mu.Unlock()
 			continue
 		}
+		snap, err := m.state.Current()
+		if err != nil {
+			fail(err)
+			return
+		}
+		// The last step before each command: the files may have changed since the diff, or during this job.
+		check := func() error {
+			b, err := m.state.build(r.Env)
+			if err != nil {
+				return err
+			}
+			return snap.unchanged(r, b)
+		}
 		var code int
 		if r.Kind == crdKind {
-			code = m.executeCmd(job, r, crdCommand(r.Context, "apply", r.Sources, r.ForceConflicts))
-		} else {
-			snap, err := m.state.Current()
-			if err != nil {
+			if err := check(); err != nil {
 				fail(err)
 				return
 			}
+			code = m.executeCmd(job, r, crdCommand(r.Context, "apply", r.Sources, r.ForceConflicts))
+		} else {
 			release := snap.release(r.Env, r.Index)
 			if release == nil || release.InstallationID() != r.Installation {
 				fail(fmt.Errorf("%s/%s: Helmfile definition changed after the diff; run the diff again.", r.Env, r.Name))
 				return
 			}
 			if err := m.state.VerifySelector(release, r.Selector); err != nil {
+				fail(err)
+				return
+			}
+			if err := check(); err != nil {
 				fail(err)
 				return
 			}
