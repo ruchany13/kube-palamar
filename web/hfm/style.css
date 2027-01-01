@@ -31,7 +31,9 @@ details.more { border-top: 1px solid var(--line); padding-top: var(--s3); }
 .env-setup { display: flex; margin-bottom: var(--s4); padding: var(--s5); }
 .env-setup h2, .env-setup p { margin: 0; max-width: 760px; }
 .env-setup .protect { border-top: 1px solid var(--line); padding-top: var(--s3); }
-.env-setup .protect .btn { text-decoration: underline; }
+.no-file > :not(#settings) { display: none; }
+.env-setup .field { max-width: 640px; }
+.env-setup input[type=number] { width: 110px; }
 .env-help { margin: 0; max-width: 900px; }
 .env-picker { display: flex; gap: var(--s3); flex-wrap: wrap; }
 .env-card { min-width: 170px; padding: var(--s3); }

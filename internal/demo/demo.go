@@ -57,6 +57,12 @@ func New(o Options) (*palamar.Server, error) {
 		{Name: "hfm", Title: "Helmfile Manager", About: "Demo helmfile and clusters.",
 			Build: func(hosts []string) (http.Handler, error) {
 				state := hfm.NewState(helmfile, cli)
+				state.PathProvider = func() string {
+					if c, _ := store.Get(); c.Helmfile.File != "" {
+						return config.ExpandHome(c.Helmfile.File)
+					}
+					return helmfile
+				}
 				// The demo's own files, never this computer's hfm.yaml.
 				state.Settings = hfm.NewSettings(store, filepath.Join(o.Dir, "hfm.yaml"))
 				if _, err := state.Load(); err != nil {

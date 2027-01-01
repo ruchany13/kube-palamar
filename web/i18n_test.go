@@ -209,6 +209,18 @@ func TestEveryServerTextIsTurkish(t *testing.T) {
 }
 
 // A value must not get lost, and none may be invented.
+// Two buttons of one dialog would have the same name.
+func TestNothingElseIsCalledCancel(t *testing.T) {
+	for _, tool := range tools {
+		dict := dictionary(t, tool)
+		for key, text := range dict {
+			if key != "Cancel" && text != "" && text == dict["Cancel"] {
+				t.Errorf("web/%s/tr.js: %q is %q, like Cancel", tool, key, text)
+			}
+		}
+	}
+}
+
 func TestValuesAreKept(t *testing.T) {
 	field, verb := regexp.MustCompile(`\{(\d)\}`), regexp.MustCompile(`%\d*[sdqvw]`)
 	for _, dir := range append([]string{"kit"}, tools...) {

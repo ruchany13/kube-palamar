@@ -10,6 +10,7 @@ const S = {
   versions: { candidates: [], results: {} }, updSel: new Set(), updTarget: {}, onlyUpdates: false, checking: false,
   vdiff: {}, vdLoading: null,
   live: { contexts: {}, definitions: {}, sync: {}, scan_job: null }, liveBusy: false, scanPoll: null, onlyDrift: false, onlyDriftUpd: false, detailsOpen: false,
+  setPanel: false, setDraft: null, // the Settings panel and what was typed in it
   envPanel: null, envPick: {}, // the Environments panel: null opens it when something was not asked yet
 };
 
@@ -63,14 +64,53 @@ async function loadState(reload = false) {
     S.envs = new Set([...S.envs].filter((e) => names.has(e)));
     S.sel = new Set([...S.sel].filter((i) => S.state.definitions[i]?.active));
     renderState();
-    if (reload) { toast(T("Helmfile reloaded.")); loadLive(true); }
+    if (reload && !S.state.problem) { toast(T("Helmfile reloaded.")); loadLive(true); }
   } catch (e) { toast(e.message, true); }
   finally { $("reload").classList.remove("busy"); }
 }
 
 function renderState() {
-  renderProtection(); renderEnvSetup(); renderEnvFailures(); renderReleases(); renderDrawer();
+  renderProtection(); renderSettings(); renderEnvSetup(); renderEnvFailures(); renderReleases(); renderDrawer();
   if (S.view === "jobs" && S.job) renderJob();
+}
+
+// ---- settings ----------------------------------------------------------------
+// The panel is also the page while there is no Helmfile to show.
+function renderSettings() {
+  const box = $("settings"), st = S.state.settings, problem = S.state.problem, own = st.hfm_yaml || {};
+  const show = S.setPanel || !!problem;
+  box.hidden = !show;
+  $("set-open").setAttribute("aria-expanded", String(show));
+  $("views").hidden = $("env-open").hidden = !!problem;
+  $("view-releases").classList.toggle("no-file", !!problem);
+  if (problem && S.view !== "releases") setView("releases");
+  if (!show) { S.setDraft = null; box.replaceChildren(); return; }
+  const d = S.setDraft ||= { helmfile: st.helmfile, concurrency: st.concurrency || "" };
+  const field = (id, name, help, attrs) => h("div", { class: "field" }, h("label", { for: id }, name),
+    h("input", { id, ...attrs }), h("p", { class: "muted small" }, help));
+  fill(box,
+    h("h2", {}, !problem ? T("Settings") : S.state.file ? T("hfm could not load your Helmfile") : T("Where is your Helmfile?")),
+    problem && S.state.file ? [h("p", { class: "mono small" }, S.state.file), h("pre", { class: "box err-text" }, M(problem)),
+      h("p", {}, T("Fix the file and press Reload, or choose another one here."))] : null,
+    field("set-file", T("Helmfile path"), st.fixed ? T("hfm was started with --file or HFM_FILE, so it opens that file and not this one.")
+      : own.helmfile ? T`If this is empty, hfm opens the file from hfm.yaml: ${own.helmfile}` : T("The file you run helmfile with on this computer."),
+    { type: "text", class: "mono", value: d.helmfile, placeholder: "~/src/infra/helmfile.yaml.gotmpl", spellcheck: "false", oninput: (e) => { d.helmfile = e.target.value.trim(); } }),
+    field("set-parallel", T("Parallel diffs"), T`How many diffs run at once, 1-100. If this is empty: ${own.concurrency || 8}. Applies always run one at a time.`,
+      { type: "number", min: 1, max: 100, value: d.concurrency, placeholder: String(own.concurrency || 8), oninput: (e) => { d.concurrency = e.target.value; } }),
+    st.error ? h("div", { class: "note err" }, T`hfm cannot read ${st.file}. Fix the file, then press Reload.`, h("pre", { class: "small" }, st.error)) : null,
+    h("div", { class: "row" }, h("button", { class: "btn primary", disabled: !!st.error, onclick: saveSettings }, T("Save")),
+      problem ? null : h("button", { class: "btn", onclick: () => { S.setPanel = false; renderState(); } }, T("Close"))));
+}
+
+async function saveSettings(ev) {
+  const was = S.state.settings.helmfile, { helmfile, concurrency } = S.setDraft;
+  ev.target.disabled = true;
+  try {
+    S.state = await api("/api/settings", { method: "PUT", body: { sha: S.state.settings.sha, helmfile, concurrency: Number(concurrency) } });
+    S.setPanel = false; S.setDraft = null;
+    toast(T("Saved."));
+    if (S.state.problem || helmfile !== was) await loadState(true); else renderState();
+  } catch (e) { toast(e.message, true); ev.target.disabled = false; }
 }
 
 // ---- test or production? ----------------------------------------------------
@@ -99,7 +139,7 @@ function markNote(e) {
 function renderEnvSetup() {
   const box = $("env-setup"), open = unasked().length;
   $("env-open").replaceChildren(T("Environments"), ...(open ? [h("span", { class: "count" }, open)] : []));
-  const show = (S.envPanel ?? open > 0) && askable().length > 0;
+  const show = !S.setPanel && (S.envPanel ?? open > 0) && askable().length > 0;
   box.hidden = !show;
   $("env-open").setAttribute("aria-expanded", String(show));
   if (!show) { box.replaceChildren(); return; }
@@ -126,7 +166,7 @@ function renderEnvSetup() {
         h("button", { class: "btn", onclick: () => { S.envPanel = false; S.envPick = {}; renderEnvSetup(); } }, open ? T("Later") : T("Close")),
         open ? h("span", { class: "muted" }, T("Nothing changes until you save. Until then, environments you have not chosen count as production.")) : null),
       on ? h("div", { class: "row protect" }, h("span", { class: "muted small" }, T("Typing PROD before a production apply is on.")),
-        h("button", { class: "btn ghost sm", disabled: !!error, onclick: turnProtectionOff }, T("Turn it off…"))) : null,
+        h("button", { class: "btn sm", disabled: !!error, onclick: turnProtectionOff }, T("Turn it off…"))) : null,
     ].filter(Boolean));
 }
 
@@ -592,7 +632,7 @@ function renderJob() {
     running ? h("button", { class: "btn danger sm", onclick: async () => {
       try { await api(`/api/jobs/${job.id}/cancel`, { body: {} }); toast(job.kind === "apply" ? T("Will stop after the current installation.") : T("Cancelled.")); refreshJob(); }
       catch (e) { toast(e.message, true); }
-    } }, job.kind === "apply" ? T("Stop remaining") : T("Cancel")) : null);
+    } }, job.kind === "apply" ? T("Stop remaining") : T("Stop")) : null);
   const parts = [head];
   if (job.error) parts.push(h("div", { class: "note err" }, M(job.error)));
   if (job.log.length) {
@@ -906,11 +946,16 @@ $("reload").onclick = () => loadState(true);
 $("env-open").onclick = () => {
   if (!S.state) return;
   const hide = S.view === "releases" && !$("env-setup").hidden;
-  S.envPanel = !hide; S.envPick = {};
-  setView("releases"); renderEnvSetup();
+  S.envPanel = !hide; S.envPick = {}; S.setPanel = false;
+  setView("releases"); renderState();
   if (!hide) $("env-setup").scrollIntoView({ block: "start" });
 };
-if (location.hash === "#environments") S.envPanel = true; // the link on the Shared settings page
+$("set-open").onclick = () => {
+  if (!S.state) return;
+  S.setPanel = S.view !== "releases" || $("settings").hidden;
+  setView("releases"); renderState();
+  if (S.setPanel) $("settings").scrollIntoView({ block: "start" });
+};
 $("q").oninput = (ev) => { S.q = ev.target.value; renderReleases(); };
 $("show-inactive").onchange = (ev) => { S.showInactive = ev.target.checked; renderReleases(); };
 $("sel-all").onclick = (ev) => { visibleDefs().filter((d) => d.active).forEach((d) => ev.target.checked ? S.sel.add(d.index) : S.sel.delete(d.index)); renderReleases(); };
@@ -923,4 +968,4 @@ $("live-refresh").onclick = () => loadLive(true);
 $("upd-all").onclick = (ev) => { S.versions.candidates.forEach((c) => ev.target.checked ? S.updSel.add(c.index) : S.updSel.delete(c.index)); renderUpdates(); };
 $("write-versions").onclick = writeVersions;
 
-loadState().then(() => loadLive(true)); loadJobs();
+loadState().then(() => S.state?.problem || loadLive(true)); loadJobs();

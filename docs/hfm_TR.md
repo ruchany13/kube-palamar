@@ -49,8 +49,8 @@ yazılmış olan ilki geçerlidir:
 
 **hfm, kubectl'de o an seçili olan context'i hiçbir zaman kullanmaz.** Kurulu release'lerinden birinin context'i
 olmayan ortam "kube context bulunamadı" hatası verir: hfm bu release'leri yazar, ortamı gizler ve orada hiçbir şey
-çalıştırmaz; diğer ortamlar çalışmaya devam eder. Hiçbir ortamda context yoksa hfm açılmaz ve palamar'daki kartında
-bu hata görünür.
+çalıştırmaz; diğer ortamlar çalışmaya devam eder. Hiçbir ortamda context yoksa hfm release'lerin yerine
+bu hatayı gösterir.
 
 Context genelde bir ortam değerinden gelir. Değerin adını (burada `cluster`) siz seçersiniz:
 
@@ -259,6 +259,9 @@ Bu onayı aynı listenin altından kapatabilirsiniz. O zaman hfm, siz yeniden a�
 
 ## Yapılandırma
 
+Helmfile'ınızın yolunu ve aynı anda kaç diff çalışacağını hfm'nin üstündeki **Ayarlar** düğmesinden yazın. hfm
+Helmfile'ınızın yerini henüz bilmiyorsa açıldığında yolu sorar.
+
 Hepsi isteğe bağlı. `~/.config/palamar/hfm.yaml`:
 
 ```yaml
@@ -268,8 +271,7 @@ concurrency: 8                                    # paralel diff sayısı
 hosts: [hfm.mybox.internal]                       # arayüz için ek host adları
 ```
 
-`file` ve `concurrency` ortak `palamar.yaml`'daki `helmfile:` bölümüne de yazılabilir; **Ortak ayarlar** sayfası
-onları orada düzenler ve bu dosya `hfm.yaml`'dan önce gelir. `--concurrency` iki dosyadan da önce gelir. hfm'nin
+`file` ve `concurrency` ortak `palamar.yaml`'daki `helmfile:` bölümüne de yazılabilir; bu dosya `hfm.yaml`'dan önce gelir. `--concurrency` iki dosyadan da önce gelir. hfm'nin
 sayfasında seçtikleriniz `palamar.yaml`'daki `helmfile:` altına, `palamar.yaml` yoksa `hfm.yaml`'a kaydedilir.
 Yalnızca o dosya geçerlidir; okunamazsa her ortam prod sayılır. hfm servisini daha eski bir sürümle kurduysanız `hfm service install`
 komutunu yeniden çalıştırın, çünkü eski servis sabit bir `--concurrency` ile başlatılıyordu.
@@ -277,8 +279,8 @@ komutunu yeniden çalıştırın, çünkü eski servis sabit bir `--concurrency`
 Helmfile şu sırayla aranır: `--file`, `$HFM_FILE`, ortak `palamar.yaml`'daki `helmfile.file` (dosya
 varsa), config'teki `file:`, sonra mevcut klasörde sırasıyla
 `helmfile.yaml.gotmpl`, `helmfile.yaml`, `helmfile.yml` ve `helmfile.yaml.tmpl`. **Yeniden yükle** ayarlardan
-gelen yolu yeniden okur; böylece yeniden başlatmadan helmfile değiştirebilirsiniz. `--file`, `$HFM_FILE` veya
-çalışma klasöründen bulunan yol sabit kalır; değiştirmek için hfm'yi yeniden başlatın.
+gelen yolu yeniden okur; böylece yeniden başlatmadan helmfile değiştirebilirsiniz. `--file` veya
+`$HFM_FILE` ile verilen yol sabit kalır; değiştirmek için hfm'yi yeniden başlatın.
 
 ## Sorun giderme
 

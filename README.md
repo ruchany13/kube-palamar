@@ -165,13 +165,12 @@ keeps all of them on, each with its own file.
 
 The portal at http://127.0.0.1:8760 shows a card per tool. Each tool starts in the background, so the
 page is there at once; hfm takes a little longer because it renders every environment of your helmfile
-first. A tool that cannot start (hfm without a helmfile, say) shows why on its card, and **Retry**
+first. hfm asks where your helmfile is when it does not know. A tool that cannot start (kvm without `az`, say) shows why on its card, and **Retry**
 tries again once you have fixed it, without restarting palamar.
 
 If a command is missing, see [Requirements](#requirements).
 
-Then open **Shared settings** (top right) and tell palamar about your products, unless setup already
-brought them over from your earlier files. The guides walk
+Then open a tool. Each one asks for what it needs and has a **Settings** button of its own. The guides walk
 through each tool: [hfm](docs/hfm.md), [kvm](docs/kvm.md), [pgp](docs/pgp.md), [bgm](docs/bgm.md).
 
 ## Keeping it running
@@ -237,9 +236,10 @@ pgp:
 
 The vault you enter for an environment is what kvm compares and writes to, and where pgp stores the
 connection strings. `prod: true` makes both ask for confirmation before writing. You rarely edit the
-file by hand: **Shared settings** edits products, environments and hfm's helmfile, kvm's Settings page
-edits which vaults are production and its filters, and pgp's Settings page edits the PostgreSQL servers and
-the service list. All of them write the same file, keep the previous one as `palamar.yaml.bak`, and
+file by hand, because each tool edits its part under **Settings**: hfm the helmfile, kvm the products with their
+environments and which vaults are production, and pgp the PostgreSQL servers and the service list. **Shared settings**
+has what belongs to all of them: the language, which tools are on, and where the file is. `kube_context` is read by kvm
+and bgm and is written in the file; `namespace` is kept but not used. All of them write the same file, keep the previous one as `palamar.yaml.bak`, and
 refuse to save if someone else changed it in the meantime. kvm and pgp pick changes up right away, hfm on
 **Reload**.
 
@@ -255,7 +255,7 @@ of the names, the shared scope and the prefixes of infrastructure secrets. Witho
 settings. Turn it on under **Tools** on the **Shared settings** page. A tool that is off is not started
 and leaves the portal and the top bar, and its settings stay in the file.
 
-When the file doesn't exist yet, setup and the Settings page offer to build it from what you already have: the
+When the file doesn't exist yet, setup offers to build it from what you already have: the
 tools' own files (`kvm.yaml`, `pgp.yaml`, `hfm.yaml`) or `~/.config/ops/config.yaml` from the earlier
 Python tools. Nothing is written until you press save. [examples/palamar.yaml](examples/palamar.yaml) is a commented example (named `palamar.yaml` at the
 root of the release archive).
