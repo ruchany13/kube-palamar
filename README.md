@@ -17,10 +17,10 @@ on one page. Run `diff` and `apply` for one release or many at once and watch th
 what is actually deployed next to what the helmfile wants, so drift stands out, and it finds newer chart
 versions and writes them into your helmfile when you are happy with them.
 
-**kvm, the Key Vault Manager.** A friendlier window onto Azure Key Vault. Search, create, update, disable, delete,
-recover and purge secrets, one by one or in bulk, and save filters of your own. If your secret names follow a
-layout, kvm can read it and compare which secrets exist in test, stage and prod. If you use the External Secrets
-Operator, it finds the ExternalSecrets that read a secret and makes them sync now.
+**kvm, the Key Vault Manager.** A friendlier window onto Azure Key Vault: open it, pick a vault, and search, read and edit
+your secrets, one by one or in bulk. It makes filters from your secret names, asks before it changes a production vault,
+and can compare environments. If you use the External Secrets Operator, it finds the ExternalSecrets that read a secret
+and makes them sync now.
 
 **pgp, the PG Provision Manager.** Creates the PostgreSQL role and database of each service (and of each
 instance, for services split into cells or tenants) across several products and servers, plus
@@ -241,7 +241,7 @@ The vault you enter for an environment is what kvm compares and writes to, and w
 connection strings. `prod: true` makes both ask for confirmation before writing. You rarely edit the
 file by hand: **⚙ Shared settings** edits products, environments and hfm's settings
 ([which environments are test ones](docs/hfm.md#production-safety) among them), kvm's Settings page
-edits its production lists, kube contexts and how your secrets are named, and pgp's Settings page edits
+edits which vaults are production and its filters, and pgp's Settings page edits
 the PostgreSQL servers and
 the service list. All of them write the same file, keep the previous one as `palamar.yaml.bak`, and
 refuse to save if someone else changed it in the meantime. kvm and pgp pick changes up right away, hfm on

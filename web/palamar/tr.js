@@ -135,11 +135,6 @@
   "Created {0}.": "{0} oluşturuldu.",
   "secret names of your own (naming)": "size özel secret adları (naming)",
   "filters: {0}": "filtreler: {0}",
-  "the name layout is off": "ad düzeni kapalı",
-  "Do your secret names follow a layout?": "Secret adlarınız belli bir düzen izliyor mu?",
-  "No, just show my vaults": "Hayır, yalnızca vault'larımı göster",
-  "A clear list of your secrets, with search and your own filters.": "Secret'larınızın sade bir listesi; arama ve kendi filtrelerinizle.",
-  "Yes, such as <app>-<env>--<scope>--<key>": "Evet, örneğin <app>-<env>--<scope>--<key>",
-  "Adds apps, environments and scopes, and compares environments. You can describe your own layout afterwards.": "Uygulamaları, ortamları ve scope'ları ekler, ortamları karşılaştırır. Kendi düzeninizi sonra tanımlayabilirsiniz.",
-  "You can change this at any time in kvm's settings.": "Bunu kvm'nin ayarlarından istediğiniz zaman değiştirebilirsiniz."
+  "apps and environments are off": "uygulamalar ve ortamlar kapalı",
+  "kvm: {0} vaults marked as test or production": "kvm: test ya da prod olarak işaretli {0} vault"
 });

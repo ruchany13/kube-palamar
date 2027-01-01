@@ -1,6 +1,9 @@
 package kvm
 
 import (
+	"maps"
+
+	"github.com/ruchany13/kube-palamar/internal/core/server"
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
 )
 
@@ -20,7 +23,7 @@ func NewSource(path string, sh *shared.Store) *Source {
 func (s *Source) UsesShared() bool { return s.Shared.Active() }
 
 func fromShared(v shared.KVMView) Config {
-	c := Config{ProdVaults: v.ProdVaults, NonProdVaults: v.NonProdVaults, KubeContexts: v.KubeContexts, Naming: v.Naming, Features: v.Features}
+	c := Config{ProdVaults: v.ProdVaults, NonProdVaults: v.NonProdVaults, KubeContexts: v.KubeContexts, Naming: v.Naming, Features: v.Features, ProdEnvs: v.ProdEnvs}
 	for _, a := range v.Apps {
 		app := App{Name: a.Name}
 		for _, e := range a.Envs {
@@ -75,6 +78,12 @@ func (s *Source) Save(c Config, base string) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
+	cur, _ := s.Shared.Get()
+	for vault, env := range cur.KVM().ProdEnvs {
+		if contains(c.NonProdVaults, vault) {
+			return prodEnvError(vault, env)
+		}
+	}
 	err := s.Shared.Update(base, func(sc *shared.Config) error {
 		sc.ApplyKVM(toShared(c))
 		return nil
@@ -98,4 +107,51 @@ func (s *Source) OwnView() shared.KVMView {
 	c := s.Own.Get()
 	c.UseNaming = shared.Bool(c.NamingOn()) // a kvm.yaml from before the setting has it on
 	return toShared(c)
+}
+
+func prodEnvError(vault, env string) error {
+	return server.Conflict("%s is the vault of %s, and that environment is marked as production in palamar.yaml. Change it on the Shared settings page.", vault, env)
+}
+
+// Problem is why the file in use cannot be read now.
+func (s *Source) Problem() error {
+	if s.UsesShared() {
+		_, err := s.Shared.Load()
+		return err
+	}
+	return s.Own.Problem()
+}
+
+// Patch changes single settings in the file in use, as the buttons outside the Settings page do.
+func (s *Source) Patch(f func(*Config) error) error {
+	if s.Problem() != nil {
+		return server.Conflict("%s cannot be read, so nothing was saved. Fix the file first.", s.File())
+	}
+	_, sha, err := s.Raw()
+	if err != nil {
+		return err
+	}
+	if !s.UsesShared() {
+		c := s.Own.Get()
+		c.Features = c.Features.Clone()
+		c.ProdVaults, c.NonProdVaults = append([]string{}, c.ProdVaults...), append([]string{}, c.NonProdVaults...)
+		c.KubeContexts = maps.Clone(c.KubeContexts)
+		if err := f(&c); err != nil {
+			return err
+		}
+		return s.Own.Save(c, sha)
+	}
+	err = s.Shared.Update(sha, func(sc *shared.Config) error {
+		k := &sc.Keyvault
+		c := Config{ProdVaults: k.ProdVaults, NonProdVaults: k.NonProdVaults, KubeContexts: k.KubeContexts, Features: k.Features, ProdEnvs: sc.KVM().ProdEnvs}
+		if err := f(&c); err != nil {
+			return err
+		}
+		k.ProdVaults, k.NonProdVaults, k.KubeContexts, k.Features = c.ProdVaults, c.NonProdVaults, c.KubeContexts, c.Features
+		return nil
+	})
+	if e, ok := err.(*shared.Invalid); ok {
+		return invalid("%s", e.Msg)
+	}
+	return err
 }

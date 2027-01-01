@@ -9,9 +9,11 @@ import (
 type Filter struct {
 	Match string `yaml:"match" json:"match"`                     // a secret name in which * stands for any text
 	Label string `yaml:"label,omitempty" json:"label,omitempty"` // what the page calls it; the pattern when empty
+	// Hidden: kvm finds this one by itself, and the user does not want to see it.
+	Hidden bool `yaml:"hidden,omitempty" json:"hidden,omitempty"`
 }
 
-const maxFilters = 50
+const maxFilters = 200
 
 var filterRE = regexp.MustCompile(`^[0-9A-Za-z*-]{1,127}$`)
 
@@ -51,8 +53,13 @@ type Features struct {
 	// UseNaming: read the names by the naming settings (app, env and scope, comparison, names built from parts).
 	UseNaming *bool `yaml:"use_naming,omitempty" json:"use_naming"`
 	// ExternalSecrets: find and sync the ExternalSecrets that read a secret, with kubectl.
-	ExternalSecrets *bool    `yaml:"external_secrets,omitempty" json:"external_secrets"`
-	Filters         []Filter `yaml:"filters,omitempty" json:"filters"`
+	ExternalSecrets *bool `yaml:"external_secrets,omitempty" json:"external_secrets"`
+	// ShowFilters: the buttons above the list, the user's and the ones kvm finds.
+	ShowFilters *bool    `yaml:"show_filters,omitempty" json:"show_filters"`
+	Filters     []Filter `yaml:"filters,omitempty" json:"filters"`
+	// ProdConfirmation false: kvm does not ask for the vault's name before it changes a production vault.
+	// Left out means true. Only kvm's own page may turn it off, after a warning.
+	ProdConfirmation *bool `yaml:"prod_confirmation,omitempty" json:"prod_confirmation,omitempty"`
 }
 
 // NamingOn: a file from before the setting had everything on, so only an explicit false turns it off.
@@ -60,6 +67,12 @@ func (f Features) NamingOn() bool { return f.UseNaming == nil || *f.UseNaming }
 
 // ExternalSecretsOn reports whether kvm may look for ExternalSecrets.
 func (f Features) ExternalSecretsOn() bool { return f.ExternalSecrets == nil || *f.ExternalSecrets }
+
+// FiltersOn reports whether the page shows filter buttons.
+func (f Features) FiltersOn() bool { return f.ShowFilters == nil || *f.ShowFilters }
+
+// ProdConfirmationOn reports whether a change to a production vault has to be confirmed.
+func (f Features) ProdConfirmationOn() bool { return f.ProdConfirmation == nil || *f.ProdConfirmation }
 
 // Or fills what f does not set from g.
 func (f Features) Or(g Features) Features {
@@ -69,19 +82,24 @@ func (f Features) Or(g Features) Features {
 	if f.ExternalSecrets == nil {
 		f.ExternalSecrets = g.ExternalSecrets
 	}
+	if f.ShowFilters == nil {
+		f.ShowFilters = g.ShowFilters
+	}
 	if f.Filters == nil {
 		f.Filters = g.Filters
+	}
+	if f.ProdConfirmation == nil {
+		f.ProdConfirmation = g.ProdConfirmation
 	}
 	return f.Clone()
 }
 
 // Clone copies f; an empty list of filters stays one.
 func (f Features) Clone() Features {
-	if f.UseNaming != nil {
-		f.UseNaming = Bool(*f.UseNaming)
-	}
-	if f.ExternalSecrets != nil {
-		f.ExternalSecrets = Bool(*f.ExternalSecrets)
+	for _, p := range []**bool{&f.UseNaming, &f.ExternalSecrets, &f.ShowFilters, &f.ProdConfirmation} {
+		if *p != nil {
+			*p = Bool(**p)
+		}
 	}
 	if f.Filters != nil {
 		f.Filters = append([]Filter{}, f.Filters...)

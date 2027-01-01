@@ -145,7 +145,7 @@ func newEnv(t *testing.T, diffText bool) *env {
 			return hfm.NewServer(st, cli, hfm.Options{Hosts: hosts, Registry: registry{}}), nil
 		}},
 		{Name: "kvm", Title: "kvm", Build: func(hosts []string) (http.Handler, error) {
-			cfg := kvm.Config{Apps: kvm.Apps{{Name: "shop", Envs: []kvm.EnvVault{{Env: "test", Vault: "kv-test"}, {Env: "prod", Vault: "kv-prod"}}}}}
+			cfg := kvm.Config{Apps: kvm.Apps{{Name: "shop", Envs: []kvm.EnvVault{{Env: "test", Vault: "kv-test"}, {Env: "prod", Vault: "kv-prod"}}}}, NonProdVaults: []string{"kv-test"}}
 			return kvm.NewServer(fakeVaults{}, nil, func() kvm.Config { return cfg }, hosts, nil), nil
 		}},
 	}

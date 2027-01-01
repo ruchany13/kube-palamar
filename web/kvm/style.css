@@ -10,7 +10,9 @@ select, input[type=search], input[type=text], textarea {
   background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; outline: none; }
 select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 
-.layout { display: flex; height: calc(100% - 52px); }
+body { display: flex; flex-direction: column; }
+.topbar { flex: none; }
+.layout { display: flex; flex: 1; min-height: 0; }
 .sidebar { width: 240px; background: var(--panel); border-right: 1px solid var(--line); overflow: auto; flex-shrink: 0; }
 .side-title { padding: 12px 14px 6px; color: var(--muted); text-transform: uppercase; font-size: 11px; letter-spacing: .05em; }
 .vault-list { list-style: none; margin: 0; padding: 0 6px 12px; }
@@ -130,22 +132,35 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 .danger-text { color: var(--danger); }
 .set-cols .f { display: block; margin-bottom: 6px; font-weight: 600; }
 
-/* ---- naming ---- */
-.set-field { display: block; margin-bottom: 16px; }
-.set-field .small { display: block; margin-top: 6px; line-height: 1.5; }
-.set-field .f, #set-naming > .f { display: block; margin: 0 0 6px; font-weight: 600; }
-#set-naming > .f { margin-top: 20px; }
-.set-field input, #set-naming > input { width: 100%; }
-#set-naming > input { margin-top: 8px; }
-#set-naming .mono { font-family: var(--mono); font-size: 12px; }
-.naming-preview table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
-.naming-preview td { padding: 3px 10px 3px 0; vertical-align: top; overflow-wrap: anywhere; }
-.naming-preview tr.err td { color: var(--danger); }
+/* ---- test or production, as in hfm ---- */
+.seg { display: inline-flex; flex: none; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg label { padding: 4px 14px; cursor: pointer; color: var(--muted); }
+.seg label.locked { cursor: not-allowed; }
+.seg label:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg .test.on, .mark.test { background: #2e7d6b; color: #fff; }
+.seg .prod.on, .mark.prod { background: #a93432; color: #fff; }
+.vault-name { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mark { border: 0; border-radius: 999px; padding: 2px 10px; font-size: 11px; font-weight: 600; cursor: pointer; }
+.ask { background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; max-width: 900px; }
+.ask h3 { margin: 0 0 6px; font-size: 15px; } .ask p { margin: 0 0 12px; line-height: 1.5; }
+.ask pre { white-space: pre-wrap; margin: 6px 0 0; }
+.ask .row, .protect { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mark-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 7px 0; border-bottom: 1px solid var(--line); max-width: 620px; }
+.mark-row .mono { overflow-wrap: anywhere; }
+.protect { margin-top: 14px; }
+.unprotected { flex: none; background: var(--danger); color: #fff; padding: 8px 16px; display: flex; align-items: center;
+  justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.unprotected .btn { background: #fff; color: #7a1513; border-color: #fff; font-weight: 600; }
+.link { background: none; border: 0; padding: 2px 0; color: var(--accent); cursor: pointer; text-decoration: underline; }
+.chip-box { display: inline-flex; align-items: center; }
+.chip-edit { background: none; border: 0; padding: 4px 5px; color: var(--muted); cursor: pointer; opacity: .55; }
+.chip-box:hover .chip-edit, .chip-edit:focus-visible { opacity: 1; color: var(--text); }
 
 .no-scope .scope { display: none; }
 @media (max-width: 760px) {
   .topbar { height: auto; flex-wrap: wrap; }
-  .layout { flex-direction: column; height: auto; }
+  .layout { flex-direction: column; flex: none; }
   .sidebar { width: auto; max-height: 180px; border-right: 0; border-bottom: 1px solid var(--line); }
   .main { min-width: 0; flex: none; overflow: visible; }
   .drawer { position: fixed; inset: 0; width: auto; z-index: 5; border-left: 0; }

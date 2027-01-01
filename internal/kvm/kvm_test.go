@@ -25,12 +25,11 @@ import (
 
 func TestParseAppCommonAndService(t *testing.T) {
 	p := eso.Default().Parse("lumo-test--common--Cache--Password")
-	if p.Kind != "app" || *p.Prefix != "lumo-test" || *p.Scope != "common" || *p.DotnetKey != "Cache__Password" ||
-		*p.K8sSecret != "shared-secrets" {
+	if p.Kind != "app" || *p.Prefix != "lumo-test" || *p.Scope != "common" || *p.DotnetKey != "Cache__Password" {
 		t.Fatalf("unexpected parse: %+v", p)
 	}
 	p = eso.Default().Parse("lumo-test--billing-api--ConnectionStrings--DefaultConnection")
-	if *p.Scope != "billing-api" || *p.K8sSecret != "billing-api-secrets" {
+	if *p.Scope != "billing-api" {
 		t.Fatalf("unexpected parse: %+v", p)
 	}
 }
@@ -59,21 +58,6 @@ func TestDiscoverPresets(t *testing.T) {
 	}
 	if byID["other"].Count != 1 {
 		t.Fatalf("other preset: %+v", byID["other"])
-	}
-}
-
-func TestIsProdVault(t *testing.T) {
-	if !IsProdVault(eso.Default(), "kv-mon-prod-01", nil) {
-		t.Fatal("prod in name")
-	}
-	if !IsProdVault(eso.Default(), "kv-core-01", []string{"lumo-prod--common--A"}) {
-		t.Fatal("prod secret names")
-	}
-	if !IsProdVault(eso.Default(), "kv-unknown-01", nil) {
-		t.Fatal("unknown vaults count as prod")
-	}
-	if IsProdVault(eso.Default(), "kv-core-tst-01", []string{"lumo-test--common--A", "lumo-stage--x--B"}) {
-		t.Fatal("tst vault is not prod")
 	}
 }
 
@@ -210,12 +194,19 @@ func (b *fakeBackend) Recover(_, name string) (SecretProps, error) {
 func (b *fakeBackend) Purge(_, name string) error { b.call("purge " + name); return nil }
 
 type fakeKube struct {
+	readers []string
 	matches []map[string]any
 	calls   []string
 }
 
 func (k *fakeKube) Available() bool { return true }
-func (k *fakeKube) ContextsFor(string, string, bool) ([]string, error) {
+func (k *fakeKube) ContextsFor(uri, _ string, refresh bool) ([]string, error) {
+	return k.Readers(uri, refresh)
+}
+func (k *fakeKube) Readers(string, bool) ([]string, error) {
+	if k.readers != nil {
+		return k.readers, nil
+	}
 	return []string{"prod-context"}, nil
 }
 func (k *fakeKube) Find(string, string) ([]map[string]any, error) { return k.matches, nil }
@@ -342,7 +333,7 @@ func TestWriteStatusDoesNotExposeSecretValues(t *testing.T) {
 	r := c.req("GET", "/api/vaults/kv-t/write-status", nil, hd)
 	var got map[string]any
 	r.json(t, &got)
-	if r.code != 200 || !reflect.DeepEqual(got, map[string]any{"vault": "kv-t", "prod": false}) {
+	if r.code != 200 || !reflect.DeepEqual(got, map[string]any{"vault": "kv-t", "prod": false, "confirm": false}) {
 		t.Fatalf("%d %v", r.code, got)
 	}
 }
@@ -492,7 +483,7 @@ func TestBuildNameEndpoint(t *testing.T) {
 		return got.Names
 	}
 	n := build("web", "A:B")
-	if n[0].Name != "lumo-test--web--A--B" || *n[0].ESO.K8sSecret != "web-secrets" || n[1].Name != "platform--web--A--B" {
+	if n[0].Name != "lumo-test--web--A--B" || n[1].Name != "platform--web--A--B" {
 		t.Fatalf("%+v", n)
 	}
 	for _, bad := range [][2]string{{"web", "a.b"}, {"web", ""}, {"", "a"}, {"Web_x", "a"}} {

@@ -2,7 +2,7 @@
 # When the shared ~/.config/palamar/palamar.yaml exists, kvm reads its settings from there instead and
 # only port and hosts are read from this file.
 # Every key is optional: subscriptions and vaults come from `az login`. Edits apply without a restart.
-# The ⚙ Settings page in the UI edits apps, prod_vaults, non_prod_vaults, kube_contexts, filters and the name layout for you.
+# You do not have to edit this file: kvm writes what you choose on its pages.
 
 # UI port (default 8765, or $KVM_PORT).
 # port: 8765
@@ -10,21 +10,19 @@
 # Extra host names allowed to reach the UI besides 127.0.0.1, localhost and *.internal (or $KVM_HOSTS).
 # hosts: [kvm.mybox.lan]
 
-# Writes to production vaults need the vault name typed in the UI. A vault counts as production when its
-# name contains "prod", it holds `<app>-prod--` secrets, or its name has no dev/test/tst part.
-# These lists override that guess:
+# A change in a production vault asks for the vault's name. Every vault in neither list counts as production; kvm asks
+# when you open it and writes the answer here.
 prod_vaults:
   - kv-shop-prod-01
 non_prod_vaults:
   - kv-shop-test-01
 
-# What kvm shows. use_naming reads secret names by their layout (apps, environments, scopes); false is a plain list.
-# A file without it has the layout on. filters are buttons above the list; * stands for any text.
+# What kvm shows. use_naming is the apps and environments view; a file without it has the view on.
 # use_naming: true
 # external_secrets: true
+# show_filters: true
 # filters:
-#   - {match: "platform--*", label: Infra}
-#   - {match: "abc-def*"}
+#   - {match: "abc-def*", label: My secrets}
 
 # Which kube context reads a vault (for ExternalSecret lookup and force-sync). Without an entry kvm finds
 # contexts whose ClusterSecretStore points at the vault.
@@ -47,4 +45,3 @@ apps:
 #   shared_scope: common                      # the scope every service of an app gets
 #   groups:                                   # <prefix>--<component>--<path>, secrets of no app
 #     - {prefix: platform, label: Infra}
-#   k8s_secrets: {shared: shared-secrets, service: "{scope}-secrets"}   # shown in kvm; {app}, {env}, {scope}

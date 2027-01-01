@@ -29,6 +29,8 @@ type KVMView struct {
 	KubeContexts  map[string]string
 	Naming        *eso.Naming // nil: no section; ApplyKVM then leaves the file's alone
 	Features      Features    // the same for what is nil in it
+	// ProdEnvs names the production environment of a vault (shop/prod). kvm only reads it: pgp uses the flag too.
+	ProdEnvs map[string]string
 }
 
 // envContexts maps a vault to the kube context of its environments when they agree on exactly one.
@@ -55,16 +57,17 @@ func (c Config) envContexts() map[string]string {
 	return out
 }
 
-func (c Config) prodEnvVaults() []string {
-	var out []string
+// prodEnvs maps the vaults of production environments to the first such environment; vaults is in file order.
+func (c Config) prodEnvs() (vaults []string, envs map[string]string) {
+	envs = map[string]string{}
 	for _, p := range c.Products {
 		for _, e := range p.Envs {
-			if e.Prod && e.Vault != "" && !contains(out, e.Vault) {
-				out = append(out, e.Vault)
+			if e.Prod && e.Vault != "" && envs[e.Vault] == "" {
+				vaults, envs[e.Vault] = append(vaults, e.Vault), p.Name+"/"+e.Name
 			}
 		}
 	}
-	return out
+	return vaults, envs
 }
 
 // KVM derives kvm's settings: vaults of prod environments are production vaults, and a vault whose
@@ -83,7 +86,9 @@ func (c Config) KVM() KVMView {
 			v.Apps = append(v.Apps, app)
 		}
 	}
-	for _, vault := range c.prodEnvVaults() {
+	vaults, envs := c.prodEnvs()
+	v.ProdEnvs = envs
+	for _, vault := range vaults {
 		if !contains(v.ProdVaults, vault) {
 			v.ProdVaults = append(v.ProdVaults, vault)
 		}
@@ -99,8 +104,8 @@ func (c Config) KVM() KVMView {
 	return v
 }
 
-// ApplyKVM writes kvm's settings back: env vaults are set or cleared, prod flags and kube contexts that
-// kvm's page removed are cleared on the environments, and only what the environments do not already
+// ApplyKVM writes kvm's settings back: env vaults are set or cleared, kube contexts that kvm's page removed are
+// cleared on the environments (their prod flags never are), and only what the environments do not already
 // say is kept in the keyvault section. Other fields (namespace, postgres) are left alone.
 func (c *Config) ApplyKVM(v KVMView) {
 	if v.Naming != nil {
@@ -152,9 +157,6 @@ func (c *Config) ApplyKVM(v KVMView) {
 	for i := range c.Products {
 		for j := range c.Products[i].Envs {
 			e := &c.Products[i].Envs[j]
-			if e.Prod && e.Vault != "" && !contains(v.ProdVaults, e.Vault) {
-				e.Prod = false
-			}
 			if ctx, ok := derivedCtx[e.Vault]; ok && e.KubeContext == ctx {
 				if _, kept := v.KubeContexts[e.Vault]; !kept {
 					e.KubeContext = ""
@@ -162,7 +164,7 @@ func (c *Config) ApplyKVM(v KVMView) {
 			}
 		}
 	}
-	envProd := c.prodEnvVaults()
+	envProd, _ := c.prodEnvs()
 	c.Keyvault.ProdVaults = nil
 	for _, vault := range v.ProdVaults {
 		if !contains(envProd, vault) {

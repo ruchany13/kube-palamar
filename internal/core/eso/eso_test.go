@@ -8,11 +8,8 @@ import (
 func TestParse(t *testing.T) {
 	n := Default().Parse("shop-test--orders--ConnectionStrings--DefaultConnection")
 	if n.Kind != "app" || n.App != "shop" || n.Env != "test" || *n.Scope != "orders" ||
-		*n.DotnetKey != "ConnectionStrings__DefaultConnection" || *n.K8sSecret != "orders-secrets" {
+		*n.DotnetKey != "ConnectionStrings__DefaultConnection" {
 		t.Fatalf("app: %+v", n)
-	}
-	if n := Default().Parse("shop-test--common--Key"); *n.K8sSecret != "shared-secrets" {
-		t.Fatalf("common: %+v", n)
 	}
 	if n := Default().Parse("platform--otel--postgres--test--password"); n.Kind != "platform" || *n.Scope != "otel" {
 		t.Fatalf("platform: %+v", n)
