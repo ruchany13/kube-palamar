@@ -19,7 +19,7 @@ func TestFoundFilters(t *testing.T) {
 			[]string{"shop-test--api--*", "shop-test--web--*"}},
 		"dashes at the ends": {[]string{"-a-b", "-a-c", "a-", "a-"}, []string{}},
 	} {
-		eq(t, FoundFilters(x.names), x.want, what)
+		eq(t, FoundFilters(x.names, len(x.names)), x.want, what)
 	}
 	var many []string
 	for i := range 30 {
@@ -27,14 +27,14 @@ func TestFoundFilters(t *testing.T) {
 			many = append(many, fmt.Sprintf("group%02d-%d", i, j))
 		}
 	}
-	got := FoundFilters(many)
+	got := FoundFilters(many, len(many))
 	if len(got) != maxFound {
 		t.Fatalf("%v", got)
 	}
 	for i, j := 0, len(many)-1; i < j; i, j = i+1, j-1 {
 		many[i], many[j] = many[j], many[i]
 	}
-	eq(t, FoundFilters(many), got, "the order of the names does not matter")
+	eq(t, FoundFilters(many, len(many)), got, "the order of the names does not matter")
 }
 
 func TestNamedAndHiddenButtons(t *testing.T) {
@@ -46,12 +46,12 @@ func TestNamedAndHiddenButtons(t *testing.T) {
 		return out
 	}
 	eq(t, label(Presets(nil, nil, names)), []string{"db", "mail", "shop-test--api"}, "found")
-	saved := []shared.Filter{{Match: "mail-*", Label: "Mail"}, {Match: "DB-*", Hidden: true}, {Match: "*url*", Label: "Addresses"}, {Match: "none*"},
-		{Match: "shop-test--*", Label: "Shop"}, {Match: "platform--*", Hidden: true}}
+	saved := []shared.Filter{{Match: "mail-", Label: "Mail"}, {Match: "DB-*", Hidden: true}, {Match: "*url*", Label: "Addresses"}, {Match: "none*"},
+		{Match: "shop-test--*", Label: "Shop"}, {Match: "platform--", Hidden: true}}
 	eq(t, label(Presets(nil, saved, names)), []string{"Addresses", "Shop", "Mail", "shop-test--api"}, "saved")
-	c := conv(t, withNothing)
-	eq(t, label(Presets(&c, nil, names)), []string{"Infra", "shop-test", "Other names"}, "apps and environments")
-	eq(t, label(Presets(&c, saved, names)), []string{"Mail", "Addresses", "Shop", "Other names"}, "apps and environments, saved")
+	c := conv(t, earlier)
+	eq(t, label(Presets(&c, nil, names)), []string{"Infra", "shop-test", "db", "mail", "Other names"}, "apps and environments")
+	eq(t, label(Presets(&c, saved, names)), []string{"Addresses", "Shop", "Mail", "Other names"}, "apps and environments, saved")
 }
 
 func TestFilterButtonsAreSaved(t *testing.T) {

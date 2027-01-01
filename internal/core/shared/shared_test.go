@@ -418,9 +418,9 @@ func TestTools(t *testing.T) {
 	}
 }
 
-const helmfileSettings = "helmfile: {file: ~/infra/helmfile.yaml, test_key: stage, test_values: [nonprod, dev], test_envs: [sandbox], concurrency: 4}\n"
+const helmfileSettings = "helmfile: {file: ~/infra/helmfile.yaml, test_key: stage, test_values: [x], environments: {dev: {test: true, contexts: [c1, c2]}}, prod_confirmation: false, test_envs: [sandbox], concurrency: 4}\n"
 
-var wantHelmfile = Helmfile{File: "~/infra/helmfile.yaml", TestKey: "stage", TestValues: []string{"nonprod", "dev"}, TestEnvs: []string{"sandbox"}, Concurrency: 4}
+var wantHelmfile = Helmfile{File: "~/infra/helmfile.yaml", Environments: map[string]HelmfileEnv{"dev": {Test: true, Contexts: []string{"c1", "c2"}}}, ProdConfirmation: new(bool), TestEnvs: []string{"sandbox"}, Concurrency: 4}
 
 // Every page saves the whole file, so each has to carry hfm's settings along.
 func TestEverySaveKeepsHelmfileSettings(t *testing.T) {
@@ -455,12 +455,13 @@ func TestEverySaveKeepsHelmfileSettings(t *testing.T) {
 	}
 }
 
-func TestCloneCopiesHelmfileLists(t *testing.T) {
-	c := Config{Helmfile: Helmfile{TestValues: []string{"a"}, TestEnvs: []string{"b"}}}
+func TestCloneCopiesHelmfile(t *testing.T) {
+	c := Config{Helmfile: wantHelmfile.Clone()}
 	got := Clone(c)
-	got.Helmfile.TestValues[0], got.Helmfile.TestEnvs[0] = "x", "x"
-	if c.Helmfile.TestValues[0] != "a" || c.Helmfile.TestEnvs[0] != "b" {
-		t.Fatal("Clone shares the lists")
+	got.Helmfile.Environments["dev"].Contexts[0], got.Helmfile.TestEnvs[0] = "x", "x"
+	got.Helmfile.Environments["more"], *got.Helmfile.ProdConfirmation = HelmfileEnv{}, true
+	if !reflect.DeepEqual(c.Helmfile, wantHelmfile) {
+		t.Fatalf("Clone shares something: %+v", c.Helmfile)
 	}
 }
 
@@ -481,12 +482,9 @@ func TestValidateHelmfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	for what, h := range map[string]Helmfile{
-		"key":          {TestKey: "a b"},
-		"nested key":   {TestKey: "global.stage"},
-		"empty value":  {TestValues: []string{"dev", ""}},
-		"spaces":       {TestValues: []string{" dev"}},
-		"empty env":    {TestEnvs: []string{""}},
-		"two lines":    {TestEnvs: []string{"a\nb"}},
+		"no name":      {Environments: map[string]HelmfileEnv{"": {}}},
+		"two lines":    {Environments: map[string]HelmfileEnv{"a\nb": {}}},
+		"no context":   {Environments: map[string]HelmfileEnv{"a": {Contexts: []string{""}}}},
 		"negative":     {Concurrency: -1},
 		"far too many": {Concurrency: 101},
 	} {

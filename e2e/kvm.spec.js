@@ -35,7 +35,7 @@ async function saveSettings(page) {
 // These run first and in this order: nothing has been chosen on the new server.
 test("a first visit works without any settings", async ({ page }) => {
   await openVault(page, "kv-demo-test-01");
-  await expect(rows(page)).toHaveCount(13);
+  await expect(rows(page)).toHaveCount(14);
   await expect(page.locator("#btn-compare")).toBeHidden();
   await expect(page.locator("th.scope")).toBeHidden();
   await expect(chip(page, "mail")).toContainText("3");
@@ -192,10 +192,10 @@ test("filter buttons are found, named, hidden and turned off", async ({ page }) 
   await page.getByRole("button", { name: "Change the button Mail server" }).click();
   await modal(page).getByRole("button", { name: "Hide this button" }).click();
   await expect(chip(page, "Mail")).toHaveCount(0);
-  await expect(rows(page)).toHaveCount(13);
+  await expect(rows(page)).toHaveCount(14);
 
   // A search becomes a button of one's own.
-  await page.locator("#search").fill("*url*");
+  await page.locator("#search").fill("url");
   await page.locator("#save-filter").click();
   await modal(page).locator("input").fill("Addresses");
   await modal(page).getByRole("button", { name: "Save" }).click();
@@ -205,17 +205,23 @@ test("filter buttons are found, named, hidden and turned off", async ({ page }) 
   // All of them can go, and come back with what was saved.
   await page.getByRole("button", { name: "Hide filters" }).click();
   await expect(page.locator("#presets")).toBeHidden();
-  await expect(rows(page)).toHaveCount(13);
+  await expect(rows(page)).toHaveCount(14);
   await openVault(page, "kv-demo-test-01");
   await expect(page.locator("#presets")).toBeHidden();
   await page.getByRole("button", { name: "Show filters" }).click();
   await expect(chip(page, "Addresses")).toBeVisible();
 
   await openSettings(page);
-  const row = (match) => page.locator("#set-filters .filter-row").nth(match === "mail-*" ? 0 : 1);
-  await expect(row("mail-*").locator(".filter-match")).toHaveValue("mail-*");
-  await row("*url*").getByTitle("Remove").click();
-  await row("mail-*").getByTitle("Remove").click();
+  const row = (i) => page.locator("#set-filters .filter-row").nth(i);
+  await expect(row(0).locator(".filter-match")).toHaveValue("mail-"); // the hidden one; no * to type or see
+  await row(1).getByTitle("Remove").click();
+  await row(0).getByTitle("Remove").click();
+  await page.getByRole("button", { name: "+ Filter" }).click();
+  await row(0).locator(".filter-match").fill("rep");
+  await saveSettings(page);
+  await expect(chip(page, "rep")).toContainText("1");
+  await openSettings(page);
+  await row(0).getByTitle("Remove").click();
   await saveSettings(page);
   await expect(chip(page, "Addresses")).toHaveCount(0);
   await expect(chip(page, "mail")).toBeVisible();
@@ -254,7 +260,7 @@ test("apps and environments are a view that can be turned on", async ({ page }) 
   await page.getByLabel("Show apps and environments").check();
   await expect(page.locator("#set-layout .app-in")).toHaveValue("shop");
   await saveSettings(page);
-  await expect(chip(page, "Infra")).toBeVisible();
+  await expect(chip(page, "platform")).toContainText("2"); // an ordinary button: no prefix is special
   await chip(page, "shop-test").click();
   await expect(page.locator("th.scope")).toBeVisible();
 
@@ -275,7 +281,7 @@ test("apps and environments are a view that can be turned on", async ({ page }) 
 
   // The buttons can be hidden here too, and the list stays.
   await page.getByRole("button", { name: "Hide filters" }).click();
-  await expect(rows(page)).toHaveCount(13);
+  await expect(rows(page)).toHaveCount(14);
   await page.getByRole("button", { name: "Show filters" }).click();
 
   await page.locator("#btn-compare").click();

@@ -22,9 +22,9 @@ func conv(t *testing.T, n eso.Naming) eso.Convention {
 }
 
 var (
-	withNothing = eso.Naming{}
-	envFirst    = eso.Naming{Template: "{env}-{app}--{scope}--{key}", SharedScope: "shared", Groups: []eso.Group{{Prefix: "infra", Label: "Infra"}, {Prefix: "data"}}}
-	withRegex   = eso.Naming{Template: "{app}-{env}-{scope}--{key}", Regex: `(?P<app>shop|my-blog)-(?P<env>test|production)-(?P<scope>.+?)--(?P<key>.+)`, SharedScope: "all"}
+	earlier   = eso.Naming{Groups: eso.EarlierGroups()}
+	envFirst  = eso.Naming{Template: "{env}-{app}--{scope}--{key}", SharedScope: "shared", Groups: []eso.Group{{Prefix: "infra", Label: "Infra"}, {Prefix: "data"}}}
+	withRegex = eso.Naming{Template: "{app}-{env}-{scope}--{key}", Regex: `(?P<app>shop|my-blog)-(?P<env>test|production)-(?P<scope>.+?)--(?P<key>.+)`, SharedScope: "all"}
 )
 
 func TestPresetsOfOtherLayouts(t *testing.T) {
@@ -83,7 +83,7 @@ func TestWrongNamingInTheFile(t *testing.T) {
 
 func TestValidateUsesTheLayout(t *testing.T) {
 	app := func(name, env string) Apps { return Apps{{Name: name, Envs: []EnvVault{{env, "kv-a1"}}}} }
-	wide := &eso.Naming{Template: "{app}--{env}--{scope}--{key}"}
+	wide := &eso.Naming{Template: "{app}--{env}--{scope}--{key}", Groups: eso.EarlierGroups()}
 	for what, c := range map[string]Config{
 		"dashes between --": {Apps: app("my-shop", "pre-prod"), Naming: wide},
 		"regex":             {Apps: app("my-blog", "test"), Naming: &withRegex},

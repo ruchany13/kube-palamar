@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -467,7 +468,7 @@ func (s *Snapshot) stillHas(plan []*Run) error {
 	return nil
 }
 
-// IsProdApply: the diff saw a production environment, or a Reload since then made one of it.
+// IsProdApply: one of the runs changes production, as the environments are marked now.
 func (m *JobManager) IsProdApply(diffJobID string, runIDs []string) (bool, error) {
 	plan, source, err := m.applyPlan(diffJobID, runIDs)
 	if err != nil {
@@ -480,20 +481,15 @@ func (m *JobManager) IsProdApply(diffJobID string, runIDs []string) (bool, error
 	if err := snap.stillHas(plan); err != nil {
 		return false, err
 	}
-	for _, r := range plan {
-		if r.Prod || snap.IsProd(r.Env) {
-			return true, nil
-		}
-		if r.Kind != crdKind {
-			continue
-		}
-		for _, other := range source.Runs { // CRDs are shared by every environment on the cluster
-			if other.Context == r.Context && other.Name == r.Name && snap.IsProd(other.Env) {
-				return true, nil
-			}
-		}
-	}
-	return false, nil
+	return slices.ContainsFunc(plan, func(r *Run) bool { return snap.isProdRun(r, source.Runs) }), nil
+}
+
+// isProdRun: CRDs are shared by every environment on the cluster, so one production environment among the
+// runs of the diff is enough.
+func (s *Snapshot) isProdRun(r *Run, all []*Run) bool {
+	return s.IsProd(r.Env) || r.Kind == crdKind && slices.ContainsFunc(all, func(o *Run) bool {
+		return o.Context == r.Context && o.Name == r.Name && s.IsProd(o.Env)
+	})
 }
 
 func (m *JobManager) StartApply(diffJobID string, runIDs []string) (*Job, error) {
@@ -513,7 +509,7 @@ func (m *JobManager) StartApply(diffJobID string, runIDs []string) (*Job, error)
 		// A CRD run applies exactly the manifests its diff compared, even if crds.yaml changed since.
 		runs[i] = &Run{ID: newID(), Kind: r.Kind, Sources: r.Sources, ForceConflicts: r.ForceConflicts, Index: r.Index, Env: r.Env, Label: r.Label,
 			Context: r.Context, Namespace: r.Namespace, Name: r.Name, Installation: r.Installation, Selector: r.Selector,
-			Prod: r.Prod, Status: "pending", Summary: map[string]any{}}
+			Prod: snap.isProdRun(r, source.Runs), Status: "pending", Summary: map[string]any{}}
 	}
 	job, err := m.create("apply", "apply", runs, sptr(source.ID))
 	if err != nil {
@@ -912,6 +908,9 @@ func (m *JobManager) apply(job *Job) {
 			b, err := m.state.build(r.Env)
 			if err != nil {
 				return err
+			}
+			if snap.IsProd(r.Env) && !r.Prod { // marked as production after this job was confirmed
+				return conflict("%s is production now. Run the diff again.", r.Env)
 			}
 			return snap.unchanged(r, b)
 		}

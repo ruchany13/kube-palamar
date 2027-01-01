@@ -22,7 +22,7 @@ non_prod_vaults:
 # external_secrets: true
 # show_filters: true
 # filters:
-#   - {match: "abc-def*", label: My secrets}
+#   - {match: mail-, label: Mail}   # names that start with mail-
 
 # Which kube context reads a vault (for ExternalSecret lookup and force-sync). Without an entry kvm finds
 # contexts whose ClusterSecretStore points at the vault.
@@ -43,5 +43,4 @@ apps:
 #   template: "{app}-{env}--{scope}--{key}"   # names are built from this
 #   regex: ""                                 # reads names instead of the template: (?P<app>…), (?P<env>…), (?P<scope>…), (?P<key>…)
 #   shared_scope: common                      # the scope every service of an app gets
-#   groups:                                   # <prefix>--<component>--<path>, secrets of no app
-#     - {prefix: platform, label: Infra}
+#   groups: []                                # secrets of no app, e.g. [{prefix: platform, label: Infra}]

@@ -23,15 +23,17 @@ type Preset struct {
 	Match string `json:"match,omitempty"`
 	// Found: kvm found it in the names. The others the user made.
 	Found bool `json:"found,omitempty"`
+	// Named: the label is the user's.
+	Named bool `json:"named,omitempty"`
 }
 
 const maxFound = 8
 
-// FoundFilters are the beginnings that several names of a vault share, e.g. mail-*. There are at most
-// maxFound, in alphabetical order, and no name is under two of them.
-func FoundFilters(names []string) []string {
+// FoundFilters are the beginnings that several names share, e.g. mail-*; names are all or a part of the total
+// names of a vault. There are at most maxFound, in alphabetical order, and no name is under two of them.
+func FoundFilters(names []string, total int) []string {
 	least := 2
-	if len(names) >= 50 {
+	if total >= 50 {
 		least = 3
 	}
 	type group struct {
@@ -71,7 +73,7 @@ func FoundFilters(names []string) []string {
 			switch {
 			case len(inner) == 1 && len(inner[0].names) == len(g.names):
 				out = append(out, inner[0]) // all of them go on the same way: name the longer beginning
-			case len(inner) > 1 && 2*len(g.names) > len(names):
+			case len(inner) > 1 && 2*len(g.names) > total:
 				out = append(out, inner...) // most of the vault in one button says little
 			default:
 				out = append(out, g)
@@ -83,7 +85,7 @@ func FoundFilters(names []string) []string {
 	sort.SliceStable(groups, func(i, j int) bool { return len(groups[i].names) > len(groups[j].names) })
 	out := []string{}
 	for _, g := range groups[:min(len(groups), maxFound)] {
-		if len(g.names) < len(names) {
+		if len(g.names) < total {
 			out = append(out, g.prefix+"*")
 		}
 	}
@@ -92,9 +94,9 @@ func FoundFilters(names []string) []string {
 }
 
 func patternPreset(f shared.Filter, names []string) Preset {
-	p := Preset{Kind: "filter", ID: f.Match, Label: f.Label, Regex: sp(f.Regex()), Match: f.Match}
-	if p.Label == "" {
-		p.Label = f.Match
+	p := Preset{Kind: "filter", ID: f.Match, Label: f.Label, Regex: sp(f.Regex()), Match: f.Match, Named: f.Label != ""}
+	if p.Label == "" { // the text without the * at its ends; one in the middle stays
+		p.Label = strings.Trim(f.Match, "*")
 	}
 	re := regexp.MustCompile("(?i)" + f.Regex())
 	for _, n := range names {
@@ -106,46 +108,56 @@ func patternPreset(f shared.Filter, names []string) Preset {
 }
 
 // Presets are the buttons for a vault: the user's own filters, then what kvm finds: apps and groups with the
-// apps and environments view (conv), common beginnings without it. Saved names and "hidden" apply to both.
+// apps and environments view (conv), and the beginnings the other names share. Saved names and "hidden" apply to both.
 func Presets(conv *eso.Convention, saved []shared.Filter, names []string) []Preset {
 	var found []Preset
+	rest := names // what the apps and groups leave over
 	if conv != nil {
 		found = DiscoverPresets(*conv, names)
-	} else {
-		for _, m := range FoundFilters(names) {
-			p := patternPreset(shared.Filter{Match: m, Label: strings.TrimRight(m, "-*")}, names)
-			p.Found = true
-			found = append(found, p)
-		}
+		rest = slices.DeleteFunc(slices.Clone(names), func(n string) bool {
+			_, group := conv.GroupOf(n)
+			return group || conv.Parse(n).Kind != eso.KindOther
+		})
 	}
-	out, rest := []Preset{}, []Preset{}
+	var beginnings []Preset
+	for _, m := range FoundFilters(rest, len(names)) {
+		p := patternPreset(shared.Filter{Match: m}, names)
+		p.Label, p.Found = strings.TrimRight(m, "-*"), true
+		beginnings = append(beginnings, p)
+	}
+	if i := len(found) - 1; i >= 0 && found[i].Kind == eso.KindOther {
+		found = append(found[:i:i], append(beginnings, found[i])...) // the other names stay last
+	} else {
+		found = append(found, beginnings...)
+	}
+	out, auto := []Preset{}, []Preset{}
 	byMatch := map[string]shared.Filter{}
 	for _, f := range saved {
-		byMatch[strings.ToLower(f.Match)] = f
+		byMatch[f.Key()] = f
 	}
 	taken := map[string]bool{}
 	for _, p := range found {
-		key := strings.ToLower(p.Match)
-		if f, ok := byMatch[key]; ok && key != "" {
+		key := shared.Filter{Match: p.Match}.Key()
+		if f, ok := byMatch[key]; ok && p.Match != "" {
 			taken[key] = true
 			if f.Hidden {
 				continue
 			}
 			if f.Label != "" {
-				p.Label = f.Label
+				p.Label, p.Named = f.Label, true
 			}
 		}
-		rest = append(rest, p)
+		auto = append(auto, p)
 	}
 	for _, f := range saved {
-		if f.Hidden || taken[strings.ToLower(f.Match)] {
+		if f.Hidden || taken[f.Key()] {
 			continue
 		}
 		if p := patternPreset(f, names); p.Count > 0 {
 			out = append(out, p)
 		}
 	}
-	return append(out, rest...)
+	return append(out, auto...)
 }
 
 // DiscoverPresets derives the buttons of the apps and environments view from the names in a vault.

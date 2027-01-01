@@ -229,10 +229,8 @@
   "Filter saved.": "Filtre kaydedildi.",
   "Secrets are soft-deleted and can be recovered from the Deleted tab.": "Secret'lar geri yüklenebilir biçimde silinir; Silinenler sekmesinden geri yükleyebilirsiniz.",
   "A disabled secret cannot be read until it is enabled again.": "Devre dışı bir secret, yeniden etkinleştirilene kadar okunamaz.",
-  "Pattern": "Desen",
   "Filters": "Filtreler",
   "+ Filter": "+ Filtre",
-  "Search secrets… (name contains, or abc-def*)": "Secret ara… (adında geçen ya da abc-def*)",
   "Is this vault for testing or production?": "Bu vault test için mi, prod mu?",
   "In a production vault kvm asks you to type the vault's name before it changes anything.": "Prod bir vault'ta kvm, bir şeyi değiştirmeden önce vault'un adını yazmanızı ister.",
   "kvm shows production vaults in red. It does not ask before a change, because protection is off.": "kvm prod vault'ları kırmızı gösterir. Koruma kapalı olduğu için değişiklikten önce sormaz.",
@@ -283,7 +281,6 @@
   "not chosen yet, counts as production": "henüz seçilmedi, prod sayılıyor",
   "kvm asks for the vault's name before it changes a production vault.": "kvm, prod bir vault'u değiştirmeden önce adını sorar.",
   "Filter buttons": "Filtre düğmeleri",
-  "kvm makes buttons from the beginnings your secret names share. Here you can rename or hide them and add your own: abc-def* finds the names that start with abc-def.": "kvm, secret adlarınızın ortak başlangıçlarından düğmeler çıkarır. Burada onları adlandırabilir, gizleyebilir ve kendinizinkini ekleyebilirsiniz: abc-def*, abc-def ile başlayan adları bulur.",
   "Show filter buttons": "Filtre düğmelerini göster",
   "Apps and environments": "Uygulamalar ve ortamlar",
   "For secret names such as shop-test--api--Key. kvm then sorts them by app, environment and service, and compares environments.": "shop-test--api--Key gibi secret adları için. kvm bunları uygulama, ortam ve servise göre ayırır, ortamları karşılaştırır.",
@@ -304,5 +301,8 @@
   "Turning off the PROD confirmation has to be confirmed.": "PROD onayını kapatmak için onay gerekir.",
   "%s is the vault of %s, and that environment is marked as production in palamar.yaml. Change it on the Shared settings page.": "{0}, {1} ortamının vault'u ve bu ortam palamar.yaml'da prod olarak işaretli. Ortak ayarlar sayfasından değiştirin.",
   "%s cannot be read, so nothing was saved. Fix the file first.": "{0} okunamıyor, bu yüzden hiçbir şey kaydedilmedi. Önce dosyayı düzeltin.",
-  "ConnectionStrings:DefaultConnection  or  ConnectionStrings__DefaultConnection": "ConnectionStrings:DefaultConnection  veya  ConnectionStrings__DefaultConnection"
+  "ConnectionStrings:DefaultConnection  or  ConnectionStrings__DefaultConnection": "ConnectionStrings:DefaultConnection  veya  ConnectionStrings__DefaultConnection",
+  "Search secrets…": "Secret ara…",
+  "kvm makes buttons from the beginnings your secret names share. Here you can rename or hide them, and add your own by the text the names start with.": "kvm, secret adlarınızın ortak başlangıçlarından düğmeler çıkarır. Burada onları adlandırabilir, gizleyebilir; adların başladığı metni yazarak kendinizinkini ekleyebilirsiniz.",
+  "Names that start with": "Şununla başlayan adlar"
 });

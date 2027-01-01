@@ -10,7 +10,9 @@ const (
 	DefaultSharedScope = "common"
 )
 
-var defaultGroups = []Group{{Prefix: "platform", Label: "Infra"}}
+// EarlierGroups is the group every installation had before groups were a setting. A file from then gets it
+// when it is read (shared.EarlierNaming); in any other no prefix is special.
+func EarlierGroups() []Group { return []Group{{Prefix: "platform", Label: "Infra"}} }
 
 // Group is a prefix for secrets that belong to no app, e.g. `platform--<component>--<path>`.
 type Group struct {
@@ -28,13 +30,13 @@ type Group struct {
 //	    - {prefix: platform, label: Infra}
 //
 // What is left out keeps the value above. Names are always built from the template; the regex, with groups
-// called app, env, scope and key, only changes how they are read. `groups: []` means no groups. Use Resolve
-// to work with names.
+// called app, env, scope and key, only changes how they are read. Without groups no prefix is special. Use
+// Resolve to work with names.
 type Naming struct {
 	Template    string  `yaml:"template,omitempty" json:"template"`
 	Regex       string  `yaml:"regex,omitempty" json:"regex"`
 	SharedScope string  `yaml:"shared_scope,omitempty" json:"shared_scope"`
-	Groups      []Group `yaml:"groups,omitempty" json:"groups"` // nil: the default group
+	Groups      []Group `yaml:"groups,omitempty" json:"groups"` // nil: not written; there are none
 }
 
 // IsZero: nothing is set, so the section is left out of the file. An empty list of groups is a setting.
@@ -156,12 +158,8 @@ func (n *Naming) Resolve() (Convention, error) {
 	if n == nil {
 		n = &Naming{}
 	}
-	groups := n.Groups
-	if groups == nil {
-		groups = defaultGroups
-	}
 	c := Convention{Template: or(n.Template, DefaultTemplate), Regex: n.Regex, SharedScope: or(n.SharedScope, DefaultSharedScope),
-		Groups: append([]Group{}, groups...)}
+		Groups: append([]Group{}, n.Groups...)}
 	for i := range c.Groups {
 		c.Groups[i].Label = or(c.Groups[i].Label, c.Groups[i].Prefix)
 	}

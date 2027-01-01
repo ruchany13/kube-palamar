@@ -3,11 +3,13 @@ package shared
 import (
 	"regexp"
 	"strings"
+
+	"github.com/ruchany13/kube-palamar/internal/core/eso"
 )
 
 // Filter is a chip of kvm's own list: the secrets whose whole name matches, under a label.
 type Filter struct {
-	Match string `yaml:"match" json:"match"`                     // a secret name in which * stands for any text
+	Match string `yaml:"match" json:"match"`                     // the beginning of a name; with a *, which stands for any text, the whole name
 	Label string `yaml:"label,omitempty" json:"label,omitempty"` // what the page calls it; the pattern when empty
 	// Hidden: kvm finds this one by itself, and the user does not want to see it.
 	Hidden bool `yaml:"hidden,omitempty" json:"hidden,omitempty"`
@@ -17,9 +19,20 @@ const maxFilters = 200
 
 var filterRE = regexp.MustCompile(`^[0-9A-Za-z*-]{1,127}$`)
 
+// Pattern is Match with the * of "starts with" written out.
+func (f Filter) Pattern() string {
+	if strings.Contains(f.Match, "*") {
+		return f.Match
+	}
+	return f.Match + "*"
+}
+
+// Key is the same for filters that mean the same: mail-, mail-* and Mail-*.
+func (f Filter) Key() string { return strings.ToLower(f.Pattern()) }
+
 // Regex is the pattern as a regular expression. Key Vault names ignore case, so use it that way.
 func (f Filter) Regex() string {
-	return "^" + strings.ReplaceAll(regexp.QuoteMeta(f.Match), `\*`, ".*") + "$"
+	return "^" + strings.ReplaceAll(regexp.QuoteMeta(f.Pattern()), `\*`, ".*") + "$"
 }
 
 // ValidateFilters checks kvm's filters.
@@ -30,12 +43,12 @@ func ValidateFilters(list []Filter) error {
 	seen := map[string]bool{}
 	for _, f := range list {
 		if f.Match == "" {
-			return invalid("Every filter needs a pattern, e.g. abc-def*.")
+			return invalid("A filter needs the text to look for.")
 		}
 		if !filterRE.MatchString(f.Match) || strings.Trim(f.Match, "*") == "" {
-			return invalid("Filter %q: letters, digits, '-' and * (any text), e.g. abc-def*.", f.Match)
+			return invalid("Filter %q: secret names hold letters, digits and '-' only.", f.Match)
 		}
-		id := strings.ToLower(f.Match)
+		id := f.Key()
 		if seen[id] {
 			return invalid("Filter %q is listed twice.", f.Match)
 		}
@@ -112,3 +125,17 @@ func Simple() Features { return Features{UseNaming: Bool(false)} }
 
 // Bool is a pointer to b.
 func Bool(b bool) *bool { return &b }
+
+// EarlierNaming is the naming section a file means: one from before use_naming has the platform (Infra) group
+// although it does not say so. It is spelled out as soon as the file is read, so it survives every save and
+// turning the view off and on.
+func EarlierNaming(n *eso.Naming, f Features) *eso.Naming {
+	if f.UseNaming != nil || (n != nil && n.Groups != nil) {
+		return n
+	}
+	if n = n.Clone(); n == nil {
+		n = &eso.Naming{}
+	}
+	n.Groups = eso.EarlierGroups()
+	return n
+}
