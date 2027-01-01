@@ -2,43 +2,70 @@ package kvm
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
 )
 
+// many is n names that start with each of the beginnings.
+func many(n int, beginnings ...string) (out []string) {
+	for _, b := range beginnings {
+		for i := range n {
+			out = append(out, fmt.Sprintf("%s%02d", b, i))
+		}
+	}
+	return out
+}
+
+func join(lists ...[]string) []string { return slices.Concat(lists...) }
+
 func TestFoundFilters(t *testing.T) {
 	for what, x := range map[string]struct{ names, want []string }{
 		"nothing":               {nil, []string{}},
 		"no common beginning":   {[]string{"a-b", "c-d", "BillingUrl", "x"}, []string{}},
-		"one secret is noise":   {[]string{"mail-host", "mail-port", "db-url"}, []string{"mail-*"}},
-		"the longest beginning": {[]string{"mail-smtp-host", "mail-smtp-port", "x"}, []string{"mail-smtp-*"}},
-		"upper and lower case":  {[]string{"Mail-host", "mail-port", "x"}, []string{"Mail-*"}},
-		"all the same":          {[]string{"shop-a", "shop-b"}, []string{}},
-		"one app is most": {[]string{"shop-test--api--A", "shop-test--api--B", "shop-test--web--A", "shop-test--web--B", "x"},
-			[]string{"shop-test--api--*", "shop-test--web--*"}},
-		"dashes at the ends": {[]string{"-a-b", "-a-c", "a-", "a-"}, []string{}},
+		"four are too few":      {join(many(5, "mail-"), many(4, "db-")), []string{"mail-*"}},
+		"the longest beginning": {join(many(5, "mail-smtp-"), []string{"x"}), []string{"mail-smtp-*"}},
+		"upper and lower case":  {join(many(3, "Mail-"), many(3, "mail-"), []string{"x"}), []string{"Mail-*"}},
+		"all the same":          {many(9, "shop-"), []string{}},
+		"one app is most":       {join(many(5, "shop-test--api--", "shop-test--web--"), []string{"x"}), []string{"shop-test--api--*", "shop-test--web--*"}},
+		"dashes at the ends":    {[]string{"-a-b", "-a-c", "-a-d", "-a-e", "-a-f", "a-", "a-", "a-", "a-", "a-"}, []string{}},
 	} {
 		eq(t, FoundFilters(x.names, len(x.names)), x.want, what)
 	}
-	var many []string
-	for i := range 30 {
-		for j := range i%5 + 2 {
-			many = append(many, fmt.Sprintf("group%02d-%d", i, j))
-		}
+}
+
+// Vaults as large as real ones: a few buttons that mean something.
+func TestFoundFiltersOfLargeVaults(t *testing.T) {
+	var services []string
+	for _, s := range []string{"api", "auth", "billing-api", "catalog", "common", "notify", "orders", "reports", "search", "worker"} {
+		services = append(services, "shop-test--"+s+"--")
 	}
-	got := FoundFilters(many, len(many))
-	if len(got) != maxFound {
-		t.Fatalf("%v", got)
+	var teams []string
+	for i := range 25 {
+		teams = append(teams, fmt.Sprintf("team%02d-", i))
 	}
-	for i, j := 0, len(many)-1; i < j; i, j = i+1, j-1 {
-		many[i], many[j] = many[j], many[i]
+	for what, x := range map[string]struct{ names, want []string }{
+		"150, one app of ten services and infra": {join(many(12, services...), many(15, "platform--otel--", "platform--grafana--")), []string{"platform--*", "shop-test--*"}},
+		"400, three environments": {join(many(120, "shop-test--", "shop-stage--", "blog-test--"), many(30, "platform--"), many(10, "tmp-")),
+			[]string{"blog-test--*", "platform--*", "shop-stage--*", "shop-test--*"}},
+		"300, 14 are below one in twenty": {join(many(14, "small-"), many(15, "enough-"), many(271, "x")), []string{"enough-*"}},
+		"300, many small teams":           {many(12, teams...), []string{}},
+		"200, a common beginning of all":  {many(50, "kv-shop-", "kv-crm-", "kv-ops-", "kv-blog-"), []string{"kv-blog-*", "kv-crm-*", "kv-ops-*", "kv-shop-*"}},
+		"180 without dashes":              {many(180, "Setting"), []string{}},
+	} {
+		got := FoundFilters(x.names, len(x.names))
+		eq(t, got, x.want, what)
+		slices.Reverse(x.names)
+		eq(t, FoundFilters(x.names, len(x.names)), got, what+", in another order")
 	}
-	eq(t, FoundFilters(many, len(many)), got, "the order of the names does not matter")
+	if got := FoundFilters(many(10, teams[:12]...), 120); len(got) != maxFound {
+		t.Errorf("%v", got)
+	}
 }
 
 func TestNamedAndHiddenButtons(t *testing.T) {
-	names := []string{"mail-host", "mail-port", "db-url", "db-user", "shop-test--api--A", "shop-test--api--B", "platform--x--y"}
+	names := join(many(5, "mail-", "db-", "shop-test--api--"), []string{"platform--x--y", "my-url"})
 	label := func(ps []Preset) (out []string) {
 		for _, p := range ps {
 			out = append(out, p.Label)

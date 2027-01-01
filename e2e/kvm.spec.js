@@ -35,10 +35,10 @@ async function saveSettings(page) {
 // These run first and in this order: nothing has been chosen on the new server.
 test("a first visit works without any settings", async ({ page }) => {
   await openVault(page, "kv-demo-test-01");
-  await expect(rows(page)).toHaveCount(14);
+  await expect(rows(page)).toHaveCount(16);
   await expect(page.locator("#btn-compare")).toBeHidden();
   await expect(page.locator("th.scope")).toBeHidden();
-  await expect(chip(page, "mail")).toContainText("3");
+  await expect(chip(page, "mail")).toContainText("5");
   await openSecret(page, "smtp-host");
   await page.locator("#drawer").getByRole("button", { name: "Show value" }).click();
   await expect(page.locator("#drawer .value-box")).toHaveText("smtp.example.internal");
@@ -183,16 +183,16 @@ test("deleting for good asks even without the protection", async ({ page }) => {
 test("filter buttons are found, named, hidden and turned off", async ({ page }) => {
   await openVault(page, "kv-demo-test-01");
   await chip(page, "mail").click();
-  await expect(rows(page)).toHaveCount(3);
+  await expect(rows(page)).toHaveCount(5);
   await page.getByRole("button", { name: "Change the button mail" }).click();
   await modal(page).locator("input").fill("Mail server");
   await modal(page).getByRole("button", { name: "Save" }).click();
-  await expect(chip(page, "Mail server")).toContainText("3");
+  await expect(chip(page, "Mail server")).toContainText("5");
 
   await page.getByRole("button", { name: "Change the button Mail server" }).click();
   await modal(page).getByRole("button", { name: "Hide this button" }).click();
   await expect(chip(page, "Mail")).toHaveCount(0);
-  await expect(rows(page)).toHaveCount(14);
+  await expect(rows(page)).toHaveCount(16);
 
   // A search becomes a button of one's own.
   await page.locator("#search").fill("url");
@@ -205,7 +205,7 @@ test("filter buttons are found, named, hidden and turned off", async ({ page }) 
   // All of them can go, and come back with what was saved.
   await page.getByRole("button", { name: "Hide filters" }).click();
   await expect(page.locator("#presets")).toBeHidden();
-  await expect(rows(page)).toHaveCount(14);
+  await expect(rows(page)).toHaveCount(16);
   await openVault(page, "kv-demo-test-01");
   await expect(page.locator("#presets")).toBeHidden();
   await page.getByRole("button", { name: "Show filters" }).click();
@@ -260,7 +260,7 @@ test("apps and environments are a view that can be turned on", async ({ page }) 
   await page.getByLabel("Show apps and environments").check();
   await expect(page.locator("#set-layout .app-in")).toHaveValue("shop");
   await saveSettings(page);
-  await expect(chip(page, "platform")).toContainText("2"); // an ordinary button: no prefix is special
+  await expect(chip(page, "mail")).toBeVisible(); // names outside the layout keep their buttons
   await chip(page, "shop-test").click();
   await expect(page.locator("th.scope")).toBeVisible();
 
@@ -281,7 +281,7 @@ test("apps and environments are a view that can be turned on", async ({ page }) 
 
   // The buttons can be hidden here too, and the list stays.
   await page.getByRole("button", { name: "Hide filters" }).click();
-  await expect(rows(page)).toHaveCount(14);
+  await expect(rows(page)).toHaveCount(16);
   await page.getByRole("button", { name: "Show filters" }).click();
 
   await page.locator("#btn-compare").click();

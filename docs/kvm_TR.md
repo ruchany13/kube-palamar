@@ -74,7 +74,8 @@ bir secret'ı kalıcı olarak silmeden önce yine sorar. Yalnızca kvm etkilenir
 
 ## Filtre düğmeleri
 
-kvm, secret adlarınızın ortak başlangıçlarına bakıp her biri için bir düğme çıkarır; örneğin `mail-host` ve `mail-port`
+kvm, secret adlarınızın ortak başlangıçlarına bakıp en az 5 secret'ta ve vault'un en az %5'inde geçenler için en fazla
+sekiz düğme çıkarır; örneğin `mail-host` ve `mail-port`
 için **mail**. Düğmedeki ✎ ile ona başka bir ad verebilir ya da onu gizleyebilirsiniz. Vault'taki secret'ların adı
 değişmez.
 

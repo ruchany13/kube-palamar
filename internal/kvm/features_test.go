@@ -15,7 +15,7 @@ import (
 var simple = shared.Simple()
 
 func TestPlainKVM(t *testing.T) {
-	names := []string{"shop-prod--api--A", "platform--x--y", "mail-host", "Mail-Port"}
+	names := []string{"shop-prod--api--A", "platform--x--y", "mail-host", "Mail-Port", "mail-a", "mail-b", "mail-c"}
 	c := newClient(t, newFake(names...), nil, Config{Apps: Apps{{Name: "shop", Envs: []EnvVault{{"test", "kv-t"}}}},
 		Features: shared.Features{UseNaming: shared.Bool(false), Filters: []shared.Filter{{Match: "mail-*", Label: "Mail"}, {Match: "*--*", Label: "Two"}, {Match: "nothing*"}, {Match: "shop-prod--api--*", Hidden: true}}}})
 	var r struct {
@@ -25,14 +25,14 @@ func TestPlainKVM(t *testing.T) {
 		Secrets []struct{ ESO *ESOName }
 	}
 	c.req("GET", "/api/vaults/kv-x-test-01/secrets", nil, hd).json(t, &r)
-	if r.Naming != nil || len(r.Secrets) != 4 || r.Secrets[0].ESO != nil {
+	if r.Naming != nil || len(r.Secrets) != 7 || r.Secrets[0].ESO != nil {
 		t.Fatalf("names must not be read: %+v", r)
 	}
 	if !r.Prod {
 		t.Error("a vault nobody marked is production")
 	}
 	m, d := "^Mail-.*$", "^.*--.*$"
-	eq(t, r.Presets, []Preset{{Kind: "filter", ID: "*--*", Label: "Two", Regex: &d, Count: 2, Match: "*--*", Named: true}, {Kind: "filter", ID: "Mail-*", Label: "Mail", Regex: &m, Count: 2, Match: "Mail-*", Found: true, Named: true}}, "filters")
+	eq(t, r.Presets, []Preset{{Kind: "filter", ID: "*--*", Label: "Two", Regex: &d, Count: 2, Match: "*--*", Named: true}, {Kind: "filter", ID: "Mail-*", Label: "Mail", Regex: &m, Count: 5, Match: "Mail-*", Found: true, Named: true}}, "filters")
 
 	var det map[string]any
 	c.req("GET", "/api/vaults/kv-x-test-01/secrets/shop-prod--api--A", nil, hd).json(t, &det)
@@ -158,7 +158,7 @@ func TestSwitchingModesKeepsTheSettings(t *testing.T) {
 
 // The platform group: files from before the naming settings keep it whatever is saved, new ones never had it.
 func TestThePlatformGroupOfEarlierFiles(t *testing.T) {
-	names := []string{"shop-test--api--A", "platform--x--y", "platform--z--y"}
+	names := join(many(5, "platform--x--", "platform--z--"), many(11, "shop-test--api--"))
 	buttons := func(c *client) (out []string) {
 		var r struct{ Presets []Preset }
 		c.req("GET", "/api/vaults/kv-x/secrets", nil, hd).json(t, &r)

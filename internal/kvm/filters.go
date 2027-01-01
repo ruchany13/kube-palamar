@@ -27,15 +27,18 @@ type Preset struct {
 	Named bool `json:"named,omitempty"`
 }
 
-const maxFound = 8
+// A beginning gets a button when at least leastFound secrets and one in leastShare of the vault have it, and there
+// are at most maxFound buttons.
+const (
+	maxFound   = 8
+	leastFound = 5
+	leastShare = 20
+)
 
 // FoundFilters are the beginnings that several names share, e.g. mail-*; names are all or a part of the total
-// names of a vault. There are at most maxFound, in alphabetical order, and no name is under two of them.
+// names of a vault. There are few of them, in alphabetical order, and no name is under two of them.
 func FoundFilters(names []string, total int) []string {
-	least := 2
-	if total >= 50 {
-		least = 3
-	}
+	least := max(leastFound, (total+leastShare-1)/leastShare)
 	type group struct {
 		prefix string
 		names  []string
@@ -73,7 +76,7 @@ func FoundFilters(names []string, total int) []string {
 			switch {
 			case len(inner) == 1 && len(inner[0].names) == len(g.names):
 				out = append(out, inner[0]) // all of them go on the same way: name the longer beginning
-			case len(inner) > 1 && 2*len(g.names) > total:
+			case len(inner) > 1 && (len(g.names) == total || 2*len(g.names) > total && len(inner) <= maxFound):
 				out = append(out, inner...) // most of the vault in one button says little
 			default:
 				out = append(out, g)
