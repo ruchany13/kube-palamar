@@ -443,5 +443,12 @@ test("the production mark of palamar.yaml is changed here, and asks when pgp goe
   expect(await flags()).toEqual([false, false, false, false]);
   await open();
   await expect(page.locator("#vault-mark")).toHaveText("Test");
+
+  // Choosing Prod again is a complete undo.
+  await page.locator("#vault-mark").click();
+  await ask(page).getByText("Prod", { exact: true }).click();
+  await ask(page).getByRole("button", { name: "Save" }).click();
+  await expect(page.locator("#vault-mark")).toHaveText("Prod");
+  expect(await flags()).toEqual([true, true, true, true]);
   await write(before);
 });

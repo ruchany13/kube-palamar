@@ -62,7 +62,8 @@ Until you do, and whenever you are not sure, the vault counts as production.
 In a production vault kvm asks you to type the vault's name before it changes anything. Click **Test** or **Prod** next
 to the vault's name to change your answer, or go through all your vaults in Settings. A vault whose environment is
 marked `prod` in `palamar.yaml` starts as production. If pgp goes by the same mark, kvm says so and asks you to type the
-vault's name before it becomes a test vault.
+vault's name before it becomes a test vault. Choosing **Prod** marks every environment that uses the vault as `prod` in
+`palamar.yaml`, so pgp asks there as well, and a wrong click on **Test** is undone completely.
 
 You can turn the question off under **Your vaults** in Settings. kvm then shows a red bar until you turn it on again, and
 still asks before it deletes a secret for good. Only kvm is affected.

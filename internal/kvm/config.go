@@ -70,7 +70,9 @@ type Config struct {
 	ProdEnvs map[string]string `yaml:"-"`
 	// PGPEnvs are those in which pgp goes by the same mark.
 	PGPEnvs map[string]string `yaml:"-"`
-	Naming  *eso.Naming       `yaml:"naming"` // how secret names are read; nil: the defaults
+	// Marked are the answers that a Patch gives now (vault -> test or prod), for the flags in palamar.yaml.
+	Marked map[string]string `yaml:"-"`
+	Naming *eso.Naming       `yaml:"naming"` // how secret names are read; nil: the defaults
 }
 
 // UnmarshalYAML reads kvm.yaml.

@@ -2,6 +2,7 @@ package kvm
 
 import (
 	"maps"
+	"slices"
 
 	"github.com/ruchany13/kube-palamar/internal/core/server"
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
@@ -79,9 +80,11 @@ func (s *Source) Save(c Config, base string) error {
 		return err
 	}
 	err := s.Shared.Update(base, func(sc *shared.Config) error {
-		was := shared.Clone(*sc).Products
+		was := shared.Clone(*sc)
 		sc.ApplyKVM(toShared(c))
-		sc.ClearProd(c.NonProdVaults, was)
+		sc.ClearProd(c.NonProdVaults, was.Products)
+		before := was.KVM().ProdVaults // only a vault that becomes production now, not every save, sets flags
+		sc.SetProd(slices.DeleteFunc(slices.Clone(c.ProdVaults), func(v string) bool { return contains(before, v) }))
 		return nil
 	})
 	if e, ok := err.(*shared.Invalid); ok {
@@ -127,7 +130,7 @@ func (s *Source) Patch(f func(*Config) error) error {
 		c := s.Own.Get()
 		c.Features = c.Features.Clone()
 		c.ProdVaults, c.NonProdVaults = append([]string{}, c.ProdVaults...), append([]string{}, c.NonProdVaults...)
-		c.KubeContexts = maps.Clone(c.KubeContexts)
+		c.KubeContexts, c.Marked = maps.Clone(c.KubeContexts), map[string]string{}
 		if err := f(&c); err != nil {
 			return err
 		}
@@ -137,14 +140,16 @@ func (s *Source) Patch(f func(*Config) error) error {
 		k := &sc.Keyvault
 		v := sc.KVM()
 		c := Config{ProdVaults: k.ProdVaults, NonProdVaults: k.NonProdVaults, KubeContexts: k.KubeContexts, Features: k.Features,
-			ProdEnvs: maps.Clone(v.ProdEnvs), PGPEnvs: v.PGPEnvs}
+			PGPEnvs: v.PGPEnvs, Marked: map[string]string{}}
 		if err := f(&c); err != nil {
 			return err
 		}
 		k.ProdVaults, k.NonProdVaults, k.KubeContexts, k.Features = c.ProdVaults, c.NonProdVaults, c.KubeContexts, c.Features
-		for vault := range v.ProdEnvs {
-			if c.ProdEnvs[vault] == "" { // f marked it as test
+		for vault, m := range c.Marked {
+			if m == markTest {
 				sc.ClearProd([]string{vault}, sc.Products)
+			} else {
+				sc.SetProd([]string{vault})
 			}
 		}
 		return nil

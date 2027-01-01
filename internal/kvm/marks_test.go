@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/ruchany13/kube-palamar/internal/core/server"
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
+	"github.com/ruchany13/kube-palamar/internal/pgp"
 )
 
 // files is kvm on real settings files; body is the shared file, "" for none.
@@ -155,6 +157,80 @@ func TestProductionEnvironmentBecomesTest(t *testing.T) {
 			if live.Prod || live.Namespace != "shop" || live.KubeContext != "c1" || (live.Postgres == "") == strings.Contains(x.body, "postgres: s1") {
 				t.Errorf("%s: %+v", x.name, live)
 			}
+		}
+	}
+}
+
+// Test and then Prod again is a complete undo: pgp counts the environments as production as before, also when it was off
+// meanwhile. An environment that shares the vault becomes production too, one with another vault does not.
+func TestProductionAgainUndoesTest(t *testing.T) {
+	const body = `products:
+  shop:
+    environments:
+      live: {vault: kv-a-01, prod: true, postgres: s1, namespace: shop}
+      other: {vault: kv-b-01}
+      later: {namespace: shop}
+  crm:
+    environments:
+      demo: {vault: kv-a-01, postgres: s1}
+keyvault: {prod_vaults: [kv-alone-01], non_prod_vaults: [kv-b-01]}
+pgp: {servers: {s1: {admin_host: pg.example.internal, app_host: pg.example.internal, app_port: 5432}}}
+`
+	for _, tools := range []string{"tools: [kvm, pgp]\n", "tools: [hfm, kvm]\n"} {
+		for _, page := range []bool{false, true} { // the button next to the vault, and the Settings page
+			c, src := files(t, tools+body, newFake("a"), nil)
+			name := fmt.Sprintf("%spage %v", tools, page)
+			pgpProd := func() string { // what pgp asks about, once it is on
+				t.Helper()
+				sc, _ := src.Shared.Get()
+				inv, err := pgp.Resolve(sc.PGPView(), "", true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var out []string
+				for _, p := range inv.Products {
+					for _, e := range p.Envs {
+						if e.Prod {
+							out = append(out, p.Name+"/"+e.Name)
+						}
+					}
+				}
+				return strings.Join(out, " ")
+			}
+			set := func(vault, m string) {
+				t.Helper()
+				headers := with(map[string]string{"X-KVM-Confirm": vault})
+				if !page {
+					r := c.req("PUT", "/api/vault-marks", map[string]any{"vaults": map[string]string{vault: m}}, headers)
+					eq(t, r.code, 200, name+string(r.body))
+					return
+				}
+				_, sha, _ := src.Raw()
+				cfg := toSettingsJSON(src.Get())
+				is := func(v string) bool { return v == vault }
+				cfg.ProdVaults, cfg.NonProdVaults = slices.DeleteFunc(cfg.ProdVaults, is), slices.DeleteFunc(cfg.NonProdVaults, is)
+				if m == markTest {
+					cfg.NonProdVaults = append(cfg.NonProdVaults, vault)
+				} else {
+					cfg.ProdVaults = append(cfg.ProdVaults, vault)
+				}
+				eq(t, c.req("PUT", "/api/settings", map[string]any{"sha": sha, "config": cfg}, headers).code, 200, name)
+			}
+
+			set("kv-alone-01", "prod") // nothing changes, so no other flag does
+			eq(t, pgpProd(), "shop/live", name+": before")
+			set("kv-a-01", "test")
+			eq(t, pgpProd(), "", name+": test")
+			set("kv-a-01", "prod")
+			eq(t, pgpProd(), "shop/live crm/demo", name+": production again")
+			eq(t, src.Get().mark("kv-a-01").State, markProd, name)
+			eq(t, src.Get().mark("kv-b-01").State, markTest, name+": the other vault")
+			sc, _ := src.Shared.Get()
+			eq(t, sc.Keyvault.ProdVaults, []string{"kv-alone-01"}, name+": only what no environment says")
+			set("kv-alone-01", "test")
+			set("kv-alone-01", "prod")
+			sc, _ = src.Shared.Get()
+			eq(t, sc.Keyvault.ProdVaults, []string{"kv-alone-01"}, name+": a vault of no environment")
 		}
 	}
 }

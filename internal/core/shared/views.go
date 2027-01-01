@@ -2,6 +2,7 @@ package shared
 
 import (
 	"os"
+	"slices"
 
 	"github.com/ruchany13/kube-palamar/internal/core/config"
 	"github.com/ruchany13/kube-palamar/internal/core/eso"
@@ -29,7 +30,7 @@ type KVMView struct {
 	KubeContexts  map[string]string
 	Naming        *eso.Naming // nil: no section; ApplyKVM then leaves the file's alone
 	Features      Features    // the same for what is nil in it
-	// ProdEnvs names the production environment of a vault (shop/prod); ApplyKVM leaves the flags alone, see ClearProd.
+	// ProdEnvs names the production environment of a vault (shop/prod); ApplyKVM leaves the flags alone, see ClearProd and SetProd.
 	ProdEnvs map[string]string
 	// PGPEnvs names all production environments of a vault in which pgp goes by the flag too (shop/prod, crm/prod).
 	PGPEnvs map[string]string
@@ -100,6 +101,18 @@ func (c *Config) ClearProd(vaults []string, was Products) {
 			}
 		}
 	}
+}
+
+// SetProd gives the production flag to every environment that has one of vaults: pgp then asks too, and choosing Test
+// and then Prod again loses nothing. What the flags say is not repeated in the list of production vaults.
+func (c *Config) SetProd(vaults []string) {
+	for _, p := range c.Products {
+		for i := range p.Envs {
+			p.Envs[i].Prod = p.Envs[i].Prod || contains(vaults, p.Envs[i].Vault)
+		}
+	}
+	_, envs := c.prodEnvs()
+	c.Keyvault.ProdVaults = slices.DeleteFunc(c.Keyvault.ProdVaults, func(v string) bool { return envs[v] != "" && contains(vaults, v) })
 }
 
 // KVM derives kvm's settings: vaults of prod environments are production vaults, and a vault whose
