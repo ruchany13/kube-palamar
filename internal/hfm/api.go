@@ -65,8 +65,10 @@ func NewServer(state *HelmfileState, r run.Runner, o Options) http.Handler {
 	})
 
 	liveReport := func(report map[string]any) map[string]any {
-		report["sync"] = jobs.SyncState()
+		// The job first: a scan that ends in between is then reported as running with its final results, and the
+		// page asks once more. The other way round it would stop asking with half of the results.
 		report["scan_job"] = jobs.ScanJob()
+		report["sync"] = jobs.SyncState()
 		return report
 	}
 	h("GET /api/live", func(*http.Request) (any, error) { return liveReport(live.Report()), nil })
@@ -87,12 +89,17 @@ func NewServer(state *HelmfileState, r run.Runner, o Options) http.Handler {
 		report := live.Refresh(body.Contexts)
 		liveLock.Unlock()
 		var scanErr *string
+		var started *Job
 		if jobs.ScanJob() == nil {
-			if _, err := jobs.StartScan(body.Contexts); err != nil {
+			var err error
+			if started, err = jobs.StartScan(body.Contexts); err != nil {
 				scanErr = sptr(err.Error())
 			}
 		}
 		report = liveReport(report)
+		if started != nil { // also when it has ended already, so the caller learns that there was one
+			report["scan_job"] = started.ID
+		}
 		report["scan_error"] = scanErr
 		return report, nil
 	})
