@@ -16,7 +16,7 @@ the guides in `docs/`. A change that adds or edits a text does both in the same 
   English text, with `{0}`, `{1}`… for values. For a server message it is the Go format string (`%s`, `%d`, `%q`).
 - `go test ./web` fails when a text has no Turkish.
 - **Guides and README** are pairs: `docs/x.md` with `docs/x_TR.md`, `README.md` with `README_TR.md`.
-- English is the default. The language is changed on the ⚙ Shared settings page, for all tools. A tool that runs alone
+- English is the default. The language is changed on the Shared settings page, for all tools. A tool that runs alone
   has the switch in its own top bar.
 
 ## Turkish wording

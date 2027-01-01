@@ -5,7 +5,7 @@ Türkçe | [English](kvm.md)
 kvm, Azure Key Vault'u daha rahat kullanmanızı sağlayan bir arayüzdür. `az login` çalıştırın, kvm'yi açın, bir vault
 seçin: secret'larınızı arayabilir, okuyabilir ve düzenleyebilirsiniz. Önceden bir şey ayarlamanız gerekmez.
 
-Rehber, Türkçe arayüzdeki adları kullanır. Arayüz İngilizce açılır; dili **⚙ Shared settings** sayfasındaki **Language**
+Rehber, Türkçe arayüzdeki adları kullanır. Arayüz İngilizce açılır; dili **Shared settings** sayfasındaki **Language**
 bölümünden, araç tek başına çalışıyorsa kendi üst çubuğundan değiştirebilirsiniz.
 
 ## Kurulum
@@ -54,10 +54,10 @@ listeler; bir değer ancak siz istediğinizde okunur.
 - Arama kutusu adın bir kısmıyla eşleşir. Düzenli ifade için **regex**'i işaretleyin.
 - Listenin üstündeki düğmeler [filtrelerdir](#filtre-düğmeleri).
 - Durum filtresi açık ya da kapalı secret'ları gösterir.
-- kvm listeyi bellekte tutar. Başka yerden (portal, CLI) yapılan değişiklikler **↻ Yenile**'den sonra
+- kvm listeyi bellekte tutar. Başka yerden (portal, CLI) yapılan değişiklikler **Yenile**'den sonra
   görünür.
 
-Bir secret'a tıklayınca ayrıntıları açılır: sürümleri, tag'leri ve content type'ı. **👁 Değeri göster** güncel değeri okur ve 30
+Bir secret'a tıklayınca ayrıntıları açılır: sürümleri, tag'leri ve content type'ı. **Değeri göster** güncel değeri okur ve 30
 saniye sonra yeniden gizler.
 
 ## Test mi, prod mu?
@@ -67,7 +67,7 @@ kadar vault prod sayılır. Emin değilseniz prod'da bırakın.
 
 Prod bir vault'ta kvm, bir şeyi değiştirmeden önce vault'un adını yazmanızı ister. Cevabınızı vault adının yanındaki
 **Test** ya da **Prod** yazısına tıklayarak ya da Ayarlar'daki vault listesinden değiştirebilirsiniz. palamar'ın
-**⚙ Ortak ayarlar** sayfasında ortamı `prod` olarak işaretli bir vault burada her zaman prod'dur.
+**Ortak ayarlar** sayfasında ortamı `prod` olarak işaretli bir vault burada her zaman prod'dur.
 
 Bu soruyu Ayarlar'daki **Vault'lar** bölümünden kapatabilirsiniz. Yeniden açana kadar kvm kırmızı bir şerit gösterir ve
 bir secret'ı kalıcı olarak silmeden önce yine sorar. Yalnızca kvm etkilenir.
@@ -76,17 +76,17 @@ bir secret'ı kalıcı olarak silmeden önce yine sorar. Yalnızca kvm etkilenir
 
 kvm, secret adlarınızın ortak başlangıçlarına bakıp en az 5 secret'ta ve vault'un en az %5'inde geçenler için en fazla
 sekiz düğme çıkarır; örneğin `mail-host` ve `mail-port`
-için **mail**. Düğmedeki ✎ ile ona başka bir ad verebilir ya da onu gizleyebilirsiniz. Vault'taki secret'ların adı
+için **mail**. Düğmedeki kalemle ona başka bir ad verebilir ya da onu gizleyebilirsiniz. Vault'taki secret'ların adı
 değişmez.
 
-Kendi düğmeniz için bir şey arayıp **☆ Filtre olarak kaydet**'e basın. Ayarlar'dan da adların
+Kendi düğmeniz için bir şey arayıp **Filtre olarak kaydet**'e basın. Ayarlar'dan da adların
 başladığı metni yazarak düğme ekleyebilirsiniz.
 
 Düğmelerin yanındaki **Filtreleri gizle** hepsini kapatır; **Filtreleri göster** onları verdiğiniz adlarla geri getirir.
 
 ## Secret oluşturmak ve güncellemek
 
-**+ Yeni secret** bir ad ve bir değer ister. Ad zaten varsa, silinmiş bir secret'a aitse ya da değerin başında veya
+**Yeni secret** bir ad ve bir değer ister. Ad zaten varsa, silinmiş bir secret'a aitse ya da değerin başında veya
 sonunda boşluk varsa uyarır.
 
 Bir değeri değiştirmek için secret'ı açıp yeni değer girin; Key Vault eski değeri önceki versiyon olarak
@@ -120,14 +120,14 @@ adları şöyle okur:
 ```
 
 Uymayan adların sıradan filtre düğmeleri kalır. Her uygulama ve ortam için bir düğme, servis için bir sütun ve hangi değerin hangisinin yerine geçtiği bilgisi gelir.
-**+ Yeni secret** adı parçalarından kurar ve onu birkaç ortamda aynı anda, her birinde ayrı değerle oluşturabilir. Geri
+**Yeni secret** adı parçalarından kurar ve onu birkaç ortamda aynı anda, her birinde ayrı değerle oluşturabilir. Geri
 okuyamayacağı bir adı kabul etmez. Başka adlar için formun üstünde **Ortam ve scope dışına ekle** vardır.
 
 Birden fazla ortam ve karşılaştırma için her ortamın hangi vault'u kullandığını aynı sayfada belirtin.
 
 ### Ortamları karşılaştırmak
 
-**⇄ Ortamları karşılaştır** "test'te olup prod'da eksik olan ne?" sorusunu cevaplar. Bir uygulama ve bir *base*
+**Ortamları karşılaştır** "test'te olup prod'da eksik olan ne?" sorusunu cevaplar. Bir uygulama ve bir *base*
 ortam seçin. kvm base ortamın her secret'ını alır, scope'unu ve key'ini diğer ortamların
 vault'larında arar. Her hücre secret'ın orada olup olmadığını, kapalı mı eksik mi olduğunu
 gösterir. Yalnızca adlar karşılaştırılır, değerler asla okunmaz.

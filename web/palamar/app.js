@@ -17,13 +17,13 @@ async function api(path, method = "GET", body) {
 function drawCards() {
   fill($("cards"), S.health.length ? null : h("p", { class: "muted" }, T("No tools are turned on. "), h("a", { href: "/#settings" }, T("Turn some on →"))),
     S.health.map((t, i) => h("a", { class: "card", href: `/${t.name}/` },
-    h("div", { class: "t" }, `${t.icon} ${t.title}`, h("span", { class: "spacer" }), h("span", { class: "badge" }, `Alt+${i + 1}`)),
+    h("div", { class: "t" }, icon(t.name), t.title, h("span", { class: "spacer" }), h("span", { class: "badge" }, `Alt+${i + 1}`)),
     h("div", { class: "d" }, M(t.about) || ""),
     h("div", { class: "st" }, h("span", { class: "dot " + t.state }),
       t.state === "ready" ? T("Ready") : t.state === "loading" ? T("Starting…") : T("Could not start")),
     t.error ? h("div", { class: "box err-text" }, M(t.error)) : null,
     t.state === "error" ? h("button", { class: "btn sm mt", title: T("Build it again, e.g. after fixing its settings"),
-      onclick: (e) => { e.preventDefault(); retry(t.name); } }, T("↻ Retry")) : null)));
+      onclick: (e) => { e.preventDefault(); retry(t.name); } }, icon("sync"), T("Retry")) : null)));
 }
 
 async function retry(name) {
@@ -93,11 +93,11 @@ function envRow(p, env, i) {
     h("td", {}, h("input", { value: env.namespace || "", placeholder: "namespace", oninput: set("namespace") })),
     h("td", {}, h("label", { class: "check" }, h("input", { type: "checkbox", checked: !!env.prod, onchange: set("prod") }), "prod")),
     h("td", {}, env.postgres ? h("span", { class: "badge", title: T("PostgreSQL server (pgp.servers): edited on pgp's Settings page") },
-      "🐘 " + [env.postgres, ...Object.values(env.postgres_servers || {})].join(", ")) : null),
-    h("td", {}, h("button", { class: "btn sm danger", title: T("Remove environment"), onclick: () => {
+      [env.postgres, ...Object.values(env.postgres_servers || {})].join(", ")) : null),
+    h("td", {}, xButton(T("Remove environment"), () => {
       if (env.postgres && !confirm(T`${p.name}/${env.name} uses PostgreSQL server ${env.postgres}; pgp stops provisioning it there. Remove it?`)) return;
       p.environments.splice(i, 1); S.dirty = true; drawSettings();
-    } }, "✕")));
+    })));
 }
 
 function productBox(p, i) {
@@ -106,7 +106,7 @@ function productBox(p, i) {
       h("label", {}, T("Product "), h("input", { value: p.name || "", placeholder: "shop", title: T("The <app> of <app>-<env>--<scope>--<key> secret names"),
         oninput: (e) => { p.name = e.target.value.trim(); S.dirty = true; } })),
       h("span", { class: "spacer" }),
-      h("button", { class: "btn sm", onclick: () => { p.environments.push({ name: "" }); S.dirty = true; drawSettings(); } }, T("+ Environment")),
+      h("button", { class: "btn sm", onclick: () => { p.environments.push({ name: "" }); S.dirty = true; drawSettings(); } }, icon("plus"), T("Add environment")),
       h("button", { class: "btn sm danger", onclick: () => {
         const n = (p.pgp?.services || []).length;
         if (!confirm(T`Remove product ${p.name || T("(unnamed)")} and its environments${n ? T` and its ${n} pgp services` : ""}?`)) return;
@@ -167,7 +167,7 @@ function toolsBox(c) {
     c.tools = next; S.dirty = true;
   };
   return h("div", { class: "row" }, S.tools.map((t) => h("label", { class: "check", title: M(t.about) },
-    h("input", { type: "checkbox", checked: on(t.name), onchange: toggle(t.name) }), `${t.icon} ${t.title}`)),
+    h("input", { type: "checkbox", checked: on(t.name), onchange: toggle(t.name) }), h("span", { class: "with-icon" }, icon(t.name), t.title))),
   h("span", { class: "muted small" }, T("Turned-off tools leave the portal and the top bar; their settings stay.")));
 }
 
@@ -192,7 +192,7 @@ function drawSettings() {
     h("h2", {}, T("Products and environments")),
     h("p", { class: "muted small" }, T("An environment's vault is what kvm opens and where pgp stores credentials; the prod flag asks for confirmation before writes.")),
     c.products.map(productBox),
-    h("button", { class: "btn", onclick: () => { c.products.push({ name: "", environments: [{ name: "" }] }); S.dirty = true; drawSettings(); } }, T("+ Product")),
+    h("button", { class: "btn", onclick: () => { c.products.push({ name: "", environments: [{ name: "" }] }); S.dirty = true; drawSettings(); } }, icon("plus"), T("Add product")),
     h("h2", {}, "Helmfile"),
     helmfileBox(c.helmfile),
     h("h2", {}, T("Other parts")),
@@ -226,7 +226,7 @@ async function save() {
 async function loadSetup() {
   try { S.setup = await api("/_palamar/api/setup"); } catch (e) { fill($("setup-body"), h("p", { class: "note" }, e.message)); return; }
   const st = S.setup;
-  if (!st.needed) { fill($("setup-body"), h("p", {}, T("palamar is set up: "), h("code", {}, st.file), T(". Change the tools on the "), h("a", { href: "#settings" }, T("⚙ Shared settings")), T(" page."))); return; }
+  if (!st.needed) { fill($("setup-body"), h("p", {}, T("palamar is set up: "), h("code", {}, st.file), T(". Change the tools on the "), h("a", { href: "#settings" }, T("Shared settings")), T(" page."))); return; }
   const seeded = seedSummary(st.seed);
   S.pick = {
     tools: new Set(st.tools.filter((t) => t.on).map((t) => t.name)),
@@ -266,7 +266,7 @@ function drawSetup() {
       h("div", { class: "t" }, h("input", { type: "checkbox", checked: on, onchange: (e) => {
         if (e.target.checked) p.tools.add(t.name); else p.tools.delete(t.name);
         drawSetup();
-      } }), `${t.icon} ${t.title}`),
+      } }), h("span", { class: "with-icon" }, icon(t.name), t.title)),
       h("div", { class: "d" }, M(t.about) || ""),
       t.for ? h("div", { class: "d small" }, M(t.for)) : null,
       t.needs.length ? h("ul", { class: "needs" }, t.needs.map(needLine)) : null);

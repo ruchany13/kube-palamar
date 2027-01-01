@@ -451,8 +451,8 @@ func (r *runner) main(password string) int {
 		cancel()
 		if err == nil {
 			j.setStep(i, "ok", "", "")
-			j.line("✔ %s done", st.Name)
-			results = append(results, "✔ "+st.Name)
+			j.line("✓ %s done", st.Name)
+			results = append(results, "✓ "+st.Name)
 			continue
 		}
 		var se *stepError

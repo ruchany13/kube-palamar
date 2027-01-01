@@ -162,18 +162,18 @@ palamar --open
 palamar her birinin yanında, çalıştırdığı komutların (`helmfile`, `az` …) `PATH`'te olup olmadığını
 gösterir. Ardından ayarların neyle başlayacağını seçin: daha önce kullandıysanız araçların kendi
 dosyaları, eski ops config'i ya da hiçbir şey. Kurulum `~/.config/palamar/palamar.yaml` dosyasını yazar ve
-palamar yalnızca seçtiğiniz araçları gösterir. Araçları sonradan **⚙ Shared settings** sayfasındaki
+palamar yalnızca seçtiğiniz araçları gösterir. Araçları sonradan **Shared settings** sayfasındaki
 **Tools** bölümünden, yeniden başlatmadan açıp kapatabilirsiniz. **Skip for now** bütün araçları açık ve
 kendi dosyalarıyla bırakır.
 
 http://127.0.0.1:8760 adresindeki giriş sayfasında her araç için bir kart var. Araçlar arka planda
 başlar, sayfa hemen açılır; hfm biraz daha uzun sürer çünkü önce helmfile'ınızın her ortamını render
 eder. Başlayamayan bir araç (helmfile'ı olmayan hfm gibi) nedenini kartında gösterir; sorunu
-düzelttikten sonra **↻ Retry**, palamar'ı yeniden başlatmadan tekrar dener.
+düzelttikten sonra **Retry**, palamar'ı yeniden başlatmadan tekrar dener.
 
 Eksik bir komut varsa [Gereksinimler](#gereksinimler) bölümüne bakın.
 
-Kurulum ürünlerinizi eski dosyalarınızdan getirmediyse, sağ üstteki **⚙ Shared settings**'i açıp
+Kurulum ürünlerinizi eski dosyalarınızdan getirmediyse, sağ üstteki **Shared settings**'i açıp
 palamar'a ürünlerinizi tanıtın. Araçların her birini
 rehberleri adım adım anlatıyor: [hfm](docs/hfm_TR.md), [kvm](docs/kvm_TR.md), [pgp](docs/pgp_TR.md), [bgm](docs/bgm_TR.md).
 
@@ -241,13 +241,13 @@ pgp:
 
 Bir ortam için girdiğiniz vault, kvm'nin karşılaştırıp yazdığı ve pgp'nin bağlantı cümlelerini
 sakladığı yerdir. `prod: true` ikisinin de yazmadan önce onay istemesini sağlar. Dosyayı elle
-düzenlemeniz nadiren gerekir: **⚙ Shared settings** ürünleri, ortamları ve hfm'nin helmfile'ını; kvm'nin Settings
+düzenlemeniz nadiren gerekir: **Shared settings** ürünleri, ortamları ve hfm'nin helmfile'ını; kvm'nin Settings
 sayfası hangi vault'ların prod olduğunu ve filtreleri; pgp'nin Settings sayfası PostgreSQL sunucularını ve servis
 listesini düzenler. Hepsi aynı dosyaya yazar, öncekini `palamar.yaml.bak` olarak saklar ve arada başka
 biri dosyayı değiştirdiyse kaydetmeyi reddeder. kvm ve pgp değişikliği hemen görür, hfm ise **Reload**
 ile.
 
-Arayüz İngilizce ve Türkçedir. İngilizce açılır; **⚙ Shared settings** sayfasındaki **Language** bölümünden Türkçeyi
+Arayüz İngilizce ve Türkçedir. İngilizce açılır; **Shared settings** sayfasındaki **Language** bölümünden Türkçeyi
 seçebilirsiniz. Seçim bütün araçlara birden uygulanır ve tarayıcıda hatırlanır. Loglar, komut satırı ve Azure, Helm ya
 da kubectl'in kendi mesajları İngilizce kalır. Tek başına çalışan bir araçta seçim, aracın üst çubuğundadır. Bu
 sayfadaki düğme adları İngilizce arayüzdekilerdir; araçların Türkçe rehberleri Türkçe adları kullanır.
@@ -257,7 +257,7 @@ sayfadaki düğme adları İngilizce arayüzdekilerdir; araçların Türkçe reh
 [kvm rehberine](docs/kvm_TR.md#kendi-adlarınız) bakın.
 
 `tools:` palamar'ın gösterdiği araçları listeler; yoksa hepsi açıktır. Yalnızca pgp, ayarı
-varsa açık gelir; **⚙ Shared settings** sayfasındaki **Tools** bölümünden açabilirsiniz. Kapalı bir araç başlatılmaz,
+varsa açık gelir; **Shared settings** sayfasındaki **Tools** bölümünden açabilirsiniz. Kapalı bir araç başlatılmaz,
 giriş sayfasından ve üst çubuktan kalkar, ayarları ise dosyada kalır.
 
 Dosya henüz yoksa kurulum ekranı ve Settings sayfası onu elinizdekilerden oluşturmayı önerir: araçların kendi dosyaları

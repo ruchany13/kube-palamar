@@ -59,7 +59,7 @@ func (t Tool) InUse() bool {
 func (t Tool) Build(hosts []string) (http.Handler, error) {
 	fmt.Printf("pgp config: %s\n", t.Source.File())
 	if inv, err := t.Source.Inventory(); err != nil {
-		fmt.Fprintf(os.Stderr, "pgp settings need attention (open ⚙ Settings): %v\n", err)
+		fmt.Fprintf(os.Stderr, "pgp settings need attention (open Settings): %v\n", err)
 	} else {
 		kv := "off"
 		if inv.KeyVault {

@@ -233,7 +233,7 @@ test("filter buttons are found, named, hidden and turned off", async ({ page }) 
   await expect(row(0).locator(".filter-match")).toHaveValue("mail-"); // the hidden one; no * to type or see
   await row(1).getByTitle("Remove").click();
   await row(0).getByTitle("Remove").click();
-  await page.getByRole("button", { name: "+ Filter" }).click();
+  await page.getByRole("button", { name: "Add filter" }).click();
   await row(0).locator(".filter-match").fill("rep");
   await saveSettings(page);
   await expect(chip(page, "rep")).toContainText("1");
@@ -373,7 +373,7 @@ test("every app can have names of its own", async ({ page }) => {
   // A new app: kvm finds its names, asks how they are built, and makes its button.
   await expect(chip(page, "platform")).toHaveCount(0);
   await openSettings(page);
-  await page.getByRole("button", { name: "+ App" }).click();
+  await page.getByRole("button", { name: "Add app" }).click();
   const card = page.locator("#set-layout .set-card").last();
   await card.locator(".app-in").fill("platform");
   await expect(card.locator(".vault-in").first()).toHaveValue("kv-demo-test-01"); // as the other apps have it

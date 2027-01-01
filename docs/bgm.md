@@ -15,7 +15,7 @@ forecast costs, and advice on what is too large is not part of it yet.
 ## Before you start
 
 bgm ships inside `palamar` (see the [README](../README.md)) and runs under http://127.0.0.1:8760/bgm/. If
-your `palamar.yaml` has a `tools:` list, turn bgm on under **Tools** on the **⚙ Shared settings** page.
+your `palamar.yaml` has a `tools:` list, turn bgm on under **Tools** on the **Shared settings** page.
 To run it on its own (port 8768), build it with Go 1.26 or newer:
 `go install github.com/ruchany13/kube-palamar/cmd/bgm@latest`.
 
@@ -113,8 +113,8 @@ else works.
 
 Two buttons save it. Both are off while costs are still being read.
 
-- **⤓ PDF** opens the browser's print window; choose **Save as PDF** there.
-- **⤓ Excel** saves the same numbers and sentences as an `.xlsx` file, with everything behind them: a sheet each for
+- **PDF** opens the browser's print window; choose **Save as PDF** there.
+- **Excel** saves the same numbers and sentences as an `.xlsx` file, with everything behind them: a sheet each for
   the summary, the changes, the findings, every resource with its properties (also those without a cost, and each
   deleted disk), the parts of the clusters, the node pools and the databases. The totals follow Excel's filters. A
   month that could not be read is empty, not zero. The charts are only in the PDF.
@@ -134,7 +134,7 @@ end still change.
 
 Costs are kept in `~/.local/state/bgm/costs` (or `$XDG_STATE_HOME/bgm/costs`), readable only by you: the IDs of
 resources and their amounts per month. A finished month is read once more after it has settled, five days into the
-next month, and never again. Other months are read at most once a day, or when you press **↻ Refresh**, but not more
+next month, and never again. Other months are read at most once a day, or when you press **Refresh**, but not more
 than every 15 minutes. Delete the directory to start over.
 
 ## When something is missing
@@ -142,5 +142,5 @@ than every 15 minutes. Delete the directory to start over.
 - **No costs … Cost Management Reader**: ask for that role on the subscription. In an Enterprise Agreement an
   administrator may also have to turn on that subscription owners see charges.
 - **Azure limits how often costs can be read**: the limit is shared by everyone in the tenant. Months that were
-  read are kept; press **↻ Refresh** later for the others.
+  read are kept; press **Refresh** later for the others.
 - **Cluster … could not be read**: PVC names then come from the disks' tags. Everything else works.

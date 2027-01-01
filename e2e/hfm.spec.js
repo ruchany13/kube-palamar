@@ -36,6 +36,13 @@ test("the first visit asks which environments are for testing", async ({ page })
   await expect(setup(page)).toBeHidden();
 });
 
+test("the color of an environment stays, an icon tells what its diff found", async ({ page }) => {
+  await page.goto("/hfm/");
+  const env = (name) => page.locator("#rows td.envs .badge", { has: page.getByRole("img", { name }) }).first();
+  await expect(env("out of sync")).toHaveClass(/\btest\b/, { timeout: 15_000 });
+  await expect(env("diff error")).toHaveClass(/\bprod\b/);
+});
+
 test("a whole cluster is marked with one click", async ({ page }) => {
   await page.goto("/hfm/");
   await page.locator("#env-open").click();

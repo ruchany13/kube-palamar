@@ -13,13 +13,13 @@ test("the language is changed in the settings, for every tool", async ({ page })
   await page.goto("/#settings");
   await expect(page.locator("#palamar-bar .lang")).toHaveCount(0);
   await page.getByRole("button", { name: "Türkçe" }).click();
-  await expect(page.getByRole("heading", { name: "⚙ Ortak ayarlar" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ortak ayarlar" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "tr");
 
   await page.goto("/hfm/");
   await expect(page.getByRole("button", { name: "Cluster'ları yeniden tara" })).toBeVisible();
   await page.goto("/kvm/");
-  await expect(page.locator("#btn-compare")).toHaveText("⇄ Ortamları karşılaştır");
+  await expect(page.locator("#btn-compare")).toHaveText("Ortamları karşılaştır");
   await page.goto("/bgm/");
   await expect(page.locator("#to-report")).toHaveText("Rapor");
   await page.locator("#subs summary").click();
@@ -30,7 +30,7 @@ test("the language is changed in the settings, for every tool", async ({ page })
 
   await page.goto("/#settings");
   await page.getByRole("button", { name: "English" }).click();
-  await expect(page.getByRole("heading", { name: "⚙ Shared settings" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Shared settings" })).toBeVisible();
   await page.goto("/bgm/");
   await expect(page.locator("#to-report")).toHaveText("Report");
 });

@@ -114,12 +114,15 @@ The status column tells you how each installation compares with the helmfile:
 
 | Status | Meaning |
 |--------|---------|
-| ✓ in sync | `helmfile diff` found nothing to change |
-| ⚠ out of sync | the diff found changes: someone changed the cluster, or the helmfile moved on |
-| ✗ missing on cluster | helm doesn't know this release on that cluster |
-| ✗ helm failed | the last helm operation on the release failed |
-| ? unreachable | the cluster didn't answer with that context within 5 seconds |
-| ? status error | the cluster answered, but `helm list` failed there (for example, no permission) |
+| in sync | `helmfile diff` found nothing to change |
+| out of sync | the diff found changes: someone changed the cluster, or the helmfile moved on |
+| missing on cluster | helm doesn't know this release on that cluster |
+| helm failed | the last helm operation on the release failed |
+| unreachable | the cluster didn't answer with that context within 5 seconds |
+| status error | the cluster answered, but `helm list` failed there (for example, no permission) |
+
+Under **Installed in** the color of a name says test or production. An icon next to it says that its own diff
+found changes or failed, or that its cluster cannot be reached; point at it for the details.
 
 **Rescan clusters** runs a read-only diff for every installation and refreshes the deployed versions.
 Use **Out of sync only** to see just what needs attention, and the search box to filter by release,
@@ -261,7 +264,7 @@ hosts: [hfm.mybox.internal]                       # extra host names for the UI
 ```
 
 `file` and `concurrency` can also be written under `helmfile:` in the shared `palamar.yaml`, where the
-**⚙ Shared settings** page edits them; it comes before `hfm.yaml`. `--concurrency` wins over both files. What you
+**Shared settings** page edits them; it comes before `hfm.yaml`. `--concurrency` wins over both files. What you
 choose on hfm's page is saved under `helmfile:` in `palamar.yaml`, or in `hfm.yaml` when there is no
 `palamar.yaml`. Only that one file counts, and if it cannot be read, everything is production. If you installed the hfm service with an earlier version, run `hfm service install` again: the old one
 was started with a fixed `--concurrency`.

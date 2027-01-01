@@ -576,7 +576,7 @@ async function runJob() {
 // ---- Runs -------------------------------------------------------------------------
 function colorize(lines) {
   return lines.map((l) => {
-    const cls = l.startsWith("✔") ? "ok" : l.startsWith("✗") || l.startsWith("ERROR") ? "err"
+    const cls = l.startsWith("✓") ? "ok" : l.startsWith("✗") || l.startsWith("ERROR") ? "err"
       : l.startsWith("▸") ? "run" : l.startsWith("■") ? "stop" : null;
     return h("span", { class: cls }, l + "\n");
   });
@@ -601,10 +601,10 @@ function renderJobList() {
     class: j.id === S.jobId ? "active" : "", onclick: () => openJob(j.id) },
     h("div", {}, h("strong", {}, `${j.product}/${j.env}`), j.server && j.server !== "default" ? h("span", { class: "muted small" }, ` · ${j.server}`) : null,
       " ", j.prod ? [prodBadge(), " "] : null, h("span", { class: "badge " + STATUS_CLS[j.status] }, STATUS_TEXT[j.status] || j.status),
-      j.credentials ? h("span", { class: "badge warn" }, ` 🔑 ${j.credentials}`) : null),
+      j.credentials ? h("span", { class: "badge warn with-icon", title: T`${j.credentials} generated value${j.credentials === 1 ? "" : "s"}` }, icon("key"), j.credentials) : null),
     h("div", { class: "small" }, j.scope === "service" ? j.services.join(", ") : j.scope + (j.server_roles.length ? ` (${j.server_roles.join(",")})` : ""),
       j.instances.length ? ` · ${j.instances.join(",")}` : ""),
-    h("div", { class: "t" }, fmtTime(j.started), j.counts.ok ? ` · ✔${j.counts.ok}` : "", j.counts.error ? ` · ✗${j.counts.error}` : ""))));
+    h("div", { class: "t" }, fmtTime(j.started), j.counts.ok ? ` · ✓${j.counts.ok}` : "", j.counts.error ? ` · ✗${j.counts.error}` : ""))));
 }
 
 function openJob(id) {
@@ -658,7 +658,7 @@ function credentialsBox(j) {
   };
   const renderCreds = () => {
     fill(box,
-      h("div", { class: "row" }, h("strong", {}, T`🔑 ${j.credentials} generated value${j.credentials === 1 ? "" : "s"}`),
+      h("div", { class: "row" }, h("strong", {}, T`${j.credentials} generated value${j.credentials === 1 ? "" : "s"}`),
         h("span", { class: "muted small" }, T("Not stored anywhere: copy them where they belong (e.g. your secret store). They are cleared 15 minutes after the run, or now:")),
         h("div", { class: "spacer" }),
         S.creds ? h("button", { class: "btn sm", onclick: () => { S.creds = null; renderCreds(); } }, T("Hide")) : h("button", { class: "btn sm", onclick: show }, T("Show")),
@@ -666,7 +666,7 @@ function credentialsBox(j) {
       ...(S.creds || []).map((c) => h("div", { class: "cred" },
         h("span", { class: "name", title: c.role }, c.name),
         h("span", { class: "box v" }, c.value),
-        h("button", { class: "btn sm", onclick: () => navigator.clipboard.writeText(c.value).then(() => toast(T("Copied.")), () => toast(T("Copy failed."), true)) }, T("Copy")))));
+        h("button", { class: "btn sm", onclick: () => navigator.clipboard.writeText(c.value).then(() => toast(T("Copied.")), () => toast(T("Copy failed."), true)) }, icon("copy"), T("Copy")))));
   };
   renderCreds();
   return box;
@@ -833,7 +833,7 @@ function renderSettings() {
     h("div", { class: "set-row" }, SRV_FIELDS.map(([k, label, ph, cls]) => h("label", {}, label, text(srv, k, ph, cls, PORTS.has(k))))),
     h("div", { class: "muted small" }, T("Server roles on this server")),
     srv.roles.map((r, j) => roleRef(srv, r, j)),
-    h("button", { class: "btn sm", disabled: !roleNames.length, onclick: () => { srv.roles.push({ name: roleNames[0], secret: "", dbText: "" }); rerender(); } }, T("+ Server role")));
+    h("button", { class: "btn sm", disabled: !roleNames.length, onclick: () => { srv.roles.push({ name: roleNames[0], secret: "", dbText: "" }); rerender(); } }, icon("plus"), T("Add server role")));
 
   // ---- server roles
   const settingsText = (r) => Object.entries(r.settings).map(([k, v]) => `${k}=${v}`).join("\n");
@@ -863,7 +863,7 @@ function renderSettings() {
     h("td", {}, select(s.format || "npgsql", SECRET_FORMATS, (v) => { s.format = v; changed(); })),
     h("td", {}, h("input", { type: "radio", name: `primary-${l.name}-${d.layouts.indexOf(l)}`, checked: s.primary,
       onchange: () => { l.secrets.forEach((x) => { x.primary = x === s; }); changed(); } })),
-    h("td", {}, h("button", { class: "btn ghost sm", onclick: () => { l.secrets.splice(i, 1); rerender(); } }, "✕")));
+    h("td", {}, xButton(T("Remove"), () => { l.secrets.splice(i, 1); rerender(); })));
   const layoutCard = (l, i) => h("div", { class: "card set-card" },
     h("div", { class: "set-row" },
       h("label", {}, "Layout", text(l, "name", "cells")),
@@ -873,7 +873,7 @@ function renderSettings() {
       oninput: (e) => { l.instances = splitList(e.target.value); changed(); } }, l.instances.join("\n")))),
     h("table", { class: "svc-table" }, h("thead", {}, h("tr", {}, h("th", {}, T("secret key ({instance})")), h("th", {}, "host"), h("th", {}, "format"), h("th", {}, T("primary")), h("th"))),
       h("tbody", {}, l.secrets.map((s, j) => secretRow(l, s, j)))),
-    h("button", { class: "btn sm", onclick: () => { l.secrets.push({ key: "", host: "app", format: "npgsql", primary: !l.secrets.length }); rerender(); } }, "+ Secret"));
+    h("button", { class: "btn sm", onclick: () => { l.secrets.push({ key: "", host: "app", format: "npgsql", primary: !l.secrets.length }); rerender(); } }, icon("plus"), T("Add secret")));
 
   // ---- products
   const envRow = (p, e) => {
@@ -889,7 +889,7 @@ function renderSettings() {
           for (const kv of splitList(ev.target.value)) { const [k, v] = kv.split("="); if (k && v) e.postgres_servers[k.trim()] = v.trim(); }
           changed();
         } })),
-      h("td", {}, h("button", { class: "btn ghost sm", onclick: () => { p.environments.splice(p.environments.indexOf(e), 1); rerender(); } }, "✕")));
+      h("td", {}, xButton(T("Remove"), () => { p.environments.splice(p.environments.indexOf(e), 1); rerender(); })));
   };
   const svcRow = (p, s, i) => h("tr", {},
     h("td", {}, text(s, "role", "orders")),
@@ -897,7 +897,7 @@ function renderSettings() {
     h("td", {}, select(s.layout || "single", layoutNames, (v) => { s.layout = v === "single" ? "" : v; changed(); })),
     h("td", {}, text(s, "server", "default", "short")),
     h("td", {}, list(s, "extra_scopes", "other-scope", "")),
-    h("td", {}, h("button", { class: "btn ghost sm", onclick: () => { p.pgp.services.splice(i, 1); rerender(); } }, "✕")));
+    h("td", {}, xButton(T("Remove"), () => { p.pgp.services.splice(i, 1); rerender(); })));
   const productCard = (p) => h("div", { class: "card set-card" },
     h("div", { class: "set-row" },
       h("h4", {}, p.name || h("span", { class: "muted" }, T("new product"))),
@@ -914,11 +914,11 @@ function renderSettings() {
         const n = $(`new-env-${p.name}`).value.trim();
         if (!n || p.environments.some((e) => e.name === n)) return;
         p.environments.push({ name: n, vault: "", prod: false, postgres: "", postgres_servers: {} }); rerender();
-      } }, T("+ Environment"))),
+      } }, icon("plus"), T("Add environment"))),
     h("table", { class: "svc-table" }, h("thead", {}, h("tr", {}, h("th", {}, "role"), h("th", {}, "kv_scope"), h("th", {}, "layout"),
       h("th", {}, T("server (logical)")), h("th", {}, "extra_scopes"), h("th"))),
       h("tbody", {}, p.pgp.services.map((s, i) => svcRow(p, s, i)))),
-    h("button", { class: "btn sm", onclick: () => { p.pgp.services.push({ role: "", kv_scope: "", layout: "", server: "", extra_scopes: [] }); rerender(); } }, T("+ Service")));
+    h("button", { class: "btn sm", onclick: () => { p.pgp.services.push({ role: "", kv_scope: "", layout: "", server: "", extra_scopes: [] }); rerender(); } }, icon("plus"), T("Add service")));
 
   fill(view,
     h("div", { class: "set-head" },
@@ -940,23 +940,23 @@ function renderSettings() {
       h("h3", {}, T("PostgreSQL servers")),
       h("p", { class: "muted" }, T("One entry per instance. Several products and environments may point at the same server. Only names are stored: admin_secret is a Key Vault secret NAME, admin_password_env the NAME of a local environment variable.")),
       d.servers.map(serverCard),
-      h("button", { class: "btn", onclick: () => { d.servers.push({ name: "", roles: [] }); rerender(); } }, T("+ Server"))),
+      h("button", { class: "btn", onclick: () => { d.servers.push({ name: "", roles: [] }); rerender(); } }, icon("plus"), T("Add server"))),
     h("section", { class: "set-section" },
       h("h3", {}, T("Server roles")),
       h("p", { class: "muted" }, T("Roles made once per server, apart from the services: monitoring (otel_reader), CDC, read-only reporting… Their password is kept in the server's vault.")),
       d.server_roles.map(roleCard),
-      h("button", { class: "btn", onclick: () => { d.server_roles.push({ name: "", role: "", secret: "platform--{role}--{server}--password", server_grants: [], attributes: [], databases: ["*"], db_privileges: ["connect"], settings: {} }); rerender(); } }, T("+ Server role"))),
+      h("button", { class: "btn", onclick: () => { d.server_roles.push({ name: "", role: "", secret: "platform--{role}--{server}--password", server_grants: [], attributes: [], databases: ["*"], db_privileges: ["connect"], settings: {} }); rerender(); } }, icon("plus"), T("Add server role"))),
     h("section", { class: "set-section" },
       h("h3", {}, T("Layouts")),
       h("p", { class: "muted" }, T("How a service maps to databases and secrets. The built-in single layout makes one database named after the role and one "),
         h("code", {}, "ConnectionStrings--DefaultConnection"), T(" secret. A layout with instances (cells, tenants, shards) makes one database per instance.")),
       d.layouts.map(layoutCard),
-      h("button", { class: "btn", onclick: () => { d.layouts.push({ name: "", db: "{role}_{instance:nodash}", instances: [], secrets: [] }); rerender(); } }, "+ Layout")),
+      h("button", { class: "btn", onclick: () => { d.layouts.push({ name: "", db: "{role}_{instance:nodash}", instances: [], secrets: [] }); rerender(); } }, icon("plus"), T("Add layout"))),
     h("section", { class: "set-section" },
       h("h3", {}, T("Products")),
       h("p", { class: "muted" }, T("Environments come from the shared settings (palamar/kvm); here you pick each one's PostgreSQL server and the product's services.")),
       d.products.map(productCard),
-      h("button", { class: "btn", onclick: () => { d.products.push({ name: "", environments: [], pgp: { role_prefix: "", services: [] } }); rerender(); } }, T("+ Product"))),
+      h("button", { class: "btn", onclick: () => { d.products.push({ name: "", environments: [], pgp: { role_prefix: "", services: [] } }); rerender(); } }, icon("plus"), T("Add product"))),
     h("section", { class: "set-section", id: "saved-section" }),
   );
   renderSaved();
