@@ -22,7 +22,7 @@ da toplu olarak arayın, okuyun, düzenleyin. Secret adlarınızdan filtreler ç
 ve ortamları karşılaştırabilir. External Secrets Operator kullanıyorsanız bir secret'ı okuyan ExternalSecret'ları bulup
 hemen sync eder.
 
-**pgp (PG Provision Manager).** Birden çok ürün ve sunucu üzerinde her servisin (hücre ya da
+**pgp (PG Provision Manager)** (isteğe bağlı, çok servisli ekipler için). Birden çok ürün ve sunucu üzerinde her servisin (hücre ya da
 tenant'lara bölünmüş servislerde her instance'ın) PostgreSQL rolünü ve veritabanını, sunucu başına izleme
 ya da CDC rolleriyle birlikte doğru yetkilerle oluşturur, bağlantı cümlelerini hazırlar. Azure Key Vault açıkken
 admin parolasını vault'tan okur ve bağlantı cümlelerini oraya yazar; kapalıyken hiç Azure gerektirmez ve
@@ -256,7 +256,8 @@ sayfadaki düğme adları İngilizce arayüzdekilerdir; araçların Türkçe reh
 şablonunu, ortak scope'u ve altyapı secret'larının ön eklerini belirler. Yazılmazsa hiçbir şey değişmez;
 [kvm rehberine](docs/kvm_TR.md#kendi-adlarınız) bakın.
 
-`tools:` palamar'ın gösterdiği araçları listeler; yoksa hepsi açıktır. Kapalı bir araç başlatılmaz,
+`tools:` palamar'ın gösterdiği araçları listeler; yoksa hepsi açıktır. Yalnızca pgp, ayarı
+varsa açık gelir; **⚙ Shared settings** sayfasındaki **Tools** bölümünden açabilirsiniz. Kapalı bir araç başlatılmaz,
 giriş sayfasından ve üst çubuktan kalkar, ayarları ise dosyada kalır.
 
 Dosya henüz yoksa kurulum ekranı ve Settings sayfası onu elinizdekilerden oluşturmayı önerir: araçların kendi dosyaları

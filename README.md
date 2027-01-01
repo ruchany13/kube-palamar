@@ -22,7 +22,7 @@ your secrets, one by one or in bulk. It makes filters from your secret names, as
 and can compare environments. If you use the External Secrets Operator, it finds the ExternalSecrets that read a secret
 and makes them sync now.
 
-**pgp, the PG Provision Manager.** Creates the PostgreSQL role and database of each service (and of each
+**pgp, the PG Provision Manager** (optional, for teams with many services). Creates the PostgreSQL role and database of each service (and of each
 instance, for services split into cells or tenants) across several products and servers, plus
 per-server roles for monitoring or CDC, with the right grants, and builds their connection strings. With
 Azure Key Vault turned on it reads the admin password from the vault and stores the connection strings
@@ -251,7 +251,8 @@ in English. A tool that runs on its own has the switch in its top bar.
 of the names, the shared scope and the prefixes of infrastructure secrets. Without it nothing changes; see
 [kvm's guide](docs/kvm.md#your-own-names).
 
-`tools:` lists the tools palamar shows; without it all of them are on. A tool that is off is not started
+`tools:` lists the tools palamar shows; without it all of them are on, except pgp, which is on only when it has
+settings. Turn it on under **Tools** on the **⚙ Shared settings** page. A tool that is off is not started
 and leaves the portal and the top bar, and its settings stay in the file.
 
 When the file doesn't exist yet, setup and the Settings page offer to build it from what you already have: the
