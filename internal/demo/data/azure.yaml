@@ -92,6 +92,14 @@ subscriptions:
           - {name: crm-api-DATABASE-URL, value: "postgres://pg.stage.example.internal/crm", age_days: 210}
           - {name: crm-api-SMTP-HOST, value: "smtp.stage.example.internal", age_days: 210}
           - {name: crm-worker-QUEUE-URL, value: "amqp://queue.stage.example.internal", age_days: 18}
+      - name: kv-demo-shared-01 # read by the test and the production cluster
+        resource_group: rg-demo-test
+        location: westeurope
+        rbac: true
+        retention_days: 7
+        secrets: # mail-sender is also a name in kv-demo-test-01
+          - {name: mail-sender, value: shared@example.internal, age_days: 80}
+          - {name: mail-host, value: smtp.example.internal, age_days: 80}
   - id: 00000000-0000-0000-0000-000000000002
     name: demo-prod
     tenant: 00000000-0000-0000-0000-0000000000aa

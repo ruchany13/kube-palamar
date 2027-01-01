@@ -92,7 +92,7 @@ func TestESMatches(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &es); err != nil {
 		t.Fatal(err)
 	}
-	if !es.Matches("lumo-test--web--A") || !es.Matches("platform--gateway--AdminKey") || es.Matches("lumo-test--common--A") {
+	if !es.Matches("lumo-test--web--A", nil) || !es.Matches("platform--gateway--AdminKey", nil) || es.Matches("lumo-test--common--A", nil) {
 		t.Fatal("unexpected match result")
 	}
 }
@@ -197,21 +197,35 @@ func (b *fakeBackend) Purge(_, name string) error { b.call("purge " + name); ret
 
 type fakeKube struct {
 	readers []string
+	missed  Missed
 	matches []map[string]any
 	calls   []string
+	scans   []string // the contexts asked for; "" is all of them
 }
 
 func (k *fakeKube) Available() bool { return true }
-func (k *fakeKube) ContextsFor(uri, _ string, refresh bool) ([]string, error) {
-	return k.Readers(uri, refresh)
-}
-func (k *fakeKube) Readers(string, bool) ([]string, error) {
-	if k.readers != nil {
-		return k.readers, nil
+
+// Scan: every reader reads every vault of these tests.
+func (k *fakeKube) Scan(context string, _ bool) (Scan, error) {
+	k.scans = append(k.scans, context)
+	names := k.readers
+	if names == nil {
+		names = []string{"prod-context"}
 	}
-	return []string{"prod-context"}, nil
+	scan := Scan{Readers: map[string][]Reader{}, Missed: k.missed}
+	for _, vault := range []string{"kv-t", "kv-core-01"} {
+		for _, name := range names {
+			if context == "" || context == name {
+				host := vault + ".vault.azure.net"
+				scan.Readers[host] = append(scan.Readers[host], Reader{Context: name, Stores: []Store{{Name: "store"}}})
+			}
+		}
+	}
+	return scan, nil
 }
-func (k *fakeKube) Find(string, string) ([]map[string]any, error) { return k.matches, nil }
+func (k *fakeKube) Find(string, string, []Store) ([]map[string]any, error) {
+	return append([]map[string]any{}, k.matches...), nil
+}
 func (k *fakeKube) ForceSync(c, ns, name string) (map[string]any, error) {
 	k.calls = append(k.calls, c+"/"+ns+"/"+name)
 	return map[string]any{"context": c, "namespace": ns, "name": name, "ready": "True"}, nil
@@ -759,10 +773,6 @@ kube_contexts:
 	}
 	if !reflect.DeepEqual(order, []string{"test", "stage", "prod"}) || c.ProdVaults[0] != "kv-prd" || c.KubeContexts["kv-prd"] != "lumo-prod" {
 		t.Fatalf("%+v", c)
-	}
-	kube := NewKubectl(nil, func() map[string]string { return live.Get().KubeContexts })
-	if got, err := kube.ContextsFor("https://kv-prd.vault.azure.net/", "kv-prd", false); err != nil || !reflect.DeepEqual(got, []string{"lumo-prod"}) {
-		t.Fatalf("%v %v", got, err)
 	}
 	// A broken edit keeps the last good config.
 	_ = os.WriteFile(path, []byte("apps: [broken\n"), 0o600)
