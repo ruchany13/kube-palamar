@@ -9,6 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/ruchany13/kube-palamar/internal/core/config"
+	"github.com/ruchany13/kube-palamar/internal/core/eso"
 )
 
 // EnvVault maps one env of an app to its vault.
@@ -63,6 +64,7 @@ type Config struct {
 	NonProdVaults []string          `yaml:"non_prod_vaults"` // only confirmed non-production vaults
 	KubeContexts  map[string]string `yaml:"kube_contexts"`   // vault -> context; skips ClusterSecretStore discovery
 	Apps          Apps              `yaml:"apps"`            // env comparison: app -> env -> vault
+	Naming        *eso.Naming       `yaml:"naming"`          // how secret names are read; nil: the defaults
 }
 
 func contains(list []string, s string) bool {

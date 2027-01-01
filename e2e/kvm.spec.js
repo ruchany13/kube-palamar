@@ -76,3 +76,55 @@ test("a production vault asks for its name", async ({ page }) => {
   await ok.click();
   await expect(page.locator("#secret-table tbody tr")).toContainText("disabled");
 });
+
+test("the naming settings change how names are read and built", async ({ page }) => {
+  await openVault(page, "kv-demo-test-01");
+  const chips = page.locator("#presets");
+  await expect(chips).toContainText("Infra");
+  const naming = page.locator("#set-naming");
+  const save = page.locator("#settings-view").getByRole("button", { name: "Save" });
+
+  await page.locator("#btn-settings").click();
+  await expect(naming.locator(".naming-preview")).toContainText("shop-test--common--ConnectionStrings--Default");
+  // A group that reads as an app's prefix is refused, with the reason.
+  await naming.locator(".group-prefix").fill("shop-test");
+  await expect(naming.locator(".naming-preview .err")).toContainText("could not be told apart");
+  await naming.locator(".group-prefix").fill("platform");
+  await naming.locator(".group-label").fill("Shared services");
+  await naming.getByLabel(/^Template/).fill("{env}-{app}--{scope}--{key}");
+  await expect(naming.locator(".naming-preview")).toContainText("test-shop--common--ConnectionStrings--Default");
+  await naming.getByLabel(/^Template/).fill("");
+  await naming.getByLabel(/^Regex/).fill("(?P<app>[a-z]+)-(?P<env>[a-z]+)--(?P<scope>common|api)--(?P<key>.+)");
+  await naming.locator("> input").fill("shop-test--worker--Queue--Url");
+  await expect(naming.locator(".naming-preview")).toContainText("non-standard");
+  await save.click();
+  await toast(page, "Settings saved.");
+
+  // kvm reads the vault with the new settings: the worker's secrets no longer follow the convention.
+  await page.locator("#btn-settings").click();
+  await expect(chips).toContainText("Shared services");
+  await chips.getByRole("button", { name: /Non-standard/ }).click();
+  await expect(page.locator("#secret-table")).toContainText("shop-test--worker--Queue--Url");
+
+  const modal = page.locator("#modal-root .modal");
+  await page.locator("#btn-new").click();
+  await modal.getByPlaceholder(/ConnectionStrings:DefaultConnection/).fill("Redis:Host");
+  await modal.locator("select").nth(2).selectOption("api");
+  await expect(modal.locator(".preview")).toHaveText("shop-test--api--Redis--Host");
+  await expect(modal).toContainText("exists in the common scope");
+  // A name that would not read back is refused before anything is written.
+  await modal.locator("select").nth(2).selectOption("__manual");
+  await modal.getByPlaceholder(/new scope/).fill("worker");
+  await expect(modal).toContainText("would not be recognised");
+  await modal.getByRole("button", { name: "Save" }).click();
+  await toast(page, "would not be recognised");
+  await modal.getByRole("button", { name: "Cancel" }).click();
+
+  await page.locator("#btn-settings").click();
+  await naming.getByLabel(/^Regex/).fill("");
+  await naming.getByRole("button", { name: "Use the default" }).click();
+  await save.click();
+  await expect(save).toBeDisabled();
+  await page.locator("#btn-settings").click();
+  await expect(chips).toContainText("Infra");
+});

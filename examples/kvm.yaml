@@ -2,7 +2,7 @@
 # When the shared ~/.config/palamar/palamar.yaml exists, kvm reads its settings from there instead and
 # only port and hosts are read from this file.
 # Every key is optional: subscriptions and vaults come from `az login`. Edits apply without a restart.
-# The ⚙ Settings page in the UI edits apps, prod_vaults, non_prod_vaults and kube_contexts for you.
+# The ⚙ Settings page in the UI edits apps, prod_vaults, non_prod_vaults, kube_contexts and naming for you.
 
 # UI port (default 8765, or $KVM_PORT).
 # port: 8765
@@ -31,3 +31,12 @@ apps:
     test: kv-shop-test-01
     stage: kv-shop-test-01
     prod: kv-shop-prod-01
+
+# How secret names are laid out, when yours differ. Every key is optional; these are the defaults (docs/kvm.md).
+# naming:
+#   template: "{app}-{env}--{scope}--{key}"   # names are built from this
+#   regex: ""                                 # reads names instead of the template: (?P<app>…), (?P<env>…), (?P<scope>…), (?P<key>…)
+#   shared_scope: common                      # the scope every service of an app gets
+#   groups:                                   # <prefix>--<component>--<path>, secrets of no app
+#     - {prefix: platform, label: Infra}
+#   k8s_secrets: {shared: shared-secrets, service: "{scope}-secrets"}   # shown in kvm; {app}, {env}, {scope}

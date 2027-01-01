@@ -1,12 +1,6 @@
 // Package kvm is a local Azure Key Vault UI that uses the `az login` session.
 package kvm
 
-// ESO naming convention:
-//
-//	<app>-<env>--common--<config-path>
-//	<app>-<env>--<service>--<config-path>
-//	platform--<component>--<secret-path>
-
 import (
 	"regexp"
 	"sort"
@@ -17,8 +11,6 @@ import (
 
 var (
 	kvNameRE   = eso.NameRE
-	appRE      = eso.AppRE
-	prefixRE   = regexp.MustCompile(`^([a-z0-9]+-[a-z0-9]+)--`)
 	prodNameRE = regexp.MustCompile(`^[a-z0-9]+-prod--`)
 	nonProdRE  = regexp.MustCompile(`(?:^|-)(?:dev|test|tst)(?:-|$)`)
 )
@@ -26,54 +18,58 @@ var (
 // ESOName is a parsed secret name.
 type ESOName = eso.Name
 
-// ParseName classifies a Key Vault secret name by the ESO naming convention.
-func ParseName(name string) ESOName { return eso.Parse(name) }
-
 func sp(s string) *string { return &s }
 
 // Preset is a filter chip derived from the names in a vault.
 type Preset struct {
+	Kind  string  `json:"kind"` // app, platform (a group) or other
 	ID    string  `json:"id"`
 	Label string  `json:"label"`
-	Regex *string `json:"regex"`
+	App   string  `json:"app,omitempty"`
+	Env   string  `json:"env,omitempty"`
+	Regex *string `json:"regex"` // nil: the page compares kind, app and env
 	Count int     `json:"count"`
 }
 
 // DiscoverPresets derives filter presets from the secret names actually present in a vault.
-func DiscoverPresets(names []string) []Preset {
-	counts := map[string]int{}
-	platform, other := 0, 0
+func DiscoverPresets(conv eso.Convention, names []string) []Preset {
+	groups, apps, other := map[string]int{}, map[string]*Preset{}, 0
 	for _, n := range names {
-		if strings.HasPrefix(n, "platform--") {
-			platform++
-			continue
-		}
-		if m := prefixRE.FindStringSubmatch(n); m != nil && appRE.MatchString(n) {
-			counts[m[1]]++
+		if g, ok := conv.GroupOf(n); ok {
+			groups[g.Prefix]++
+		} else if p := conv.Parse(n); p.Kind == eso.KindApp {
+			id := *p.Prefix
+			if apps[id] == nil {
+				apps[id] = &Preset{Kind: p.Kind, ID: id, Label: id, App: p.App, Env: p.Env}
+				if conv.DefaultLayout() { // also lists names that only start like the app's
+					apps[id].Regex = startsWith(id)
+				}
+			}
+			apps[id].Count++
 		} else {
 			other++
 		}
 	}
 	presets := []Preset{}
-	if platform > 0 {
-		presets = append(presets, Preset{ID: "platform", Label: "Infra", Regex: sp("^platform--"), Count: platform})
+	for _, g := range conv.Groups {
+		if groups[g.Prefix] > 0 {
+			presets = append(presets, Preset{Kind: eso.KindGroup, ID: g.Prefix, Label: g.Label, Regex: startsWith(g.Prefix), Count: groups[g.Prefix]})
+		}
 	}
-	prefixes := make([]string, 0, len(counts))
-	for p := range counts {
-		prefixes = append(prefixes, p)
-	}
-	sort.Strings(prefixes)
-	for _, p := range prefixes {
-		presets = append(presets, Preset{ID: p, Label: p, Regex: sp("^" + regexp.QuoteMeta(p) + "--"), Count: counts[p]})
+	for _, id := range sortedKeys(apps) {
+		presets = append(presets, *apps[id])
 	}
 	if other > 0 {
-		presets = append(presets, Preset{ID: "other", Label: "Non-standard", Count: other})
+		presets = append(presets, Preset{Kind: eso.KindOther, ID: "other", Label: "Non-standard", Count: other})
 	}
 	return presets
 }
 
-// IsProdVault guesses whether a vault is production; unknown vaults count as production.
-func IsProdVault(vault string, names []string) bool {
+func startsWith(prefix string) *string { return sp("^" + regexp.QuoteMeta(prefix) + "--") }
+
+// IsProdVault guesses whether a vault is production; unknown vaults count as production. A layout of the
+// settings can only add production vaults: what the default one finds always counts.
+func IsProdVault(conv eso.Convention, vault string, names []string) bool {
 	lower := strings.ToLower(vault)
 	if strings.Contains(lower, "prod") {
 		return true
@@ -82,52 +78,64 @@ func IsProdVault(vault string, names []string) bool {
 		if prodNameRE.MatchString(n) {
 			return true
 		}
+		if !conv.DefaultLayout() {
+			if env := strings.ToLower(conv.Parse(n).Env); strings.HasPrefix(env, "prod") || env == "prd" {
+				return true
+			}
+		}
 	}
 	return !nonProdRE.MatchString(lower)
 }
 
-// NormalizeKey turns `ConnectionStrings:Default` or `ConnectionStrings__Default` into the `--` form.
-func NormalizeKey(key string) string { return eso.NormalizeKey(key) }
-
-// BuildName builds `<prefix>--<scope>--<key>`; prefix is `<app>-<env>` or `platform`.
-func BuildName(prefix, scope, key string) (string, error) { return eso.Build(prefix, scope, key) }
-
-// Related shows override relationships between the common scope and service scopes.
-func Related(name string, all map[string]bool) map[string]any {
-	p := ParseName(name)
+// Related shows override relationships between the shared scope and service scopes.
+func Related(conv eso.Convention, name string, all map[string]bool) map[string]any {
+	p := conv.Parse(name)
 	out := map[string]any{"overrides": nil, "overridden_by": []string{}}
-	if p.Kind != "app" {
+	if p.Kind != eso.KindApp {
 		return out
 	}
-	if *p.Scope == "common" {
-		suffix, head := "--"+*p.Path, *p.Prefix+"--"
-		by := []string{}
-		for n := range all {
-			if n != name && strings.HasPrefix(n, head) && strings.HasSuffix(n, suffix) {
-				if q := ParseName(n); q.Path != nil && *q.Path == *p.Path {
-					by = append(by, n)
-				}
-			}
+	by := []string{}
+	for _, n := range sortedKeys(all) {
+		q := conv.Parse(n)
+		if n == name || q.Kind != eso.KindApp || q.App != p.App || q.Env != p.Env || *q.Path != *p.Path {
+			continue
 		}
-		sort.Strings(by)
-		out["overridden_by"] = by
-		return out
+		if *p.Scope == conv.SharedScope {
+			by = append(by, n)
+		} else if *q.Scope == conv.SharedScope {
+			out["overrides"] = n
+		}
 	}
-	if common := *p.Prefix + "--common--" + *p.Path; all[common] {
-		out["overrides"] = common
+	out["overridden_by"] = by
+	return out
+}
+
+// scopeKey is a secret of an app without the environment: what a comparison matches.
+type scopeKey struct{ scope, path string }
+
+func (k scopeKey) String() string { return k.scope + "--" + k.path }
+
+// envKeys maps scope and path -> enabled for the secrets of one vault that belong to an app's environment.
+func envKeys(conv eso.Convention, app, env string, items []SecretProps) map[scopeKey]bool {
+	out := map[scopeKey]bool{}
+	for _, s := range items {
+		if p := conv.Parse(s.Name); p.Kind == eso.KindApp && p.App == app && p.Env == env {
+			k := scopeKey{*p.Scope, *p.Path}
+			out[k] = out[k] || s.Enabled == nil || *s.Enabled
+		}
 	}
 	return out
 }
 
-// envKeys maps `<scope>--<config-path>` -> enabled for the `<app>-<env>--` secrets of one vault.
-func envKeys(app, env string, items []SecretProps) map[string]bool {
-	head := app + "-" + env + "--"
-	out := map[string]bool{}
-	for _, s := range items {
-		if strings.HasPrefix(s.Name, head) && appRE.MatchString(s.Name) {
-			out[s.Name[len(head):]] = s.Enabled == nil || *s.Enabled
-		}
+func sortedScopeKeys[V any](m map[scopeKey]V) []scopeKey {
+	out := make([]scopeKey, 0, len(m))
+	for k := range m {
+		out = append(out, k)
 	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i].String(), out[j].String()
+		return a < b || a == b && out[i].scope < out[j].scope
+	})
 	return out
 }
 
@@ -140,30 +148,29 @@ type CompareEnv struct {
 }
 
 // CompareEnvs reports which secrets of base exist in the other envs of an app (names only, values are
-// never read). Rows are keyed by the name without the `<app>-<env>--` prefix. Cells: ok | disabled |
+// never read). Rows are keyed by scope and path, whatever the layout of the names. Cells: ok | disabled |
 // missing | error (vault could not be listed).
-func CompareEnvs(app string, envs []CompareEnv, base, scope string) map[string]any {
-	keys := map[string]map[string]bool{}
+func CompareEnvs(conv eso.Convention, app string, envs []CompareEnv, base, scope string) map[string]any {
+	keys := map[string]map[scopeKey]bool{}
 	scopeSet := map[string]bool{}
 	for _, e := range envs {
-		keys[e.Env] = envKeys(app, e.Env, e.Items)
+		keys[e.Env] = envKeys(conv, app, e.Env, e.Items)
 		for k := range keys[e.Env] {
-			scopeSet[strings.SplitN(k, "--", 2)[0]] = true
+			scopeSet[k.scope] = true
 		}
 	}
 	if scope != "" {
 		for env, ks := range keys {
-			filtered := map[string]bool{}
+			filtered := map[scopeKey]bool{}
 			for k, v := range ks {
-				if strings.SplitN(k, "--", 2)[0] == scope {
+				if k.scope == scope {
 					filtered[k] = v
 				}
 			}
 			keys[env] = filtered
 		}
 	}
-	row := func(key string) map[string]any {
-		sc, path, _ := strings.Cut(key, "--")
+	row := func(key scopeKey) map[string]any {
 		cells := map[string]string{}
 		for _, e := range envs {
 			switch {
@@ -181,11 +188,11 @@ func CompareEnvs(app string, envs []CompareEnv, base, scope string) map[string]a
 				}
 			}
 		}
-		return map[string]any{"key": key, "scope": sc, "path": path, "cells": cells}
+		return map[string]any{"key": key.String(), "scope": key.scope, "path": key.path, "cells": cells}
 	}
-	baseKeys := sortedKeys(keys[base])
+	baseKeys := sortedScopeKeys(keys[base])
 	inBase := keys[base]
-	otherSet := map[string]bool{}
+	otherSet := map[scopeKey]bool{}
 	for _, ks := range keys {
 		for k := range ks {
 			if _, ok := inBase[k]; !ok {
@@ -197,7 +204,7 @@ func CompareEnvs(app string, envs []CompareEnv, base, scope string) map[string]a
 	for _, k := range baseKeys {
 		rows = append(rows, row(k))
 	}
-	for _, k := range sortedKeys(otherSet) {
+	for _, k := range sortedScopeKeys(otherSet) {
 		extra = append(extra, row(k))
 	}
 	summary := []map[string]any{}

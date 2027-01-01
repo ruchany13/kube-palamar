@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/ruchany13/kube-palamar/internal/core/eso"
 	"github.com/ruchany13/kube-palamar/internal/core/server"
 	"github.com/ruchany13/kube-palamar/web"
 )
@@ -25,6 +26,54 @@ func checkName(name string) error {
 	return nil
 }
 
+// builtName is a name built from the naming settings, or why there is none.
+type builtName struct {
+	Name  string   `json:"name"`
+	ESO   *ESOName `json:"eso"`
+	Error string   `json:"error,omitempty"`
+}
+
+func built(conv eso.Convention) func(string, error) builtName {
+	return func(name string, err error) builtName {
+		if err != nil {
+			return builtName{Error: err.Error()}
+		}
+		n := conv.Parse(name)
+		return builtName{Name: name, ESO: &n}
+	}
+}
+
+// previewNaming builds a shared and a service secret for the first apps and reads name back.
+func previewNaming(n *eso.Naming, apps []eso.AppEnv, name string) map[string]any {
+	out := map[string]any{"error": "", "names": []builtName{}, "read": nil}
+	conv, err := n.Resolve()
+	if err != nil {
+		out["error"] = err.Error()
+		return out
+	}
+	if err := n.Check(apps); err != nil {
+		out["error"] = err.Error()
+	}
+	if len(apps) == 0 {
+		apps = []eso.AppEnv{{App: "shop", Env: "test"}}
+	}
+	names := []builtName{}
+	for i, a := range apps[:min(len(apps), 3)] {
+		names = append(names, built(conv)(conv.AppSecret(a.App, a.Env, conv.SharedScope, "ConnectionStrings:Default")))
+		if i == 0 {
+			names = append(names, built(conv)(conv.AppSecret(a.App, a.Env, "api", "ConnectionStrings:Default")))
+		}
+	}
+	for _, g := range conv.Groups {
+		names = append(names, built(conv)(conv.GroupSecret(g.Prefix, "grafana", "admin")))
+	}
+	out["names"] = names
+	if name != "" {
+		out["read"] = conv.Parse(name)
+	}
+	return out
+}
+
 // NewServer wires the kvm API and UI. kube may be nil (ESO features then report kubectl as missing).
 // store backs the Settings page; nil makes it read-only.
 func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, store SettingsStore) http.Handler {
@@ -44,7 +93,8 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 		for i, s := range items {
 			names[i] = s.Name
 		}
-		return IsProdVault(vault, names), nil
+		conv, err := cfg().Naming.Resolve()
+		return err != nil || IsProdVault(conv, vault, names), nil // names that cannot be read: production
 	}
 	// guard: mutations on prod vaults require the vault name echoed back in a header.
 	guard := func(r *http.Request, vault string) error {
@@ -56,6 +106,15 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 			return server.Errf(http.StatusPreconditionRequired, "PROD vault: type the vault name to confirm (%s).", vault)
 		}
 		return nil
+	}
+
+	// A hand-written naming section that is wrong stops what depends on it, with the reason.
+	naming := func() (eso.Convention, error) {
+		conv, err := cfg().Naming.Resolve()
+		if err != nil {
+			return conv, invalid("%v", err)
+		}
+		return conv, nil
 	}
 
 	mux := http.NewServeMux()
@@ -73,6 +132,10 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 	// ---- secrets ---------------------------------------------------------
 	h("GET /api/vaults/{vault}/secrets", func(r *http.Request) (any, error) {
 		vault := r.PathValue("vault")
+		conv, err := naming()
+		if err != nil {
+			return nil, err
+		}
 		at, items, err := backend.ListSecrets(vault, r.URL.Query().Get("refresh") == "true")
 		if err != nil {
 			return nil, err
@@ -87,10 +150,10 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 			names[i] = s.Name
 			rows[i] = map[string]any{"name": s.Name, "version": s.Version, "enabled": s.Enabled, "created_on": s.CreatedOn,
 				"updated_on": s.UpdatedOn, "expires_on": s.ExpiresOn, "not_before": s.NotBefore, "content_type": s.ContentType,
-				"tags": s.Tags, "managed": s.Managed, "eso": ParseName(s.Name)}
+				"tags": s.Tags, "managed": s.Managed, "eso": conv.Parse(s.Name)}
 		}
 		return map[string]any{"vault": backend.VaultInfo(vault), "fetched_at": at, "prod": prod,
-			"presets": DiscoverPresets(names), "secrets": rows}, nil
+			"naming": conv, "presets": DiscoverPresets(conv, names), "secrets": rows}, nil
 	})
 	// Only the mutation guard classification; never secret values.
 	h("GET /api/vaults/{vault}/write-status", func(r *http.Request) (any, error) {
@@ -106,7 +169,7 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 	legacy := LegacyPath()
 	h("GET /api/settings", func(*http.Request) (any, error) {
 		if store == nil {
-			return map[string]any{"writable": false, "config": toSettingsJSON(cfg())}, nil
+			return map[string]any{"writable": false, "config": toSettingsJSON(cfg()), "naming_default": eso.Default()}, nil
 		}
 		st, err := settingsState(store, legacy)
 		if err == nil {
@@ -154,6 +217,10 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 	h("GET /api/compare", func(r *http.Request) (any, error) {
 		q := r.URL.Query()
 		app, base, scope := q.Get("app"), q.Get("base"), q.Get("scope")
+		conv, err := naming()
+		if err != nil {
+			return nil, err
+		}
 		envs, ok := cfg().Apps.Find(app)
 		if !ok || len(envs) == 0 {
 			return nil, server.NotFound("App '%s' is not defined in the config (apps:).", app)
@@ -199,12 +266,18 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 			l := byVault[e.Vault]
 			cols[i] = CompareEnv{Env: e.Env, Vault: e.Vault, Items: l.items, Error: l.err}
 		}
-		return CompareEnvs(app, cols, base, scope), nil
+		out := CompareEnvs(conv, app, cols, base, scope)
+		out["naming"] = conv
+		return out, nil
 	})
 
 	h("GET /api/vaults/{vault}/secrets/{name}", func(r *http.Request) (any, error) {
 		vault, name := r.PathValue("vault"), r.PathValue("name")
 		if err := checkName(name); err != nil {
+			return nil, err
+		}
+		conv, err := naming()
+		if err != nil {
 			return nil, err
 		}
 		props, err := backend.GetSecretProps(vault, name)
@@ -215,8 +288,8 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"props": props, "versions": versions, "eso": ParseName(name),
-			"related": Related(name, backend.CachedNames(vault))}, nil
+		return map[string]any{"props": props, "versions": versions, "eso": conv.Parse(name),
+			"related": Related(conv, name, backend.CachedNames(vault))}, nil
 	})
 	h("GET /api/vaults/{vault}/secrets/{name}/value", func(r *http.Request) (any, error) {
 		vault, name := r.PathValue("vault"), r.PathValue("name")
@@ -332,16 +405,44 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 		}
 		return map[string]any{"results": results, "ok": ok, "failed": len(results) - ok}, nil
 	})
+	// Names are built here only, and read back before the page may use them. A target that fails has an error.
 	h("POST /api/build-name", func(r *http.Request) (any, error) {
-		var body struct{ Prefix, Scope, Key string }
+		var body struct {
+			Targets []struct{ App, Env, Group string }
+			Scope   string
+			Key     string
+		}
 		if err := server.Decode(r, &body); err != nil {
 			return nil, err
 		}
-		name, err := BuildName(body.Prefix, body.Scope, body.Key)
-		if err != nil {
-			return nil, server.BadRequest("%s", err.Error())
+		if len(body.Targets) > maxBulk {
+			return nil, invalid("targets: at most %d.", maxBulk)
 		}
-		return map[string]any{"name": name, "eso": ParseName(name)}, nil
+		conv, err := naming()
+		if err != nil {
+			return nil, err
+		}
+		out := []builtName{}
+		for _, t := range body.Targets {
+			if t.Group != "" {
+				out = append(out, built(conv)(conv.GroupSecret(t.Group, body.Scope, body.Key)))
+			} else {
+				out = append(out, built(conv)(conv.AppSecret(t.App, t.Env, body.Scope, body.Key)))
+			}
+		}
+		return map[string]any{"names": out}, nil
+	})
+	// What a naming section would do, for the Settings page; nothing is saved.
+	h("POST /api/naming/preview", func(r *http.Request) (any, error) {
+		var body struct {
+			Naming *eso.Naming  `json:"naming"`
+			Apps   []eso.AppEnv `json:"apps"`
+			Name   string       `json:"name"`
+		}
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		return previewNaming(body.Naming, body.Apps, body.Name), nil
 	})
 
 	// ---- soft-deleted ----------------------------------------------------

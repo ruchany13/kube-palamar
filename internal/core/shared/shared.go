@@ -16,6 +16,7 @@
 //	        vault: kv-shop-prod-01
 //	        prod: true
 //	    pgp: {services: [{role: orders}]}
+//	naming:    {template: "{app}-{env}--{scope}--{key}", shared_scope: common, ...} (see eso.Naming)
 //	keyvault:  {prod_vaults: [], non_prod_vaults: [], kube_contexts: {}}
 //	helmfile:  {file: ~/src/infra/helmfile.yaml.gotmpl}
 //	pgp:       {key_vault: true, servers: {...}, server_roles: {...}, layouts: {...}} (see pgp.go)
@@ -178,9 +179,12 @@ type Config struct {
 	// Tools are the tools palamar shows (hfm, kvm, pgp, bgm); none listed means all of them.
 	Tools    []string `yaml:"tools,omitempty" json:"tools"`
 	Products Products `yaml:"products,omitempty" json:"products"`
-	Keyvault Keyvault `yaml:"keyvault,omitempty" json:"keyvault"`
-	Helmfile Helmfile `yaml:"helmfile,omitempty" json:"helmfile"`
-	PGP      PGP      `yaml:"pgp,omitempty" json:"pgp"`
+	// Naming is how secret names are read and built; nil when the file has no such section. Get what it
+	// means with Naming.Resolve.
+	Naming   *eso.Naming `yaml:"naming,omitempty" json:"naming"`
+	Keyvault Keyvault    `yaml:"keyvault,omitempty" json:"keyvault"`
+	Helmfile Helmfile    `yaml:"helmfile,omitempty" json:"helmfile"`
+	PGP      PGP         `yaml:"pgp,omitempty" json:"pgp"`
 }
 
 // Path is $PALAMAR_CONFIG, else ~/.config/palamar/palamar.yaml.
@@ -214,12 +218,15 @@ func port(where string, p int) error {
 	return nil
 }
 
-// ValidateEnvs checks a product's environments.
-func ValidateEnvs(product string, envs Envs) error {
+// validateEnvs checks a product's environments.
+func validateEnvs(product string, envs Envs, conv eso.Convention) error {
 	seen := map[string]bool{}
 	for _, e := range envs {
 		w := product + "/" + e.Name
-		if !eso.PartRE.MatchString(e.Name) {
+		if err := conv.CheckPart("env", e.Name); err != nil {
+			if !conv.DefaultLayout() {
+				return invalid("%v", err)
+			}
 			return invalid("%s: environment name %q: use lowercase letters and digits only; it is part of the `<app>-<env>--` secret prefix.", product, e.Name)
 		}
 		if seen[e.Name] {
@@ -241,6 +248,11 @@ func ValidateEnvs(product string, envs Envs) error {
 
 // Validate checks the whole file.
 func (c Config) Validate() error {
+	conv, err := c.Naming.Resolve()
+	if err != nil {
+		return invalid("%v", err)
+	}
+	var targets []eso.AppEnv
 	tools := map[string]bool{}
 	for _, t := range c.Tools {
 		if !ToolRE.MatchString(t) {
@@ -253,15 +265,21 @@ func (c Config) Validate() error {
 	}
 	seen := map[string]bool{}
 	for _, p := range c.Products {
-		if !eso.PartRE.MatchString(p.Name) {
+		if err := conv.CheckPart("app", p.Name); err != nil {
+			if !conv.DefaultLayout() {
+				return invalid("%v", err)
+			}
 			return invalid("Product name %q: use lowercase letters and digits only; it is the `<app>-<env>--` secret prefix.", p.Name)
 		}
 		if seen[p.Name] {
 			return invalid("Product %q is listed twice.", p.Name)
 		}
 		seen[p.Name] = true
-		if err := ValidateEnvs(p.Name, p.Envs); err != nil {
+		if err := validateEnvs(p.Name, p.Envs, conv); err != nil {
 			return err
+		}
+		for _, e := range p.Envs {
+			targets = append(targets, eso.AppEnv{App: p.Name, Env: e.Name})
 		}
 	}
 	for _, list := range [][]string{c.Keyvault.ProdVaults, c.Keyvault.NonProdVaults} {
@@ -283,6 +301,9 @@ func (c Config) Validate() error {
 	}
 	if strings.ContainsAny(c.Helmfile.File, "\n\r") {
 		return invalid("helmfile.file must be one line.")
+	}
+	if err := c.Naming.Check(targets); err != nil {
+		return invalid("%v", err)
 	}
 	return c.ValidatePGP()
 }
@@ -327,14 +348,18 @@ const header = `# palamar shared settings: products, environments, vaults, kube 
 # Never put secret values here: only names and addresses.
 `
 
-// Save validates c and writes it, unless the file changed since base. Port and hosts are kept from the file.
+// Save validates c and writes it, unless the file changed since base. Port and hosts are kept from the file,
+// and so is naming when c has none: a page that does not edit it cannot remove it (an empty one does).
 func (s *Store) Save(c Config, base string) error {
-	if err := c.Validate(); err != nil {
-		return err
-	}
 	var cur Config
 	if _, err := config.LoadFile(s.live.Path, &cur); err == nil {
 		c.Port, c.Hosts = cur.Port, cur.Hosts
+		if c.Naming == nil {
+			c.Naming = cur.Naming
+		}
+	}
+	if err := c.Validate(); err != nil {
+		return err
 	}
 	sort.Strings(c.Keyvault.ProdVaults)
 	sort.Strings(c.Keyvault.NonProdVaults)
@@ -361,6 +386,7 @@ func Clone(c Config) Config {
 	out := c
 	out.Hosts = append([]string(nil), c.Hosts...)
 	out.Tools = append([]string(nil), c.Tools...)
+	out.Naming = c.Naming.Clone()
 	out.Products = nil
 	for _, p := range c.Products {
 		np := Product{Name: p.Name}

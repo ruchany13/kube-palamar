@@ -20,7 +20,7 @@ func NewSource(path string, sh *shared.Store) *Source {
 func (s *Source) UsesShared() bool { return s.Shared.Active() }
 
 func fromShared(v shared.KVMView) Config {
-	c := Config{ProdVaults: v.ProdVaults, NonProdVaults: v.NonProdVaults, KubeContexts: v.KubeContexts}
+	c := Config{ProdVaults: v.ProdVaults, NonProdVaults: v.NonProdVaults, KubeContexts: v.KubeContexts, Naming: v.Naming}
 	for _, a := range v.Apps {
 		app := App{Name: a.Name}
 		for _, e := range a.Envs {
@@ -32,7 +32,7 @@ func fromShared(v shared.KVMView) Config {
 }
 
 func toShared(c Config) shared.KVMView {
-	v := shared.KVMView{ProdVaults: c.ProdVaults, NonProdVaults: c.NonProdVaults, KubeContexts: c.KubeContexts}
+	v := shared.KVMView{ProdVaults: c.ProdVaults, NonProdVaults: c.NonProdVaults, KubeContexts: c.KubeContexts, Naming: c.Naming}
 	for _, a := range c.Apps {
 		app := shared.KVMApp{Name: a.Name}
 		for _, e := range a.Envs {
@@ -67,6 +67,10 @@ func (s *Source) Raw() ([]byte, string, error) {
 func (s *Source) Save(c Config, base string) error {
 	if !s.UsesShared() {
 		return s.Own.Save(c, base)
+	}
+	if c.Naming == nil { // an import does not know it
+		sc, _ := s.Shared.Get()
+		c.Naming = sc.Naming
 	}
 	if err := c.Validate(); err != nil {
 		return err

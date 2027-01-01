@@ -113,5 +113,6 @@
   "Import {0}": "İçe aktar: {0}",
   "Create {0}": "{0} dosyasını oluştur",
   "Saved {0}. The tools use it from their next request; hfm on Reload.": "{0} kaydedildi. Araçlar bir sonraki istekte bunu kullanır; hfm için Yeniden yükle'ye basın.",
-  "Created {0}.": "{0} oluşturuldu."
+  "Created {0}.": "{0} oluşturuldu.",
+  "secret names of your own (naming)": "size özel secret adları (naming)"
 });

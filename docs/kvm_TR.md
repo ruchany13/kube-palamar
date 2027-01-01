@@ -52,7 +52,8 @@ Sonra http://127.0.0.1:8765 adresini yer imlerine ekleyin. Başka bir port için
 
 ## İsim kuralı
 
-kvm secret adlarından anlam çıkarır. Bir ad `--` ile ayrılmış üç parçadan oluşur:
+kvm secret adlarından anlam çıkarır. [Kendi kuralınızı](#kendi-adlarınız) yazmadıysanız bir ad `--` ile ayrılmış
+üç parçadan oluşur:
 
 ```text
 <app>-<env>--common--<config-path>      uygulamanın bütün servisleri için ortak
@@ -64,7 +65,47 @@ platform--<component>--<secret-path>    altyapı, bir uygulamaya bağlı değil
 `ConnectionStrings:Default` ayarıdır; `shop-prod--api--ConnectionStrings--Default` ise bunu yalnızca *api*
 servisi için ezer. Uygulama ve ortam adlarında yalnızca küçük harf ve rakam bulunur.
 
-Kurala uymayan adlar da çalışır; kvm onları yalnızca "other" olarak gösterir.
+Kurala uymayan adlar da çalışır; kvm onları yalnızca "Kural dışı" olarak gösterir.
+
+### Kendi adlarınız
+
+Ekibiniz secret'ları başka türlü adlandırıyorsa bunu Ayarlar'daki **Secret adları** bölümünde ya da
+`palamar.yaml` dosyasının `naming:` bölümünde belirtin (kvm ortak dosya olmadan çalışıyorsa `kvm.yaml`'da).
+Hepsi isteğe bağlıdır; yazmadığınız her alan buradaki değerini korur:
+
+```yaml
+naming:
+  template: "{app}-{env}--{scope}--{key}"
+  regex: ""
+  shared_scope: common
+  groups:
+    - {prefix: platform, label: Infra}
+  k8s_secrets:
+    shared: shared-secrets
+    service: "{scope}-secrets"
+```
+
+- **`template`** bir uygulamanın secret adlarının düzenidir. Yeni adlar her zaman buradan üretilir. `{app}`,
+  `{env}`, `{scope}` ve `{key}` birer kez geçmeli ve aralarında en az bir tire olmalıdır, örneğin
+  `{env}-{app}--{scope}--{key}`. Uygulama ya da ortam adında tek tire (`my-shop`) yalnızca yanında `--`
+  dışında bir şey yoksa kullanılabilir, `{app}--{env}--{scope}--{key}` düzenindeki gibi.
+- **`regex`** şablonun tek başına okuyamadığı adlar içindir. `app`, `env`, `scope` ve `key` adlı gruplar
+  gereklidir, adın tamamıyla eşleşmelidir ve [Go'nun yazımını](https://pkg.go.dev/regexp/syntax) kullanır
+  (lookahead yoktur). Yalnızca adların nasıl okunduğunu değiştirir:
+  `(?P<app>shop|web)-(?P<env>test|prod)--(?P<scope>.+?)--(?P<key>.+)`.
+- **`shared_scope`** değerleri uygulamanın bütün servislerine giden scope'tur.
+- **`groups`** bir uygulamaya ait olmayan secret'ların ön ekleridir: her düzende `<ön ek>--<bileşen>--<yol>`.
+  `groups: []` hiç grubunuz olmadığı anlamına gelir. Etiket, filtrede görünen addır.
+- **`k8s_secrets`** ExternalSecret'larınızın yazdığı Kubernetes secret'larıdır. kvm bu adları yalnızca gösterir;
+  `{app}`, `{env}` ve `{scope}` kullanabilirsiniz.
+
+Kaydederken hepsi denetlenir: geri okunamayan bir şablon, uygulamalarınız ve ortamlarınız için şablonla
+uyuşmayan bir regex, Key Vault'un 127 karakter sınırını aşan bir ad, iki kez yazılmış bir grup ya da bir
+uygulamanın ön ekine benzeyen `shop-test` gibi bir grup kabul edilmez. Dosya elle yanlış düzenlenirse kvm
+secret'lar yerine nedenini gösterir ve *Hiçbir zaman production değil* listesinde olmayan her vault'u
+production sayar.
+
+`template` ya da `regex` ayarlıyken pgp henüz Key Vault'a yazamaz; başka adlar kullanmak yerine bunu söyler.
 
 ## Bir vault'a göz atmak
 
@@ -88,6 +129,8 @@ ya da yenisi) ve config anahtarını seçin. Anahtarı uygulamanızın okuduğu 
 `ConnectionStrings:Default` ya da `ConnectionStrings__Default`; kvm onu `ConnectionStrings--Default`'a
 çevirir. Önizleme son adı gösterir; aynı adda bir secret, silinmiş bir secret'ın adı ya da başında/sonunda
 boşluk olan bir değer için uyarır. Kural dışındaki adlar için **Tam adı kendim yazacağım**'ı geçin.
+kvm ürettiği her adı yazmadan önce geri okur: aynı uygulama, ortam, scope ve key'i vermeyen bir ad, örneğin
+`Api_v2` scope'uyla kurulan bir ad, kabul edilmez.
 
 **Birden fazla ortama aynı anda:** uygulama Ayarlar'da tanımlıysa (aşağıya bakın) form uygulamanın
 bütün ortamlarını listeler. İstediklerinizi işaretleyip her birine ayrı değer verin ya da **Seçili bütün ortamlarda aynı değer**'i işaretleyin. kvm her ortam için, kendi vault'unda bir secret oluşturur.
@@ -106,8 +149,8 @@ koruması yoksa **Kalıcı sil** ile kalıcı olarak silebilirsiniz. Purge geri 
 ## Ortamları karşılaştırmak
 
 **⇄ Ortamları karşılaştır** "test'te olup prod'da eksik olan ne?" sorusunu cevaplar. Bir uygulama ve bir *base*
-ortam seçin. kvm base ortamın her secret'ını alır, `<app>-<env>--` önekini çıkarır ve kalanı diğer
-ortamların vault'larında arar. Her hücre secret'ın orada olup olmadığını, kapalı mı eksik mi olduğunu
+ortam seçin. kvm base ortamın her secret'ını alır, scope'unu ve key'ini diğer ortamların
+vault'larında arar. Her hücre secret'ın orada olup olmadığını, kapalı mı eksik mi olduğunu
 gösterir. Yalnızca adlar karşılaştırılır, değerler asla okunmaz.
 
 - **Scope'a göre** tabloyu tek bir servise daraltır.
@@ -138,12 +181,15 @@ apps:
 
 **Production koruması.** Prod bir vault'a yazmak (oluşturma, güncelleme, açma, kapatma, silme, geri alma,
 purge) vault'un adını yazmanızı ister. kvm bir vault'un prod olup olmadığını tahmin eder: adında `prod`
-geçiyorsa, içinde `<app>-prod--` secret'ları varsa ya da adında `dev`, `test` veya `tst` yoksa. Sayfadaki
+geçiyorsa, içinde `<app>-prod--` secret'ları varsa ya da adında `dev`, `test` veya `tst` yoksa. Kendi şablonunuz ya
+da regex'iniz varsa ortamı `prd` olan ya da `prod` ile başlayan secret'lar da sayılır. Sayfadaki
 iki liste şüpheyi ortadan kaldırır: *Always production* ve *Never production*.
 
 **Kube context'leri.** Bir vault'u okuyan ExternalSecret'ları bulmak için kvm'nin cluster'ı bilmesi gerekir.
 Kayıt yoksa context'leriniz arasında vault'u gösteren bir ClusterSecretStore arar; buradaki bir kayıt bu
 aramayı atlar.
+
+**Secret adları.** Secret adlarının düzeni, canlı önizlemeyle; [Kendi adlarınız](#kendi-adlarınız) bölümüne bakın.
 
 **Eski ayarları içe aktarmak.** Eski Python araçlarından (ops-portal / opskit) kalan
 `~/.config/ops/config.yaml` varsa sayfa onu içe aktarmayı önerir: product'lar uygulama olur, `prod: true`

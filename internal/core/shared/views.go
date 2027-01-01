@@ -4,6 +4,7 @@ import (
 	"os"
 
 	"github.com/ruchany13/kube-palamar/internal/core/config"
+	"github.com/ruchany13/kube-palamar/internal/core/eso"
 )
 
 // Each tool sees its part of the shared file as a view, and its Settings page writes the view back.
@@ -20,12 +21,13 @@ type KVMApp struct {
 	Envs []AppVault
 }
 
-// KVMView is kvm's part: apps (product -> env -> vault), production guards and kube contexts.
+// KVMView is kvm's part: apps (product -> env -> vault), production guards, kube contexts and the naming.
 type KVMView struct {
 	Apps          []KVMApp
 	ProdVaults    []string
 	NonProdVaults []string
 	KubeContexts  map[string]string
+	Naming        *eso.Naming // nil: no section; ApplyKVM then leaves the file's alone
 }
 
 // envContexts maps a vault to the kube context of its environments when they agree on exactly one.
@@ -67,7 +69,8 @@ func (c Config) prodEnvVaults() []string {
 // KVM derives kvm's settings: vaults of prod environments are production vaults, and a vault whose
 // environments name one kube context gets it (a vault read from several is left to kvm's discovery).
 func (c Config) KVM() KVMView {
-	v := KVMView{ProdVaults: append([]string{}, c.Keyvault.ProdVaults...), KubeContexts: c.envContexts()}
+	v := KVMView{ProdVaults: append([]string{}, c.Keyvault.ProdVaults...), KubeContexts: c.envContexts(),
+		Naming: c.Naming.Clone()}
 	for _, p := range c.Products {
 		app := KVMApp{Name: p.Name}
 		for _, e := range p.Envs {
@@ -99,6 +102,9 @@ func (c Config) KVM() KVMView {
 // kvm's page removed are cleared on the environments, and only what the environments do not already
 // say is kept in the keyvault section. Other fields (namespace, postgres) are left alone.
 func (c *Config) ApplyKVM(v KVMView) {
+	if v.Naming != nil {
+		c.Naming = v.Naming.Clone()
+	}
 	want := map[string]map[string]string{}
 	for _, a := range v.Apps {
 		want[a.Name] = map[string]string{}
@@ -177,12 +183,14 @@ func (c *Config) ApplyKVM(v KVMView) {
 type PGPView struct {
 	PGP
 	Products Products `json:"products"`
+	// Naming is how the secret names are read and built; pgp does not edit it, so ApplyPGP leaves the file's.
+	Naming *eso.Naming `json:"-"`
 }
 
 // PGPView returns pgp's part of the file.
 func (c Config) PGPView() PGPView {
 	cc := Clone(c)
-	v := PGPView{PGP: cc.PGP, Products: Products{}}
+	v := PGPView{PGP: cc.PGP, Products: Products{}, Naming: cc.Naming}
 	for _, p := range cc.Products {
 		np := Product{Name: p.Name, PGP: p.PGP, Envs: Envs{}}
 		for _, e := range p.Envs {
@@ -194,7 +202,7 @@ func (c Config) PGPView() PGPView {
 }
 
 // Config is the view as a file of its own (pgp.yaml without the shared file).
-func (v PGPView) Config() Config { return Config{PGP: v.PGP, Products: v.Products} }
+func (v PGPView) Config() Config { return Config{PGP: v.PGP, Products: v.Products, Naming: v.Naming} }
 
 // ApplyPGP writes pgp's part back. Vault and prod of the listed environments are set (they are shared
 // with kvm); environments and products left out lose only their PostgreSQL servers and services.

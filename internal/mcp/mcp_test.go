@@ -352,6 +352,9 @@ func TestSecretNames(t *testing.T) {
 	}
 	var cmp kvmCompareOut
 	e.ok("kvm_compare", map[string]any{"app": "shop", "base": "test"}, &cmp)
+	if cmp.Naming.SharedScope != "common" || cmp.Naming.Template != "{app}-{env}--{scope}--{key}" {
+		t.Fatalf("naming: %+v", cmp.Naming)
+	}
 	if len(cmp.Rows) != 1 || cmp.Rows[0].Key != "web--Mail" || cmp.Rows[0].Cells["prod"] != "missing" {
 		t.Errorf("differences: %+v", cmp)
 	}
@@ -361,6 +364,9 @@ func TestSecretNames(t *testing.T) {
 	}
 	var list kvmListOut
 	e.ok("kvm_list_secrets", map[string]any{"vault": "kv-test", "search": "mail"}, &list)
+	if len(list.Naming.Groups) != 1 || list.Naming.Groups[0].Prefix != "platform" {
+		t.Fatalf("naming: %+v", list.Naming)
+	}
 	if list.Total != 1 || list.Secrets[0].Name != "shop-test--web--Mail" || list.Prod {
 		t.Errorf("list: %+v", list)
 	}

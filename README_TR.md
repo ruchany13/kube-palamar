@@ -242,7 +242,7 @@ pgp:
 Bir ortam için girdiğiniz vault, kvm'nin karşılaştırıp yazdığı ve pgp'nin bağlantı cümlelerini
 sakladığı yerdir. `prod: true` ikisinin de yazmadan önce onay istemesini sağlar. Dosyayı elle
 düzenlemeniz nadiren gerekir: **⚙ Shared settings** ürünleri, ortamları ve helmfile'ı; kvm'nin Settings
-sayfası prod listelerini ve kube context'leri; pgp'nin Settings sayfası PostgreSQL sunucularını ve servis
+sayfası prod listelerini, kube context'leri ve secret'ların nasıl adlandırıldığını; pgp'nin Settings sayfası PostgreSQL sunucularını ve servis
 listesini düzenler. Hepsi aynı dosyaya yazar, öncekini `palamar.yaml.bak` olarak saklar ve arada başka
 biri dosyayı değiştirdiyse kaydetmeyi reddeder. kvm ve pgp değişikliği hemen görür, hfm ise **Reload**
 ile.
@@ -251,6 +251,10 @@ Arayüz İngilizce ve Türkçedir. İngilizce açılır; **⚙ Shared settings**
 seçebilirsiniz. Seçim bütün araçlara birden uygulanır ve tarayıcıda hatırlanır. Loglar, komut satırı ve Azure, Helm ya
 da kubectl'in kendi mesajları İngilizce kalır. Tek başına çalışan bir araçta seçim, aracın üst çubuğundadır. Bu
 sayfadaki düğme adları İngilizce arayüzdekilerdir; araçların Türkçe rehberleri Türkçe adları kullanır.
+
+`naming:` Key Vault secret'larının adı `<app>-<env>--<scope>--<key>` biçiminde olmayan ekipler içindir: adların
+şablonunu, ortak scope'u ve altyapı secret'larının ön eklerini belirler. Yazılmazsa hiçbir şey değişmez;
+[kvm rehberine](docs/kvm_TR.md#kendi-adlarınız) bakın.
 
 `tools:` palamar'ın gösterdiği araçları listeler; yoksa hepsi açıktır. Kapalı bir araç başlatılmaz,
 giriş sayfasından ve üst çubuktan kalkar, ayarları ise dosyada kalır.
