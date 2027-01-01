@@ -37,9 +37,22 @@ Tek başına hfm'de de palamar'daki komutlar var: `hfm [serve]`, `start | stop |
 ile cluster'larınızın kube context'leri gerekir. Kurulumları [Gereksinimler](../README_TR.md#gereksinimler)
 bölümünde.
 
-hfm her release'i helmfile'ın kullanacağı cluster'a gönderir: release'in `kubeContext`'i, yoksa
-`helmDefaults.kubeContext`. İkisi de yoksa release'ler o an aktif olan context'e gider. Birden fazla
-cluster varsa her release'e bir context verin, genelde bir ortam değerinden:
+hfm her release'i helmfile'ın kullanacağı cluster'a gönderir ve bu cluster Helmfile'da yazmalıdır. Aşağıdakilerden
+yazılmış olan ilki geçerlidir:
+
+| Sıra | Nerede | Neyi etkiler |
+|------|--------|--------------|
+| 1 | hfm'nin ortam değişkenlerinde `HELMFILE_KUBE_CONTEXT` (helmfile'ın `--kube-context`'i) | her şeyi; nadiren istenir |
+| 2 | release'in `kubeContext`'i | o release'i |
+| 3 | `environments.<ortam>.kubeContext` | o ortamın release'lerini |
+| 4 | `helmDefaults.kubeContext` | kalan bütün release'leri |
+
+**hfm, kubectl'de o an seçili olan context'i hiçbir zaman kullanmaz.** Kurulu release'lerinden birinin context'i
+olmayan ortam "kube context bulunamadı" hatası verir: hfm bu release'leri yazar, ortamı gizler ve orada hiçbir şey
+çalıştırmaz; diğer ortamlar çalışmaya devam eder. Hiçbir ortamda context yoksa hfm açılmaz ve palamar'daki kartında
+bu hata görünür.
+
+Context genelde bir ortam değerinden gelir. Değerin adını (burada `cluster`) siz seçersiniz:
 
 ```yaml
 environments:
@@ -127,6 +140,8 @@ Bir satıra tıklayınca sağda ayrıntılar açılır: chart, versiyon, release
 1. Üzerinde çalışmak istediğiniz release'leri işaretleyin ya da senkron olmayan bir satırda **Diff → Uygula**'ya
    basın.
 2. Açılan panelde ortamları seçin. hfm yalnızca release'lerin kurulu olduğu ortamları sunar.
+   Her kutu bir kube context'tir, yani bir cluster; içinde oraya kurulan ortamlar yazar. Release'leri birden fazla
+   cluster'a giden ortamın kutusunda hepsinin adı bulunur.
 3. **Diff**'e basın. Her kurulum, tam olarak o release'i seçen bir selector ile `helmfile diff` çalıştırır
    (hfm selector'ı önce `helmfile list` ile doğrular). Çıktı **İşler** sekmesine canlı akar.
 4. Diff'ler bitince hfm her kurulum için eklenen, değişen ve silinen satır sayısını gösteren bir kart

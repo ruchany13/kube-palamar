@@ -61,7 +61,7 @@ func markedBuild(extra string) map[string]string {
 		"overridden": "{tier: prod, stage: prod}", "upper": "{tier: Test, stage: Nonprod}", "none": "{}"}
 	out := map[string]string{}
 	for env, values := range rendered {
-		out[env] = markedEnvs + extra + "releases:\n  - {name: a, chart: r/a}\nrenderedvalues: " + values + "\n"
+		out[env] = markedEnvs + extra + "releases:\n  - {name: a, chart: r/a, kubeContext: c1}\nrenderedvalues: " + values + "\n"
 	}
 	return out
 }
@@ -106,7 +106,7 @@ func TestDefaultsOfAllEnvironmentsMarkNone(t *testing.T) {
 	envs := "environments:\n  dev: {values: [{stage: nonprod}]}\n  filed: {values: [marks.yaml]}\n  prod: {values: [more.yaml.gotmpl]}\n"
 	build := map[string]string{}
 	for _, e := range []string{"dev", "filed", "prod"} {
-		build[e] = envs + "values: [{stage: nonprod}]\nreleases:\n  - {name: a, chart: r/a}\nrenderedvalues: {stage: nonprod}\n"
+		build[e] = envs + "values: [{stage: nonprod}]\nreleases:\n  - {name: a, chart: r/a, kubeContext: c1}\nrenderedvalues: {stage: nonprod}\n"
 	}
 	rule := NewTestRule(shared.Helmfile{TestKey: "stage", TestValues: []string{"nonprod"}})
 	_, snap, err := loadFiles(t, map[string]string{"helmfile.yaml": envs + "---\nreleases:\n  - name: a\n", "marks.yaml": "stage: nonprod\n"}, build, &rule)
@@ -241,7 +241,7 @@ func TestEnvironmentsFromBasesOrNone(t *testing.T) {
 	} {
 		build := map[string]string{}
 		for _, n := range strings.Split(c.want, ",") {
-			build[n] = "releases:\n  - {name: a, chart: r/a}\n"
+			build[n] = "releases:\n  - {name: a, chart: r/a, kubeContext: c1}\n"
 		}
 		_, snap, err := loadFiles(t, c.files, build, nil)
 		if c.want == "" {
@@ -313,7 +313,7 @@ func TestReleasesFromALoopAreShownButNotWritten(t *testing.T) {
 }
 
 func TestEnvironmentValuesDoNotReplaceItsName(t *testing.T) {
-	envs := "environments:\n  dev: {values: [{name: shop, prod: false}]}\n  live: {values: [{cluster: own}]}\n"
+	envs := "environments:\n  dev: {values: [{name: shop, prod: false, contexts: [x]}]}\n  live: {values: [{cluster: own}]}\n"
 	s, _, err := loadFiles(t, map[string]string{"helmfile.yaml": envs + "---\nreleases:\n- name: a\n"},
 		map[string]string{"dev": envs + rels("a"), "live": envs + rels("a")}, nil)
 	if err != nil {
@@ -323,7 +323,8 @@ func TestEnvironmentValuesDoNotReplaceItsName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	eq(t, pub["envs"], []map[string]any{{"name": "dev", "prod": true, "cluster": "c1"}, {"name": "live", "prod": true, "cluster": "own"}}, "envs")
+	eq(t, pub["envs"], []map[string]any{{"name": "dev", "prod": true, "contexts": []string{"c1"}},
+		{"name": "live", "prod": true, "cluster": "own", "contexts": []string{"c1"}}}, "envs; a value called cluster means nothing")
 }
 
 func TestManifestCalledCRDsIsNotTheList(t *testing.T) {
@@ -334,4 +335,76 @@ func TestManifestCalledCRDsIsNotTheList(t *testing.T) {
 	if _, err := ParseCRDSpecs([]byte("gateway: [broken]\n"), "."); err == nil {
 		t.Fatal("a broken list is still an error")
 	}
+}
+
+// ---- kube contexts ----------------------------------------------------------------
+func TestKubeContextFromReleaseEnvironmentOrDefaults(t *testing.T) {
+	// As helmfile 1.9 prints it, and a build that leaves the release without one.
+	for what, c := range map[string]struct{ build, want string }{
+		"release":      {"environments: {dev: {kubeContext: e}}\nhelmDefaults: {kubeContext: d}\nreleases: [{name: a, kubeContext: r}]\n", "r"},
+		"environment":  {"environments: {dev: {kubeContext: e}, live: {kubeContext: other}}\nhelmDefaults: {kubeContext: d}\nreleases: [{name: a}]\n", "e"},
+		"helmDefaults": {"environments: {dev: {}, live: {kubeContext: other}}\nhelmDefaults: {kubeContext: d}\nreleases: [{name: a}]\n", "d"},
+		"none":         {"environments: {dev: {}, live: {kubeContext: other}}\nreleases: [{name: a}]\n", ""},
+	} {
+		b, err := ParseBuild("dev", c.build)
+		if err != nil {
+			t.Fatal(what, err)
+		}
+		eq(t, b.releases[0].Context, c.want, what)
+	}
+}
+
+func TestEnvironmentWithoutKubeContextIsLeftOut(t *testing.T) {
+	files := map[string]string{"helmfile.yaml": twoEnvs + "releases:\n- name: a\n- name: b\n- name: c\n"}
+	release := func(name, rest string) string { return "  - {name: " + name + ", chart: r/x" + rest + "}\n" }
+	good := "releases:\n" + release("a", ", kubeContext: c2") + release("b", ", kubeContext: c1") + release("c", ", installed: false")
+	bad := "releases:\n" + release("a", ", namespace: shop") + release("b", ", kubeContext: c1") + release("c", "")
+	s, snap, err := loadFiles(t, files, map[string]string{"dev": good, "live": bad}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, snap.EnvNames, []string{"dev"}, "usable; a release that is not installed needs no context")
+	eq(t, len(snap.Failed), 1, "failed")
+	if f := snap.Failed[0]; f.Name != "live" || !f.NoContext || !strings.Contains(f.Error, "Missing for: live (shop/a, c)") || !strings.Contains(f.Error, "helmDefaults") {
+		t.Fatalf("%+v", f)
+	}
+	pub, _ := s.Public()
+	eq(t, pub["envs"].([]map[string]any)[0]["contexts"], []string{"c1", "c2"}, "every context")
+	jobs := NewJobManager(s, s.Runner, func() int { return 1 })
+	if _, err := jobs.StartDiff([]Target{{Index: 0, Env: "live"}}, "diff"); err == nil {
+		t.Fatal("a diff must not start there")
+	}
+
+	// None at all: an error that names everything.
+	_, _, err = loadFiles(t, files, map[string]string{"dev": bad, "live": bad}, nil)
+	if err == nil || !strings.Contains(err.Error(), "Missing for: dev (shop/a, c); live (shop/a, c)") {
+		t.Fatal(err)
+	}
+}
+
+func TestReloadWithoutKubeContextsStopsOldDiffs(t *testing.T) {
+	e := newEnv(t)
+	diff := func() map[string]any {
+		job := e.wait(e.post("/api/jobs/diff", map[string]any{"targets": []Target{{Index: 2, Env: "a-tst"}}}).json(t)["id"].(string))
+		return map[string]any{"diff_job": job["id"], "runs": []any{job["runs"].([]any)[0].(map[string]any)["id"]}}
+	}
+	applies := func() int {
+		return len(e.cli.Calls(func(c []string) bool { return c[0] == "helmfile" && has(c, "apply") }))
+	}
+	old := diff()
+	e.cli.contextMap = map[string]string{"c1": `""`} // the test cluster's environments lose theirs
+	st := e.post("/api/reload", nil).json(t)
+	eq(t, []int{len(st["envs"].([]any)), len(st["failed_envs"].([]any))}, []int{1, 2}, "envs and failed ones")
+	eq(t, e.post("/api/jobs/apply", old).code, 409, "apply of the old diff")
+
+	e.cli.contextMap = map[string]string{"c1": `""`, "c2": `""`}
+	st = e.post("/api/reload", nil).json(t)
+	eq(t, []int{len(st["envs"].([]any)), len(st["definitions"].([]any)), len(st["failed_envs"].([]any))}, []int{0, 0, 3}, "nothing is left")
+	eq(t, e.post("/api/jobs/diff", map[string]any{"targets": []Target{{Index: 2, Env: "b-prod"}}}).code, 409, "diff")
+	eq(t, e.do("POST", "/api/jobs/apply", old, "X-HFM-Confirm", "PROD").code, 409, "apply")
+	eq(t, applies(), 0, "applies run")
+
+	e.cli.contextMap = nil
+	eq(t, len(e.post("/api/reload", nil).json(t)["envs"].([]any)), 3, "fixed")
+	eq(t, e.post("/api/jobs/apply", diff()).code, 200, "apply")
 }

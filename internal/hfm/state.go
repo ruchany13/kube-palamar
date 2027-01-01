@@ -121,7 +121,7 @@ type Snapshot struct {
 	// (releases from a {{ range }}, for example), so the file is not edited.
 	Blocks      []RawBlock
 	Definitions []*Definition
-	// Failed are environments whose `helmfile build` failed; they are left out of EnvNames so one broken
+	// Failed are environments that cannot be used, see EnvFailure; they are left out of EnvNames so one broken
 	// environment does not take the others down.
 	Failed []EnvFailure
 }
@@ -129,10 +129,20 @@ type Snapshot struct {
 // IsProd: an environment is production unless it was explicitly marked as a test one.
 func (s *Snapshot) IsProd(env string) bool { return !s.Test[env] }
 
-// EnvFailure is an environment that could not be rendered.
+// release is nil when a Reload since the caller's diff dropped the environment or the release.
+func (s *Snapshot) release(env string, index int) *Rendered {
+	if list := s.Rendered[env]; index >= 0 && index < len(list) {
+		return list[index]
+	}
+	return nil
+}
+
+// EnvFailure is an environment that could not be rendered or whose cluster is not known.
 type EnvFailure struct {
 	Name  string `json:"name"`
 	Error string `json:"error"`
+	// NoContext: it was rendered, but a release says no kube context.
+	NoContext bool `json:"no_context,omitempty"`
 }
 
 func now() float64 { return float64(time.Now().UnixNano()) / 1e9 }
@@ -365,7 +375,7 @@ func ParseBuild(env, output string) (*envBuild, error) {
 	dec := yaml.NewDecoder(strings.NewReader(stripPullLines(output)))
 	out := &envBuild{envs: map[string]any{}, repos: map[string]string{}}
 	var releases []map[string]any
-	defaultContext := "" // helmDefaults.kubeContext applies to releases without their own
+	defaultContext := "" // helmDefaults.kubeContext
 	docs := 0
 	for {
 		var doc any
@@ -425,6 +435,11 @@ func ParseBuild(env, output string) (*envBuild, error) {
 			Env: env, Index: i, Name: str(r["name"]), Namespace: str(r["namespace"]), Chart: str(r["chart"]),
 			Context: str(r["kubeContext"]), Installed: r["installed"] != false,
 			Labels: map[string]string{}, Needs: []string{}, Values: []string{},
+		}
+		// helmfile writes the context it would use into each release. In case one does not: its order.
+		if rel.Context == "" {
+			e, _ := out.envs[env].(map[string]any)
+			rel.Context = str(e["kubeContext"])
 		}
 		if rel.Context == "" {
 			rel.Context = defaultContext
@@ -630,8 +645,16 @@ func (s *HelmfileState) load() (*Snapshot, error) {
 		rule = s.TestRule()
 	}
 	var firstErr error
+	var missing []string
 	for i, env := range names {
 		r := results[i]
+		if r.err == nil {
+			if where := withoutContext(env, r.releases); where != "" {
+				missing = append(missing, where)
+				snap.Failed = append(snap.Failed, EnvFailure{Name: env, Error: noContextError(where).Error(), NoContext: true})
+				continue
+			}
+		}
 		if r.err != nil {
 			if firstErr == nil {
 				firstErr = r.err
@@ -651,14 +674,23 @@ func (s *HelmfileState) load() (*Snapshot, error) {
 		snap.EnvNames = append(snap.EnvNames, env)
 		snap.Test[env] = rule.isTest(env, snap.Envs[env], r.envBuild, filepath.Dir(path))
 	}
-	if len(snap.EnvNames) == 0 {
+	s.mu.Lock()
+	loaded := s.snap != nil
+	s.mu.Unlock()
+	switch {
+	case len(snap.EnvNames) > 0:
+		if snap.Definitions, err = s.buildDefinitions(snap); err != nil {
+			return nil, err
+		}
+	case len(missing) == 0:
 		return nil, firstErr
+	case !loaded:
+		return nil, noContextError(strings.Join(missing, "; "))
+	default:
+		// On Reload the old releases must go: helmfile reads the new file and would run them without a
+		// context. The page shows the failed environments until the file is fixed.
+		snap.Definitions = []*Definition{}
 	}
-	defs, err := s.buildDefinitions(snap)
-	if err != nil {
-		return nil, err
-	}
-	snap.Definitions = defs
 	s.mu.Lock()
 	s.snap = snap
 	s.mu.Unlock()
@@ -866,14 +898,8 @@ func (s *HelmfileState) Public() (map[string]any, error) {
 		for k, v := range snap.Envs[n] {
 			e[k] = v
 		}
-		// An environment's own values may be called name or prod too.
-		e["name"], e["prod"] = n, snap.IsProd(n)
-		if c, ok := e["cluster"].(string); !ok || c == "" { // the page groups the environments by cluster
-			delete(e, "cluster")
-			if c := onlyContext(snap.Rendered[n]); c != "" {
-				e["cluster"] = c
-			}
-		}
+		// An environment's own values may have these names too. The page groups by contexts.
+		e["name"], e["prod"], e["contexts"] = n, snap.IsProd(n), contexts(snap.Rendered[n])
 		envs = append(envs, e)
 	}
 	failed := snap.Failed
@@ -884,19 +910,39 @@ func (s *HelmfileState) Public() (map[string]any, error) {
 		"failed_envs": failed}, nil
 }
 
-// onlyContext is the kube context of the releases, "" when they have none or several.
-func onlyContext(releases []*Rendered) string {
-	context := ""
+// contexts are the kube contexts the installed releases go to, sorted.
+func contexts(releases []*Rendered) []string {
+	out := []string{}
 	for _, r := range releases {
-		if !r.Installed {
-			continue
+		if r.Installed {
+			out = appendUnique(out, r.Context)
 		}
-		if r.Context == "" || (context != "" && r.Context != context) {
-			return ""
-		}
-		context = r.Context
 	}
-	return context
+	slices.Sort(out)
+	return out
+}
+
+// withoutContext names the installed releases that say no kube context: "dev (shop/api, web)", or "".
+func withoutContext(env string, releases []*Rendered) string {
+	var names []string
+	for _, r := range releases {
+		if r.Installed && r.Context == "" {
+			name := r.Name
+			if r.Namespace != "" {
+				name = r.Namespace + "/" + name
+			}
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s (%s)", env, strings.Join(names, ", "))
+}
+
+// noContextError: helm and helmfile would silently take the context that kubectl has selected at that moment.
+func noContextError(where string) error {
+	return StateError("kube context not found. Add kubeContext to the release, to the environment or to helmDefaults in the Helmfile; hfm does not use the context selected in kubectl. Missing for: %s", where)
 }
 
 // normalize turns decoded YAML into JSON-friendly values: maps with string keys, []any, int64/float64.

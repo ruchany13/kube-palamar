@@ -37,8 +37,8 @@ test("the language is changed in the settings, for every tool", async ({ page })
 
 // Saves the rule on the Shared settings page and loads it in hfm; envs are the test environments it gives.
 async function saveTestRule(page, { key = "", values = "", names = "" }, envs) {
-  const fields = [[page.getByLabel("Test environments: value"), key], [page.getByLabel("is one of"), values],
-    [page.getByLabel("or the environment is"), names]];
+  const fields = [[page.getByLabel("Name of the value"), key], [page.getByLabel("It means test when it is"), values],
+    [page.getByLabel("Test environments by name"), names]];
   await page.goto("/#settings");
   for (const [field, text] of fields) await field.fill(text);
   await page.getByRole("button", { name: /^(Save|Create palamar.yaml)$/ }).click();
@@ -57,7 +57,8 @@ test("the settings say which environments are test ones", async ({ page }) => {
 });
 
 test("a cluster with test and production environments marks each environment", async ({ page }) => {
-  const card = (cluster) => page.locator("#action-panel .env-card", { hasText: cluster });
+  const card = (...contexts) => page.locator("#action-panel .env-card").filter({ has: page.locator(".env-card-head") })
+    .filter({ hasText: new RegExp(`^Kube context${contexts.length > 1 ? "s" : ""}${contexts.join("")}`) });
   const row = (cluster, env) => card(cluster).locator(".env-opt", { has: page.getByText(env, { exact: true }) });
   const select = async () => {
     await page.goto("/hfm/");
@@ -70,6 +71,10 @@ test("a cluster with test and production environments marks each environment", a
   await expect(row("demo-test", "stage")).not.toContainText("PROD");
   await expect(card("demo-prod").locator(".env-card-head")).toContainText("PROD");
   await expect(row("demo-prod", "prod")).not.toContainText("PROD");
+  // pilot's releases go to two clusters: a box of its own that names both.
+  await expect(card("demo-prod", "demo-test").locator(".env-opt")).toHaveText(["pilot"]);
+  await expect(page.locator("#action-panel .env-card")).toHaveCount(4);
+  await expect(page.locator("#action-panel")).toContainText("one Kubernetes cluster");
 
   await saveTestRule(page, {}, ["test", "stage"]);
   await select();
