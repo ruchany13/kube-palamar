@@ -241,6 +241,28 @@ func TestValuesAreKept(t *testing.T) {
 	}
 }
 
+// A translation quotes the value of %q itself: the page takes the quotes of the message off.
+func TestQuotedValuesKeepTheirQuotes(t *testing.T) {
+	verb := regexp.MustCompile(`%\d*[sdqvw]`)
+	for _, dir := range append([]string{"kit"}, tools...) {
+		texts, err := i18n.Texts(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for key, text := range texts {
+			for i, v := range verb.FindAllString(key, -1) {
+				if v == "%q" && !strings.Contains(text, `"{`+strconv.Itoa(i)+`}"`) {
+					t.Errorf("%s: %q needs quotes around value %d", dir, key, i)
+				}
+			}
+		}
+	}
+	tr := i18n.Turkish("kvm")
+	if got := tr.M(`App "shop" is listed twice.`); got != `Uygulama "shop" iki kez yazılmış.` {
+		t.Error(got)
+	}
+}
+
 // Turkish needs no plural after a number, so the value with the "s" is dropped.
 var plural = map[string]bool{"{0} release{1} selected": true, "{0} target{1}": true, " → {0} installation{1}": true, "{0} {1} now": true,
 	"🔑 {0} generated value{1}": true, "Fill the form with the {0} unfinished step{1}": true}
