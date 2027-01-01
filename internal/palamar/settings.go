@@ -64,6 +64,14 @@ func (set Settings) routes(mux *http.ServeMux, known []string) {
 		if err := checkTools(body.Config.Tools, known); err != nil {
 			return nil, err
 		}
+		// hfm's own page asks for these, with its warnings; here they stay as the file has them.
+		cur, _ := set.Store.Get()
+		h := cur.Helmfile.Clone()
+		if !set.Store.Active() {
+			h = body.Config.Helmfile
+			h.ProdConfirmation = nil
+		}
+		body.Config.Helmfile.Environments, body.Config.Helmfile.ProdConfirmation, body.Config.Helmfile.TestEnvs = h.Environments, h.ProdConfirmation, h.TestEnvs
 		if err := set.Store.Save(body.Config, body.SHA); err != nil {
 			var inv *shared.Invalid
 			if errors.As(err, &inv) {
@@ -131,6 +139,7 @@ func Seed(kv shared.KVMView, pg shared.PGPView, helmfile shared.Helmfile) (share
 	}
 	c.ApplyKVM(c.KVM()) // keeps only the production vaults no environment names
 	c.Helmfile = helmfile
+	c.Helmfile.ProdConfirmation = nil // a new file starts with the confirmation on
 	if err := c.Validate(); err != nil {
 		return shared.Config{}, err
 	}

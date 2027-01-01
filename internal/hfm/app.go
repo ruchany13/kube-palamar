@@ -16,8 +16,8 @@ import (
 // Config is ~/.config/palamar/hfm.yaml: what palamar.yaml has under helmfile, plus port and hosts.
 type Config struct {
 	shared.Helmfile `yaml:",inline"`
-	Port            int      `yaml:"port"`
-	Hosts           []string `yaml:"hosts"`
+	Port            int      `yaml:"port,omitempty"`
+	Hosts           []string `yaml:"hosts,omitempty"`
 }
 
 // DefaultPort is hfm's port when neither hfm.yaml nor HFM_PORT sets one.
@@ -33,7 +33,6 @@ func LoadConfig() Config {
 	var c Config
 	if _, err := config.Load("hfm", &c); err != nil {
 		fmt.Fprintln(os.Stderr, "warning:", err)
-		c.TestKey, c.TestValues = "", nil // a half-read rule could mark the wrong environments
 	}
 	return c
 }
@@ -123,7 +122,7 @@ func (t *Tool) Build(hosts []string) (http.Handler, error) {
 	}
 	runner := run.New(map[string]string{"HELM_DIFF_COLOR": "false", "NO_COLOR": "1"})
 	state := NewState(path, runner)
-	state.TestRule = func() TestRule { return NewTestRule(t.settings()...) }
+	state.Settings = NewSettings(t.Shared, config.Path("hfm"))
 	if !explicit {
 		// Reload picks up a file changed in the settings.
 		state.PathProvider = func() string {

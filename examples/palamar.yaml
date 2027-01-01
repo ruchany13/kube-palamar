@@ -43,11 +43,10 @@ products:
 # hfm's Helmfile and how hfm treats it. Every key here wins over the same key in hfm.yaml.
 helmfile:
   file: ~/src/infra/helmfile/helmfile.yaml.gotmpl
-  # Which environments are test ones; all others ask for PROD before an apply. Left out, an environment is a
-  # test one when its values in the Helmfile say `tier: test`. Here: `stage: nonprod` or `stage: dev`.
-  # test_key: stage
-  # test_values: [nonprod, dev]
-  # test_envs: [sandbox]            # test environments by name, whatever their values say
+  # hfm writes your answers to "which environments are for testing?" here, with the clusters they are for.
+  # All others are production and ask for PROD before an apply.
+  # environments:
+  #   stage: {test: true, contexts: [shop-test]}
   # concurrency: 8                  # parallel diffs
 
 # pgp: Key Vault on or off and the PostgreSQL servers (see examples/pgp.yaml for server roles and layouts).
