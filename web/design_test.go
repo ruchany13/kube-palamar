@@ -154,6 +154,20 @@ func TestIconsComeFromTheKit(t *testing.T) {
 	}
 }
 
+// bgm's tables use a plain looking .link for names and for rows that open.
+func TestActionsAreButtons(t *testing.T) {
+	linked := regexp.MustCompile(`h\("button", \{ class: "[^"]*\blink\b|<button[^>]*class="[^"]*\blink\b|h\("a", \{[^}]*href: "#", onclick`)
+	for _, tool := range []string{"palamar", "hfm", "kvm", "pgp"} {
+		for _, name := range []string{"index.html", "app.js"} {
+			for i, line := range strings.Split(read(t, tool+"/"+name), "\n") {
+				if m := linked.FindString(line); m != "" {
+					t.Errorf("%s/%s:%d: %q: what does something is a btn (see DESIGN.md)", tool, name, i+1, m)
+				}
+			}
+		}
+	}
+}
+
 func TestTextCanBeRead(t *testing.T) {
 	vars, _ := values(t)
 	for _, p := range textPairs {

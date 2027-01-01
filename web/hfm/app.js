@@ -166,7 +166,7 @@ function renderEnvSetup() {
         h("button", { class: "btn", onclick: () => { S.envPanel = false; S.envPick = {}; renderEnvSetup(); } }, open ? T("Later") : T("Close")),
         open ? h("span", { class: "muted" }, T("Nothing changes until you save. Until then, environments you have not chosen count as production.")) : null),
       on ? h("div", { class: "row protect" }, h("span", { class: "muted small" }, T("Typing PROD before a production apply is on.")),
-        h("button", { class: "btn ghost sm", disabled: !!error, onclick: turnProtectionOff }, T("Turn it off…"))) : null,
+        h("button", { class: "btn sm", disabled: !!error, onclick: turnProtectionOff }, T("Turn it off…"))) : null,
     ].filter(Boolean));
 }
 
@@ -632,7 +632,7 @@ function renderJob() {
     running ? h("button", { class: "btn danger sm", onclick: async () => {
       try { await api(`/api/jobs/${job.id}/cancel`, { body: {} }); toast(job.kind === "apply" ? T("Will stop after the current installation.") : T("Cancelled.")); refreshJob(); }
       catch (e) { toast(e.message, true); }
-    } }, job.kind === "apply" ? T("Stop remaining") : T("Cancel")) : null);
+    } }, job.kind === "apply" ? T("Stop remaining") : T("Stop")) : null);
   const parts = [head];
   if (job.error) parts.push(h("div", { class: "note err" }, M(job.error)));
   if (job.log.length) {
