@@ -77,12 +77,12 @@ type kvmSecret struct {
 }
 
 type kvmListOut struct {
-	Vault   string         `json:"vault"`
-	Prod    bool           `json:"prod"`
-	Naming  eso.Convention `json:"naming" jsonschema:"how to read the names: the template of an app's secrets (or the regex), the shared scope, and the prefixes of groups that belong to no app"`
-	Total   int            `json:"total" jsonschema:"secrets that match"`
-	Secrets []kvmSecret    `json:"secrets"`
-	Omitted int            `json:"omitted,omitempty" jsonschema:"matches left out; narrow with search"`
+	Vault   string          `json:"vault"`
+	Prod    bool            `json:"prod"`
+	Naming  *eso.Convention `json:"naming,omitempty" jsonschema:"how to read the names: the template of an app's secrets (or the regex), the shared scope, and the prefixes of groups that belong to no app; missing when the name layout is turned off in kvm"`
+	Total   int             `json:"total" jsonschema:"secrets that match"`
+	Secrets []kvmSecret     `json:"secrets"`
+	Omitted int             `json:"omitted,omitempty" jsonschema:"matches left out; narrow with search"`
 }
 
 func addKVM(s *sdk.Server, c *client, _ Options) {
@@ -101,7 +101,7 @@ func addKVM(s *sdk.Server, c *client, _ Options) {
 
 	sdk.AddTool(s, &sdk.Tool{Name: "kvm_compare", Annotations: reads("Compare environments"),
 		Description: "Compare which secrets exist in an app's environments. Names only, never values: two environments " +
-			"that both have a secret may still hold different values. By default only differences are listed."},
+			"that both have a secret may still hold different values. By default only differences are listed. Works only while the name layout is on in kvm's settings."},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in kvmCompareIn) (*sdk.CallToolResult, kvmCompareOut, error) {
 			q := url.Values{"app": {in.App}, "base": {in.Base}}
 			if in.Scope != "" {
@@ -144,9 +144,9 @@ func addKVM(s *sdk.Server, c *client, _ Options) {
 				q.Set("refresh", "true")
 			}
 			var res struct {
-				Prod    bool           `json:"prod"`
-				Naming  eso.Convention `json:"naming"`
-				Secrets []kvmSecret    `json:"secrets"`
+				Prod    bool            `json:"prod"`
+				Naming  *eso.Convention `json:"naming"`
+				Secrets []kvmSecret     `json:"secrets"`
 			}
 			if err := c.call(ctx, "GET", "/kvm/api/vaults/"+in.Vault+"/secrets", q, nil, &res); err != nil {
 				return nil, kvmListOut{}, err

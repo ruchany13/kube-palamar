@@ -112,11 +112,14 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 .toast.err { border-left-color: var(--danger); }
 
 /* settings */
-.set-section { margin: 18px 0 8px; max-width: 900px; }
-.set-section h3 { margin: 0 0 4px; font-size: 14px; }
-.set-section > p { margin: 0 0 10px; }
+.set-section { margin: 0 0 16px; max-width: 900px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; }
+.set-section h3 { margin: 0 0 6px; font-size: 15px; }
+.set-section h4 { margin: 20px 0 4px; font-size: 13px; }
+.set-section p { line-height: 1.5; }
+.set-toggle { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-weight: 600; }
+.set-section p { margin: 0 0 12px; }
 .set-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: var(--panel); }
-.set-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+.set-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
 .set-row .app-in { width: 240px; font-weight: 600; }
 .set-row .env-in { width: 160px; }
 .set-row .env-in.wide { width: 260px; }
@@ -127,11 +130,19 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 .set-cols .f { display: block; margin-bottom: 4px; color: var(--muted); }
 
 /* ---- naming ---- */
-.set-field { display: block; margin-bottom: 8px; }
-.set-field .f, .set-section > .f { display: block; margin: 8px 0 4px; color: var(--muted); }
+.set-field { display: block; margin-bottom: 14px; }
+.set-field .small { display: block; margin-top: 4px; }
+.set-field .f, #set-naming > .f { display: block; margin: 12px 0 6px; color: var(--muted); }
 .set-field input, #set-naming > input { width: 100%; }
 #set-naming > input { margin-top: 8px; }
 #set-naming .mono { font-family: var(--mono); font-size: 12px; }
 .naming-preview table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
 .naming-preview td { padding: 3px 10px 3px 0; vertical-align: top; overflow-wrap: anywhere; }
 .naming-preview tr.err td { color: var(--danger); }
+
+.no-scope .scope { display: none; }
+@media (max-width: 720px) {
+  .set-cols { grid-template-columns: 1fr; }
+  .set-section { padding: 14px 12px; }
+  .set-row .app-in, .set-row .vault-in, .set-row .env-in.wide { width: 100%; flex: 1 1 180px; }
+}

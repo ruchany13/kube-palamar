@@ -10,6 +10,8 @@ const S = {
   selected: new Set(), sort: { key: "name", dir: 1 }, open: null,
   compare: false, cmpApps: [], cmp: null, cmpMode: "all", cmpScope: null, cmpOnlyMissing: true,
   settings: false, set: null,
+  // What the settings turn on: the name layout (app, env, scope) and ExternalSecrets.
+  features: { naming: false, external_secrets: false }, noCluster: new Set(),
 };
 
 // ---- helpers --------------------------------------------------------------
@@ -24,13 +26,13 @@ function h(tag, attrs = {}, ...children) {
     else if (k === "style") el.style.cssText = v; // the page's CSP blocks a style attribute
     else el.setAttribute(k, v === true ? "" : v);
   }
-  for (const c of children.flat()) {
+  for (const c of children.flat(Infinity)) {
     if (c === null || c === undefined || c === false) continue;
     el.append(c instanceof Node ? c : document.createTextNode(String(c)));
   }
   return el;
 }
-const add = (el, ...kids) => el.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
+const add = (el, ...kids) => el.append(...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false));
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString(DATES, { dateStyle: "short", timeStyle: "short" }) : "—");
 const enc = encodeURIComponent;
 
@@ -60,7 +62,8 @@ async function api(method, path, body, opts = {}) {
 }
 const vpath = (p = "") => `/api/vaults/${enc(S.vault.name)}${p}`;
 const isProd = () => !!S.data?.prod;
-// What the secret names mean (the naming settings with their defaults), as the server read them.
+// What the secret names mean (the naming settings with their defaults), as the server read them. Without the name
+// layout S.data.naming, every secret's eso and its relations are null, and the page shows none of it.
 const isShared = (e, naming = S.data.naming) => e.kind === "app" && e.scope === naming.shared_scope;
 const presetKey = (p) => `${p.kind}:${p.id}`;
 const ofApp = (app, env) => (x) => x.kind === "app" && x.app === app && x.env === env;
@@ -156,6 +159,8 @@ async function loadSecrets(refresh) {
     const data = await api("GET", vpath(`/secrets${refresh ? "?refresh=true" : ""}`));
     if (S.vault?.name !== name) return;
     S.data = data;
+    S.features = { naming: !!data.naming, external_secrets: data.external_secrets };
+    if (refresh) S.noCluster.delete(name);
     const names = new Set(data.secrets.map((s) => s.name));
     for (const n of [...S.selected]) if (!names.has(n)) S.selected.delete(n);
     if (S.preset !== "all" && !data.presets.some((p) => presetKey(p) === S.preset)) S.preset = null;
@@ -165,6 +170,8 @@ async function loadSecrets(refresh) {
 
 function showVault() {
   const other = S.compare || S.settings;
+  $("#btn-compare").hidden = !S.features.naming;
+  $("#secret-table").classList.toggle("no-scope", !S.features.naming);
   $("#compare-view").hidden = !S.compare;
   $("#settings-view").hidden = !S.settings;
   $("#btn-compare").classList.toggle("primary", S.compare);
@@ -189,6 +196,7 @@ function showVault() {
 
 function renderPresets() {
   const p = S.data?.presets || [];
+  $("#presets").parentElement.hidden = !S.features.naming && !p.length;
   const chip = (id, label, count) => h("button", { class: "chip" + (S.preset === id ? " active" : ""),
     onclick: () => { S.preset = S.preset === id ? null : id; renderPresets(); render(); } }, label, h("span", { class: "n" }, count));
   $("#presets").replaceChildren(chip("all", T("All"), S.data?.secrets.length || 0),
@@ -203,14 +211,51 @@ function matcher() {
     try { const re = new RegExp(q, "i"); return (n) => re.test(n); }
     catch { return () => false; }
   }
-  const terms = q.toLowerCase().split(/\s+/);
-  return (n) => { const l = n.toLowerCase(); return terms.every((t) => l.includes(t)); };
+  // A term with * is a pattern for the whole name, as in the filters; any other is a part of it.
+  const tests = q.toLowerCase().split(/\s+/).map((t) => {
+    if (!t.includes("*")) return (l) => l.includes(t);
+    const re = new RegExp(`^${t.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
+    return (l) => re.test(l);
+  });
+  return (n) => { const l = n.toLowerCase(); return tests.every((t) => t(l)); };
+}
+
+/** The search as a filter of the settings, or null when it is not one pattern. */
+function searchPattern() {
+  const q = S.query.trim();
+  if (S.regex || !/^[0-9A-Za-z*-]+$/.test(q) || !/[^*]/.test(q)) return null;
+  return q.includes("*") ? q : `*${q}*`;
+}
+
+async function saveFilter() {
+  const match = searchPattern();
+  if (!match) return;
+  const label = await modal((box, close) => {
+    const name = h("input", { type: "text", autofocus: true, placeholder: match, maxlength: 40,
+      onkeydown: (e) => { if (e.key === "Enter") close(name.value); } });
+    add(box, h("h3", {}, T("Save as filter")),
+      h("div", { class: "mono" }, match),
+      h("label", { class: "f" }, T("Shown as (optional)")), name,
+      h("div", { class: "note" }, T("This only names the filter here. The secrets in the vault keep their names.")),
+      h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(null) }, T("Cancel")),
+        h("button", { class: "btn primary", onclick: () => close(name.value) }, T("Save"))));
+  });
+  if (label === null) return;
+  try {
+    const st = await api("GET", "/api/settings");
+    await api("PUT", "/api/settings", { sha: st.sha,
+      config: { ...st.config, filters: [...(st.config.filters || []), { match, label: label.trim() }] } });
+    S.query = ""; $("#search").value = ""; S.preset = `filter:${match}`;
+    await loadSecrets(false);
+    toast(T("Filter saved."));
+  } catch (e) { toast(e.message, true); }
 }
 
 function filtered() {
-  if (!S.data || (!S.preset && !S.query.trim())) return null;
+  // With the name layout a vault starts from its chips; without it there may be none, so everything is listed.
+  if (!S.data || (S.features.naming && !S.preset && !S.query.trim())) return null;
   const preset = S.data.presets.find((p) => presetKey(p) === S.preset);
-  const re = preset?.regex ? new RegExp(preset.regex) : null;
+  const re = preset?.regex ? new RegExp(preset.regex, preset.kind === "filter" ? "i" : "") : null;
   const m = matcher();
   const rows = S.data.secrets.filter((s) => {
     if (preset?.kind === "other" && s.eso.kind !== "other") return false;
@@ -224,6 +269,7 @@ function filtered() {
 }
 
 function nameCell(s) {
+  if (!s.eso) return h("span", { class: "name" }, s.name);
   const start = `${s.eso.prefix}--`;
   const pfx = s.eso.kind !== "other" && s.name.startsWith(start) ? start : "";
   return h("span", { class: "name" }, h("span", { class: "pfx" }, pfx), s.name.slice(pfx.length));
@@ -236,10 +282,12 @@ function scopeBadge(e) {
 const stateBadge = (on) => h("span", { class: "badge " + (on ? "on" : "off") }, on ? T("enabled") : T("disabled"));
 
 function render() {
-  if (S.view === "deleted") return renderDeleted();
+  if (S.view === "deleted") { $("#save-filter").hidden = true; return renderDeleted(); }
   $("#deleted-table").hidden = true;
   const rows = filtered();
   const tbody = $("#secret-table tbody");
+  const pattern = searchPattern();
+  $("#save-filter").hidden = !pattern || !!S.data?.presets.some((p) => p.kind === "filter" && p.id.toLowerCase() === pattern.toLowerCase());
   $("#list-hint").hidden = rows !== null && rows.length > 0;
   $("#list-hint").textContent = !S.data ? T("Loading metadata…") : rows === null ? T("Pick a filter or search.") : T("No matching secrets.");
   $("#secret-table").hidden = !rows || !rows.length;
@@ -254,7 +302,7 @@ function render() {
         onclick: (e) => { e.stopPropagation(); e.target.checked ? S.selected.add(s.name) : S.selected.delete(s.name); render(); } });
       return h("tr", { class: (S.selected.has(s.name) ? "sel " : "") + (S.open === s.name ? "open" : ""),
         onclick: () => openSecret(s.name) },
-        h("td", { class: "cb" }, cb), h("td", {}, nameCell(s)), h("td", {}, scopeBadge(s.eso)),
+        h("td", { class: "cb" }, cb), h("td", {}, nameCell(s)), h("td", { class: "scope" }, s.eso && scopeBadge(s.eso)),
         h("td", {}, stateBadge(s.enabled)), h("td", { class: "muted opt" }, fmt(s.updated_on)),
         h("td", { class: "muted opt" }, s.content_type || ""));
     }));
@@ -268,14 +316,18 @@ function render() {
 }
 
 // ---- bulk -----------------------------------------------------------------
+const eso = (text, without) => (S.features.external_secrets ? text : without);
+
 async function bulk(action) {
   const names = [...S.selected].sort();
   const label = { delete: "DELETE", disable: T("Disable"), enable: T("Enable") }[action];
   const r = await confirmDialog({
     title: T`${names.length} secret: ${label}`,
     body: action === "delete"
-      ? T("Secrets are soft-deleted (recoverable from the Deleted tab). ExternalSecrets reading them are affected on their next sync.")
-      : action === "disable" ? T("Disabled secrets cannot be read by ESO; ExternalSecrets are affected on their next sync.") : null,
+      ? eso(T("Secrets are soft-deleted (recoverable from the Deleted tab). ExternalSecrets reading them are affected on their next sync."),
+        T("Secrets are soft-deleted and can be recovered from the Deleted tab."))
+      : action === "disable" ? eso(T("Disabled secrets cannot be read by ESO; ExternalSecrets are affected on their next sync."),
+        T("A disabled secret cannot be read until it is enabled again.")) : null,
     names, danger: action !== "enable", okText: label,
     require: action === "delete" ? String(names.length) : null,
   });
@@ -308,7 +360,7 @@ async function openSecret(name) {
 }
 
 function renderDrawer(det) {
-  const { props: p, versions, eso: e, related } = det;
+  const { props: p, versions, eso: e, related } = det; // e and related are null without the name layout
   const d = $("#drawer");
   const valueBox = h("div", { class: "value-box", hidden: true });
   let hideTimer = null;
@@ -324,30 +376,31 @@ function renderDrawer(det) {
   const copyBtn = h("button", { class: "btn", onclick: () => copyValue(p.name) }, T("📋 Copy"));
 
   const esoBox = h("div", { id: "eso-box" });
-  const esoSection = h("section", {},
+  const esoSection = !S.features.external_secrets || S.noCluster.has(S.vault.name) ? null : h("section", {},
     h("div", { class: "row" }, h("b", {}, "ESO / Kubernetes"), h("div", { class: "spacer" }),
       h("button", { class: "btn sm", onclick: () => loadEso(p.name, esoBox) }, T("Find ExternalSecrets"))),
     esoBox);
 
-  d.replaceChildren(
+  d.replaceChildren();
+  add(d,
     h("div", { class: "row" }, h("h3", {}, p.name), h("div", { class: "spacer" }),
       h("button", { class: "btn ghost", onclick: closeDrawer, title: T("Close") }, "✕")),
-    h("div", { class: "row" }, scopeBadge(e), stateBadge(p.enabled), p.managed ? h("span", { class: "badge" }, T("managed")) : null),
+    h("div", { class: "row" }, e && scopeBadge(e), stateBadge(p.enabled), p.managed ? h("span", { class: "badge" }, T("managed")) : null),
     h("section", {},
       h("dl", { class: "kv" },
-        e.kind === "app" ? [h("dt", {}, T("App-env")), h("dd", {}, e.prefix),
+        e?.kind === "app" ? [h("dt", {}, T("App-env")), h("dd", {}, e.prefix),
           h("dt", {}, ".NET key"), h("dd", { class: "mono" }, e.dotnet_key),
           h("dt", {}, "K8s Secret"), h("dd", { class: "mono" }, e.k8s_secret)] : null,
-        e.kind === "platform" ? [h("dt", {}, T("Component")), h("dd", {}, e.scope), h("dt", {}, T("Path")), h("dd", { class: "mono" }, e.path)] : null,
+        e?.kind === "platform" ? [h("dt", {}, T("Component")), h("dd", {}, e.scope), h("dt", {}, T("Path")), h("dd", { class: "mono" }, e.path)] : null,
         h("dt", {}, "Content-Type"), h("dd", {}, p.content_type || "—"),
         h("dt", {}, T("Created")), h("dd", {}, fmt(p.created_on)),
         h("dt", {}, T("Updated")), h("dd", {}, fmt(p.updated_on)),
         p.expires_on ? [h("dt", {}, T("Expires")), h("dd", {}, fmt(p.expires_on))] : null,
         Object.keys(p.tags).length ? [h("dt", {}, T("Tags")), h("dd", { class: "mono" }, Object.entries(p.tags).map(([k, v]) => `${k}=${v}`).join(", "))] : null),
-      related.overrides ? h("div", { class: "note" }, T("This service-specific value overrides the common value: "), h("span", { class: "mono" }, related.overrides)) : null,
-      related.overridden_by.length ? h("div", { class: "note" }, T("This common value is overridden in these services: "),
+      related?.overrides ? h("div", { class: "note" }, T("This service-specific value overrides the common value: "), h("span", { class: "mono" }, related.overrides)) : null,
+      related?.overridden_by.length ? h("div", { class: "note" }, T("This common value is overridden in these services: "),
         related.overridden_by.map((n) => h("div", { class: "mono" }, n))) : null,
-      e.kind === "other" ? h("div", { class: "note" }, T("The name does not follow the ESO naming convention; ExternalSecret regexes may not match it.")) : null),
+      e?.kind === "other" ? h("div", { class: "note" }, T("The name does not follow the ESO naming convention; ExternalSecret regexes may not match it.")) : null),
     h("section", {}, h("div", { class: "row" }, showBtn, copyBtn), valueBox),
     h("section", {}, h("div", { class: "row" },
       h("button", { class: "btn primary", onclick: () => newVersion(p) }, T("✎ New version")),
@@ -402,7 +455,7 @@ async function showVersion(name, version) {
 async function toggleEnabled(p) {
   const action = p.enabled ? T("Disable") : T("Enable");
   const r = await confirmDialog({ title: `${action}: ${p.name}`,
-    body: p.enabled ? T("A disabled secret cannot be read by ESO.") : null, danger: p.enabled, okText: action });
+    body: p.enabled ? eso(T("A disabled secret cannot be read by ESO."), T("A disabled secret cannot be read until it is enabled again.")) : null, danger: p.enabled, okText: action });
   if (!r) return;
   try {
     await api("PATCH", vpath(`/secrets/${enc(p.name)}`), { enabled: !p.enabled }, r);
@@ -413,7 +466,8 @@ async function toggleEnabled(p) {
 
 async function deleteOne(name) {
   const r = await confirmDialog({ title: T`Delete: ${name}`, danger: true, okText: T("Delete"), require: isProd() ? null : name,
-    body: T("The secret is soft-deleted and can be recovered from the Deleted tab. ExternalSecrets are affected on their next sync.") });
+    body: eso(T("The secret is soft-deleted and can be recovered from the Deleted tab. ExternalSecrets are affected on their next sync."),
+      T("Secrets are soft-deleted and can be recovered from the Deleted tab.")) });
   if (!r) return;
   try {
     await api("DELETE", vpath(`/secrets/${enc(name)}`), undefined, r);
@@ -446,7 +500,7 @@ async function newVersion(p) {
       isProd() ? h("div", { class: "note err" }, T`PROD vault: ${S.vault.name}`) : null,
       h("label", { class: "f" }, T("New value")), ...ed.el,
       h("label", { class: "f" }, "Content-Type"), ct,
-      h("div", { class: "note" }, T("Pods see the new value after the ESO sync and a rollout (deployments with the Reloader annotation restart automatically).")),
+      S.features.external_secrets ? h("div", { class: "note" }, T("Pods see the new value after the ESO sync and a rollout (deployments with the Reloader annotation restart automatically).")) : null,
       h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(null) }, T("Cancel")),
         h("button", { class: "btn primary", onclick: () => {
           if (!ed.value) return toast(T("The value cannot be empty."), true);
@@ -474,18 +528,18 @@ async function newSecret() {
   const deletedNames = new Set(S.deleted.map((d) => d.name));
   const existing = new Set(S.data.secrets.map((s) => s.name));
   const naming = S.data.naming;
-  const owners = S.data.presets.filter((p) => p.kind !== "other"); // what a secret can belong to: an app's env or a group
+  const owners = S.data.presets.filter((p) => p.kind === "app" || p.kind === "platform"); // what a secret can belong to: an app's env or a group
   let compareApps = [];
-  try { compareApps = await api("GET", "/api/compare/apps"); } catch { compareApps = []; }
+  if (naming) { try { compareApps = await api("GET", "/api/compare/apps"); } catch { compareApps = []; } }
   const scopesFor = (o) => {
-    const set = new Set(S.data.secrets.filter((s) => s.eso.kind === o?.kind && s.eso.prefix === o.id).map((s) => s.eso.scope));
-    const shared = o?.kind === "platform" ? [] : [naming.shared_scope];
+    const set = new Set(S.data.secrets.filter((s) => o && s.eso.kind === o.kind && s.eso.prefix === o.id).map((s) => s.eso.scope));
+    const shared = o?.kind === "platform" || !naming ? [] : [naming.shared_scope];
     return [...shared, ...[...set].filter((s) => !shared.includes(s)).sort()];
   };
   const ed = valueEditor();
 
   const res = await modal((box, close) => {
-    const mode = h("select", {}, h("option", { value: "eso" }, T("ESO naming convention")), h("option", { value: "raw" }, T("Enter the full name")));
+    const mode = h("select", {}, naming ? h("option", { value: "eso" }, T("ESO naming convention")) : null, h("option", { value: "raw" }, T("Enter the full name")));
     const prefix = h("select", {}, owners.map((o) => h("option", { value: presetKey(o) }, o.label === o.id ? o.id : `${o.id} (${o.label})`)));
     const first = owners.find((o) => presetKey(o) === S.preset) || owners.find((o) => o.kind === "app") || owners[0];
     if (first) prefix.value = presetKey(first);
@@ -505,7 +559,7 @@ async function newSecret() {
       T("To create this secret in every environment of the app at once, map the app's vaults in Settings. "),
       h("button", { class: "btn sm", type: "button", onclick: () => { close(null); openSettings(); } }, T("⚙ Settings")));
     const esoFields = h("div", {},
-      h("label", { class: "f" }, [T("App-env"), ...naming.groups.map((g) => g.prefix)].join(" / ")), prefix,
+      h("label", { class: "f" }, [T("App-env"), ...(naming?.groups || []).map((g) => g.prefix)].join(" / ")), prefix,
       h("label", { class: "f" }, "Scope"), scope, scopeManual,
       h("label", { class: "f" }, T("Config path / key")), key,
       envFields, mapHint);
@@ -599,7 +653,7 @@ async function newSecret() {
 
     add(box, h("h3", {}, T("New secret")),
       isProd() ? h("div", { class: "note err" }, T`PROD vault: ${S.vault.name}`) : null,
-      h("label", { class: "f" }, T("Mode")), mode, esoFields, rawFields, preview, notes,
+      naming ? [h("label", { class: "f" }, T("Mode")), mode] : null, esoFields, rawFields, preview, notes,
       commonValue,
       h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(null) }, T("Cancel")),
         h("button", { class: "btn primary", onclick: async () => {
@@ -631,7 +685,7 @@ async function newSecret() {
           }
           close({ targets, exists: targets.some((t) => t.vault === S.vault.name && existing.has(t.name)) });
         } }, T("Save"))));
-    setTimeout(() => key.focus());
+    setTimeout(() => (naming ? key : raw).focus());
   });
   if (!res) return;
   const targets = res.targets;
@@ -697,8 +751,10 @@ async function loadEso(name, box, refresh = false) {
   let r;
   try { r = await api("GET", vpath(`/externalsecrets?name=${enc(name)}${refresh ? "&refresh=true" : ""}`)); }
   catch (e) { box.replaceChildren(h("div", { class: "note err" }, e.message)); return; }
+  if (!r.contexts.length) S.noCluster.add(S.vault.name); // nothing to offer for this vault until ↻ Refresh
+  else S.noCluster.delete(S.vault.name);
   if (!r.items.length) {
-    box.replaceChildren(h("div", { class: "note" }, M(r.detail) || T`No matching ExternalSecret (${r.contexts.join(", ")}).`),
+    box.replaceChildren(h("div", { class: "muted small" }, M(r.detail) || T`No matching ExternalSecret (${r.contexts.join(", ")}).`),
       h("button", { class: "btn sm", onclick: () => loadEso(name, box, true) }, T("Rediscover contexts")));
     return;
   }
@@ -931,6 +987,7 @@ $("#regex").addEventListener("change", (e) => { S.regex = e.target.checked; rend
 $("#status-filter").addEventListener("change", (e) => { S.status = e.target.value; render(); });
 $("#btn-refresh").addEventListener("click", async () => { S.deleted = null; await loadSecrets(true); toast(T("Metadata refreshed.")); });
 $("#btn-new").addEventListener("click", newSecret);
+$("#save-filter").addEventListener("click", saveFilter);
 $("#bulk-clear").addEventListener("click", () => { S.selected.clear(); render(); });
 document.querySelectorAll("[data-bulk]").forEach((b) => b.addEventListener("click", () => bulk(b.dataset.bulk)));
 document.querySelectorAll(".tab[data-view]").forEach((t) => t.addEventListener("click", () => {
@@ -953,6 +1010,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !$("#modal-root").children.length && S.open) closeDrawer();
 });
 
+api("GET", "/api/features").then((f) => { if (!S.data) { S.features = f; showVault(); } }).catch((e) => toast(e.message, true));
 loadSubs();
 
 // ---- settings ---------------------------------------------------------------
@@ -1045,8 +1103,8 @@ function namingSection(st, changed, rerender) {
   };
   preview();
 
-  return h("section", { class: "set-section", id: "set-naming" },
-    h("h3", {}, T("Secret names")),
+  return h("div", { id: "set-naming" },
+    h("h4", {}, T("Secret names")),
     h("p", { class: "muted" }, T("How an app's secret names are laid out. An empty field keeps the default shown in it. New names are always built from the template, and a name that would not read back as the same parts is refused.")),
     field(T("Template"), n.template, def.template, (v) => set({ template: v }), T("with {app}, {env}, {scope} and {key}")),
     field(T("Regex (optional)"), n.regex, "(?P<app>…)-(?P<env>…)--(?P<scope>…)--(?P<key>…)", (v) => set({ regex: v }),
@@ -1119,7 +1177,25 @@ function renderSettings() {
   const vaultList = (key, placeholder) => h("textarea", { rows: 4, placeholder, spellcheck: "false",
     oninput: (e) => { d[key] = lines(e.target.value); changed(); } }, d[key].join("\n"));
 
-  view.replaceChildren(
+  // ---- filters
+  const filters = d.filters || [];
+  const filterRow = (f, i) => h("div", { class: "set-row" },
+    h("input", { type: "text", class: "vault-in filter-match", value: f.match, placeholder: "abc-def*", "aria-label": T("Pattern"), spellcheck: "false",
+      oninput: (e) => { f.match = e.target.value.trim(); changed(); } }),
+    h("span", { class: "muted" }, "→"),
+    h("input", { type: "text", class: "env-in wide filter-label", value: f.label || "", placeholder: T("shown as (optional)"), "aria-label": T("Shown as (optional)"),
+      oninput: (e) => { f.label = e.target.value; changed(); } }),
+    h("button", { class: "btn ghost sm", title: T("Move up"), disabled: i === 0,
+      onclick: () => { [filters[i - 1], filters[i]] = [filters[i], filters[i - 1]]; rerender(); } }, "↑"),
+    h("button", { class: "btn ghost sm", title: T("Remove"), onclick: () => { filters.splice(i, 1); d.filters = filters; rerender(); } }, "✕"));
+
+  // ---- what is on
+  const on = { naming: d.use_naming ?? true, es: d.external_secrets ?? true };
+  const toggle = (key, value, text) => h("label", { class: "check set-toggle" },
+    h("input", { type: "checkbox", checked: value, onchange: (e) => { d[key] = e.target.checked; rerender(); } }), text);
+
+  view.replaceChildren();
+  add(view,
     h("div", { class: "vault-head" },
       h("div", { class: "vault-id" }, h("h2", {}, T("Settings")),
         h("div", { class: "muted small mono" }, st.file || T("read-only"))),
@@ -1129,29 +1205,43 @@ function renderSettings() {
     legacy,
     vaultOptions(),
 
-    h("section", { class: "set-section" },
-      h("h3", {}, T("Apps")),
-      h("p", { class: "muted" }, T("Which vault each environment of an app uses. Secrets named "),
-        h("code", {}, st.config.naming?.template || "<app>-<env>--…"), T(" belong to that environment. The order of the environments is the column order of the comparison. This mapping turns on "),
-        h("b", {}, T("Compare envs")), T(" and creating a secret in several environments at once.")),
-      d.apps.map(appCard),
-      h("div", { class: "set-row" },
-        h("button", { class: "btn", onclick: () => { d.apps.push({ app: "", envs: [{ env: "test", vault: "" }, { env: "prod", vault: "" }] }); rerender(); } }, T("+ App")),
-        h("span", { class: "muted small" }, T("Prefixes: ")), preview)),
+    h("section", { class: "set-section", id: "set-filters" },
+      h("h3", {}, T("Filters")),
+      h("p", { class: "muted" }, T("Buttons above the list for the secrets you look at often. * stands for any text: abc-def* lists the names that start with abc-def. The name you give is only shown here; the secrets in the vault keep theirs.")),
+      filters.map(filterRow),
+      h("button", { class: "btn sm", onclick: () => { d.filters = [...filters, { match: "", label: "" }]; rerender(); } }, T("+ Filter"))),
 
-    h("section", { class: "set-section" },
+    h("section", { class: "set-section", id: "set-kubernetes" },
+      h("h3", {}, "Kubernetes"),
+      h("p", { class: "muted" }, T("If the External Secrets Operator copies your secrets into a cluster, kvm can find the ExternalSecrets that read a secret and sync them at once. It needs kubectl, and nothing is shown where there is none.")),
+      toggle("external_secrets", on.es, T("Show ExternalSecrets and force-sync")),
+      on.es ? [
+        h("h4", {}, T("Kube contexts")),
+        h("p", { class: "muted" }, T("Which cluster reads a vault, for finding and syncing ExternalSecrets. Without an entry kvm looks for clusters whose ClusterSecretStore points at the vault.")),
+        ctxEntries.map(ctxRow),
+        h("button", { class: "btn sm", onclick: () => { ctxEntries.push(["", ""]); d.kube_contexts = Object.fromEntries(ctxEntries); rerender(); } }, "+ Context")] : null),
+
+    h("section", { class: "set-section", id: "set-layout" },
+      h("h3", {}, T("Name layout")),
+      h("p", { class: "muted" }, T("If your secret names follow a layout such as <app>-<env>--<scope>--<key>, kvm can read it: a button per app and environment, a scope column, names built from their parts, environments compared side by side, and which value overrides which. Turned off, kvm shows the names as they are; what you enter here is kept.")),
+      toggle("use_naming", on.naming, T("My secret names follow a layout")),
+      on.naming ? [
+        h("h4", {}, T("Apps")),
+        h("p", { class: "muted" }, T("Which vault each environment of an app uses. Secrets named "),
+          h("code", {}, st.config.naming?.template || "<app>-<env>--…"), T(" belong to that environment. The order of the environments is the column order of the comparison. This mapping turns on "),
+          h("b", {}, T("Compare envs")), T(" and creating a secret in several environments at once.")),
+        d.apps.map(appCard),
+        h("div", { class: "set-row" },
+          h("button", { class: "btn", onclick: () => { d.apps.push({ app: "", envs: [{ env: "test", vault: "" }, { env: "prod", vault: "" }] }); rerender(); } }, T("+ App")),
+          h("span", { class: "muted small" }, T("Prefixes: ")), preview),
+        namingSection(st, changed, rerender)] : null),
+
+    h("section", { class: "set-section", id: "set-prod" },
       h("h3", {}, T("Production guard")),
       h("p", { class: "muted" }, T("Writing to a production vault asks you to type its name. kvm guesses it from the vault's name and secrets; these lists settle it. One vault per line.")),
       h("div", { class: "set-cols" },
         h("label", {}, h("span", { class: "f" }, T("Always production")), vaultList("prod_vaults", "kv-shop-prod-01")),
         h("label", {}, h("span", { class: "f" }, T("Never production")), vaultList("non_prod_vaults", "kv-shop-test-01")))),
-
-    h("section", { class: "set-section" },
-      h("h3", {}, T("Kube contexts")),
-      h("p", { class: "muted" }, T("Which cluster reads a vault, for finding and syncing ExternalSecrets. Without an entry kvm looks for clusters whose ClusterSecretStore points at the vault.")),
-      ctxEntries.map(ctxRow),
-      h("button", { class: "btn sm", onclick: () => { ctxEntries.push(["", ""]); d.kube_contexts = Object.fromEntries(ctxEntries); rerender(); } }, "+ Context")),
-    namingSection(st, changed, rerender),
   );
   changed();
 }
@@ -1159,7 +1249,8 @@ function renderSettings() {
 async function importLegacy() {
   try {
     const r = await api("GET", "/api/settings/legacy");
-    S.set.draft = { ...r.config, naming: S.set.draft.naming }; // the earlier tools had no naming settings
+    const { naming, filters, external_secrets } = S.set.draft; // the earlier tools had none of these
+    S.set.draft = { ...r.config, naming, filters, external_secrets };
     renderSettings();
     toast(T("Earlier settings imported. Review them and press Save."));
   } catch (e) { toast(e.message, true); }
@@ -1169,12 +1260,14 @@ async function saveSettings() {
   const d = S.set.draft;
   const body = { ...d, apps: d.apps.map((a) => ({ ...a, envs: a.envs.filter((e) => e.env || e.vault) })),
     kube_contexts: Object.fromEntries(Object.entries(d.kube_contexts).filter(([v, c]) => v || c)),
+    filters: d.filters && d.filters.filter((f) => f.match || f.label),
     naming: d.naming && { ...d.naming, groups: d.naming.groups && d.naming.groups.filter((g) => g.prefix || g.label) } };
   try {
     const st = await api("PUT", "/api/settings", { sha: S.set.sha, config: body });
     S.set = { ...st, saved: clone(st.config), draft: clone(st.config) };
     S.cmpApps = []; // the comparison and the create dialog read the new mapping
-    if (S.vault) loadSecrets(false); // and the list the new naming
+    S.features = await api("GET", "/api/features");
+    if (S.vault) loadSecrets(false); else showVault(); // and the list the new naming
     renderSettings();
     toast(T("Settings saved."));
   } catch (e) { toast(e.message, true); }

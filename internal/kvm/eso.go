@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/ruchany13/kube-palamar/internal/core/eso"
+	"github.com/ruchany13/kube-palamar/internal/core/shared"
 )
 
 var (
@@ -22,13 +23,37 @@ func sp(s string) *string { return &s }
 
 // Preset is a filter chip derived from the names in a vault.
 type Preset struct {
-	Kind  string  `json:"kind"` // app, platform (a group) or other
+	Kind  string  `json:"kind"` // filter (of the settings), app, platform (a group) or other
 	ID    string  `json:"id"`
 	Label string  `json:"label"`
 	App   string  `json:"app,omitempty"`
 	Env   string  `json:"env,omitempty"`
 	Regex *string `json:"regex"` // nil: the page compares kind, app and env
 	Count int     `json:"count"`
+}
+
+// FilterPresets are the filters of the settings that match a name of the vault, in the settings' order.
+func FilterPresets(filters []shared.Filter, names []string) []Preset {
+	out := []Preset{}
+	for _, f := range filters {
+		re, err := regexp.Compile("(?i)" + f.Regex())
+		if err != nil {
+			continue
+		}
+		p := Preset{Kind: "filter", ID: f.Match, Label: f.Label, Regex: sp(f.Regex())}
+		if p.Label == "" {
+			p.Label = f.Match
+		}
+		for _, n := range names {
+			if re.MatchString(n) {
+				p.Count++
+			}
+		}
+		if p.Count > 0 {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // DiscoverPresets derives filter presets from the secret names actually present in a vault.

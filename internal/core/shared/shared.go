@@ -17,7 +17,7 @@
 //	        prod: true
 //	    pgp: {services: [{role: orders}]}
 //	naming:    {template: "{app}-{env}--{scope}--{key}", shared_scope: common, ...} (see eso.Naming)
-//	keyvault:  {prod_vaults: [], non_prod_vaults: [], kube_contexts: {}}
+//	keyvault:  {prod_vaults: [], non_prod_vaults: [], kube_contexts: {}, use_naming: true, external_secrets: true, filters: []}
 //	helmfile:  {file: ~/src/infra/helmfile.yaml.gotmpl}
 //	pgp:       {key_vault: true, servers: {...}, server_roles: {...}, layouts: {...}} (see pgp.go)
 //
@@ -160,8 +160,9 @@ func (ps Products) Find(name string) (Product, bool) {
 	return Product{}, false
 }
 
-// Keyvault holds kvm's production guards and vault -> kube context overrides.
+// Keyvault holds kvm's production guards, vault -> kube context overrides, and what kvm shows.
 type Keyvault struct {
+	Features      `yaml:",inline"`
 	ProdVaults    []string          `yaml:"prod_vaults,omitempty" json:"prod_vaults"`
 	NonProdVaults []string          `yaml:"non_prod_vaults,omitempty" json:"non_prod_vaults"`
 	KubeContexts  map[string]string `yaml:"kube_contexts,omitempty" json:"kube_contexts"`
@@ -299,6 +300,9 @@ func (c Config) Validate() error {
 			return invalid("Kube contexts: %q -> %q is not a vault -> kube context pair.", v, ctx)
 		}
 	}
+	if err := ValidateFilters(c.Keyvault.Filters); err != nil {
+		return err
+	}
 	if strings.ContainsAny(c.Helmfile.File, "\n\r") {
 		return invalid("helmfile.file must be one line.")
 	}
@@ -349,7 +353,8 @@ const header = `# palamar shared settings: products, environments, vaults, kube 
 `
 
 // Save validates c and writes it, unless the file changed since base. Port and hosts are kept from the file,
-// and so is naming when c has none: a page that does not edit it cannot remove it (an empty one does).
+// and so are naming and kvm's features when c has none: a page that does not edit them cannot remove them (an
+// empty one does). A new file says whether kvm reads names by the naming settings.
 func (s *Store) Save(c Config, base string) error {
 	var cur Config
 	if _, err := config.LoadFile(s.live.Path, &cur); err == nil {
@@ -357,6 +362,10 @@ func (s *Store) Save(c Config, base string) error {
 		if c.Naming == nil {
 			c.Naming = cur.Naming
 		}
+		c.Keyvault.Features = c.Keyvault.Features.Or(cur.Keyvault.Features)
+	}
+	if !s.live.Exists() {
+		c.Keyvault.Features = c.Keyvault.Features.Or(Simple())
 	}
 	if err := c.Validate(); err != nil {
 		return err
@@ -404,6 +413,7 @@ func Clone(c Config) Config {
 		}
 		out.Products = append(out.Products, np)
 	}
+	out.Keyvault.Features = c.Keyvault.Features.Clone()
 	out.Keyvault.ProdVaults = append([]string(nil), c.Keyvault.ProdVaults...)
 	out.Keyvault.NonProdVaults = append([]string(nil), c.Keyvault.NonProdVaults...)
 	out.Keyvault.KubeContexts = map[string]string{}

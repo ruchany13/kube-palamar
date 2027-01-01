@@ -10,6 +10,7 @@ import (
 
 	"github.com/ruchany13/kube-palamar/internal/core/config"
 	"github.com/ruchany13/kube-palamar/internal/core/eso"
+	"github.com/ruchany13/kube-palamar/internal/core/shared"
 )
 
 // EnvVault maps one env of an app to its vault.
@@ -58,13 +59,14 @@ func (a Apps) Find(name string) ([]EnvVault, bool) {
 // Config is ~/.config/palamar/kvm.yaml. Everything is optional: subscriptions, vaults and the kube
 // contexts reading a vault are discovered.
 type Config struct {
-	Port          int               `yaml:"port"`
-	Hosts         []string          `yaml:"hosts"`
-	ProdVaults    []string          `yaml:"prod_vaults"`     // always require prod confirmation
-	NonProdVaults []string          `yaml:"non_prod_vaults"` // only confirmed non-production vaults
-	KubeContexts  map[string]string `yaml:"kube_contexts"`   // vault -> context; skips ClusterSecretStore discovery
-	Apps          Apps              `yaml:"apps"`            // env comparison: app -> env -> vault
-	Naming        *eso.Naming       `yaml:"naming"`          // how secret names are read; nil: the defaults
+	Port            int               `yaml:"port"`
+	Hosts           []string          `yaml:"hosts"`
+	ProdVaults      []string          `yaml:"prod_vaults"`     // always require prod confirmation
+	NonProdVaults   []string          `yaml:"non_prod_vaults"` // only confirmed non-production vaults
+	KubeContexts    map[string]string `yaml:"kube_contexts"`   // vault -> context; skips ClusterSecretStore discovery
+	Apps            Apps              `yaml:"apps"`            // env comparison: app -> env -> vault
+	shared.Features `yaml:",inline"`  // what kvm shows
+	Naming          *eso.Naming       `yaml:"naming"` // how secret names are read; nil: the defaults
 }
 
 func contains(list []string, s string) bool {
@@ -87,13 +89,13 @@ type LiveConfig struct {
 
 func NewLiveConfig(path string) *LiveConfig { return &LiveConfig{Path: path} }
 
-// Get returns the current config; on a read error the last good config is kept.
+// Get returns the current config; on a read error the last good config is kept. Without a file kvm is simple.
 func (l *LiveConfig) Get() Config {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	info, err := os.Stat(l.Path)
 	if err != nil {
-		l.cfg, l.mod, l.size = Config{}, time.Time{}, 0
+		l.cfg, l.mod, l.size = Config{Features: shared.Simple()}, time.Time{}, 0
 		return l.cfg
 	}
 	if info.ModTime().Equal(l.mod) && info.Size() == l.size {

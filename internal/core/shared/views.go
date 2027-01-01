@@ -28,6 +28,7 @@ type KVMView struct {
 	NonProdVaults []string
 	KubeContexts  map[string]string
 	Naming        *eso.Naming // nil: no section; ApplyKVM then leaves the file's alone
+	Features      Features    // the same for what is nil in it
 }
 
 // envContexts maps a vault to the kube context of its environments when they agree on exactly one.
@@ -70,7 +71,7 @@ func (c Config) prodEnvVaults() []string {
 // environments name one kube context gets it (a vault read from several is left to kvm's discovery).
 func (c Config) KVM() KVMView {
 	v := KVMView{ProdVaults: append([]string{}, c.Keyvault.ProdVaults...), KubeContexts: c.envContexts(),
-		Naming: c.Naming.Clone()}
+		Naming: c.Naming.Clone(), Features: c.Keyvault.Features.Clone()}
 	for _, p := range c.Products {
 		app := KVMApp{Name: p.Name}
 		for _, e := range p.Envs {
@@ -105,6 +106,7 @@ func (c *Config) ApplyKVM(v KVMView) {
 	if v.Naming != nil {
 		c.Naming = v.Naming.Clone()
 	}
+	c.Keyvault.Features = v.Features.Or(c.Keyvault.Features)
 	want := map[string]map[string]string{}
 	for _, a := range v.Apps {
 		want[a.Name] = map[string]string{}
@@ -257,5 +259,6 @@ func ImportLegacy(path string) (Config, bool, error) {
 		return Config{}, true, invalid("%v", err)
 	}
 	c.Port, c.Hosts = 0, nil
+	c.Keyvault.Features = c.Keyvault.Features.Or(Features{UseNaming: Bool(true)}) // those tools had nothing else
 	return c, found, nil
 }

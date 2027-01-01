@@ -43,8 +43,13 @@ products:
 #     - {prefix: platform, label: Infra}
 #   k8s_secrets: {shared: shared-secrets, service: "{scope}-secrets"}   # shown in kvm; {app}, {env}, {scope}
 
-# kvm extras the environments do not already say (all optional).
+# What kvm shows, and what the environments above do not already say (all optional).
 # keyvault:
+#   use_naming: true          # read secret names by the layout above; false is a plain list (docs/kvm.md)
+#   external_secrets: true    # find and sync ExternalSecrets with kubectl
+#   filters:                  # buttons above the list; * stands for any text
+#     - {match: "platform--*", label: Infra}
+#     - {match: "abc-def*"}
 #   prod_vaults: [kv-platform-prod-01]
 #   non_prod_vaults: [kv-shop-sandbox-01]
 #   kube_contexts: {kv-platform-prod-01: platform-prod}

@@ -17,10 +17,10 @@ görün. `diff` ve `apply`'ı tek bir release için ya da birden fazlası için 
 canlı izleyin. Cluster'da gerçekte kurulu olanı helmfile'ın istediğiyle yan yana gösterir, böylece drift
 hemen göze çarpar. Yeni chart versiyonlarını bulur ve onay verdiğinizde helmfile'ınıza yazar.
 
-**kvm (Key Vault Manager).** External Secrets Operator isim kuralına uyan Azure Key Vault secret'ları için
-daha rahat bir pencere. Arama, ekleme, güncelleme, disable, silme, geri alma ve purge; tek tek ya da toplu.
-Hangi secret'ın test, stage ve prod'da olduğunu karşılaştırır, bir secret'ı okuyan ExternalSecret'ları
-bulup hemen senkronize olmaya zorlar.
+**kvm (Key Vault Manager).** Azure Key Vault için daha rahat bir arayüz. Secret'ları tek tek ya da toplu olarak arar,
+ekler, günceller, devre dışı bırakır, siler, geri yükler; kendi filtrelerinizi kaydedebilirsiniz. Secret adlarınız belli
+bir düzen izliyorsa kvm bunu okur, hangi secret'ın test, stage ve prod'da olduğunu karşılaştırır. External Secrets
+Operator kullanıyorsanız bir secret'ı okuyan ExternalSecret'ları bulup hemen sync eder.
 
 **pgp (PG Provision Manager).** Birden çok ürün ve sunucu üzerinde her servisin (hücre ya da
 tenant'lara bölünmüş servislerde her instance'ın) PostgreSQL rolünü ve veritabanını, sunucu başına izleme

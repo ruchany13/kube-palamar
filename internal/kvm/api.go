@@ -110,11 +110,25 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 
 	// A hand-written naming section that is wrong stops what depends on it, with the reason.
 	naming := func() (eso.Convention, error) {
+		if !cfg().NamingOn() {
+			return eso.Convention{}, server.Conflict("The name layout is turned off in kvm's settings, so names have no app, environment or scope. Turn it on there to use this.")
+		}
 		conv, err := cfg().Naming.Resolve()
 		if err != nil {
 			return conv, invalid("%v", err)
 		}
 		return conv, nil
+	}
+
+	// ExternalSecrets are an extra: without kubectl, or turned off, the page does not offer them.
+	external := func() error {
+		if !cfg().ExternalSecretsOn() {
+			return server.Conflict("ExternalSecrets are turned off in kvm's settings.")
+		}
+		if kube == nil || !kube.Available() {
+			return server.Errf(http.StatusServiceUnavailable, "kubectl not found.")
+		}
+		return nil
 	}
 
 	mux := http.NewServeMux()
@@ -132,9 +146,13 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 	// ---- secrets ---------------------------------------------------------
 	h("GET /api/vaults/{vault}/secrets", func(r *http.Request) (any, error) {
 		vault := r.PathValue("vault")
-		conv, err := naming()
-		if err != nil {
-			return nil, err
+		named := cfg().NamingOn()
+		var conv eso.Convention
+		if named {
+			var err error
+			if conv, err = naming(); err != nil {
+				return nil, err
+			}
 		}
 		at, items, err := backend.ListSecrets(vault, r.URL.Query().Get("refresh") == "true")
 		if err != nil {
@@ -150,10 +168,18 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 			names[i] = s.Name
 			rows[i] = map[string]any{"name": s.Name, "version": s.Version, "enabled": s.Enabled, "created_on": s.CreatedOn,
 				"updated_on": s.UpdatedOn, "expires_on": s.ExpiresOn, "not_before": s.NotBefore, "content_type": s.ContentType,
-				"tags": s.Tags, "managed": s.Managed, "eso": conv.Parse(s.Name)}
+				"tags": s.Tags, "managed": s.Managed, "eso": nil}
+			if named {
+				rows[i]["eso"] = conv.Parse(s.Name)
+			}
 		}
-		return map[string]any{"vault": backend.VaultInfo(vault), "fetched_at": at, "prod": prod,
-			"naming": conv, "presets": DiscoverPresets(conv, names), "secrets": rows}, nil
+		out := map[string]any{"vault": backend.VaultInfo(vault), "fetched_at": at, "prod": prod, "naming": nil,
+			"external_secrets": external() == nil, "presets": FilterPresets(cfg().Filters, names), "secrets": rows}
+		if named {
+			out["naming"] = conv
+			out["presets"] = append(FilterPresets(cfg().Filters, names), DiscoverPresets(conv, names)...)
+		}
+		return out, nil
 	})
 	// Only the mutation guard classification; never secret values.
 	h("GET /api/vaults/{vault}/write-status", func(r *http.Request) (any, error) {
@@ -163,6 +189,11 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 			return nil, err
 		}
 		return map[string]any{"vault": vault, "prod": prod}, nil
+	})
+
+	// What the page offers before a vault is opened.
+	h("GET /api/features", func(*http.Request) (any, error) {
+		return map[string]any{"naming": cfg().NamingOn(), "external_secrets": external() == nil}, nil
 	})
 
 	// ---- settings ----------------------------------------------------------
@@ -276,10 +307,6 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 		if err := checkName(name); err != nil {
 			return nil, err
 		}
-		conv, err := naming()
-		if err != nil {
-			return nil, err
-		}
 		props, err := backend.GetSecretProps(vault, name)
 		if err != nil {
 			return nil, err
@@ -288,8 +315,15 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"props": props, "versions": versions, "eso": conv.Parse(name),
-			"related": Related(conv, name, backend.CachedNames(vault))}, nil
+		out := map[string]any{"props": props, "versions": versions, "eso": nil, "related": nil}
+		if cfg().NamingOn() {
+			conv, err := naming()
+			if err != nil {
+				return nil, err
+			}
+			out["eso"], out["related"] = conv.Parse(name), Related(conv, name, backend.CachedNames(vault))
+		}
+		return out, nil
 	})
 	h("GET /api/vaults/{vault}/secrets/{name}/value", func(r *http.Request) (any, error) {
 		vault, name := r.PathValue("vault"), r.PathValue("name")
@@ -477,8 +511,8 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 		if err := checkName(name); err != nil {
 			return nil, err
 		}
-		if kube == nil || !kube.Available() {
-			return nil, server.Errf(http.StatusServiceUnavailable, "kubectl not found.")
+		if err := external(); err != nil {
+			return nil, err
 		}
 		contexts, err := kube.ContextsFor(backend.VaultInfo(vault).URI, vault, r.URL.Query().Get("refresh") == "true")
 		if err != nil {
@@ -510,8 +544,8 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 		if err := guard(r, vault); err != nil {
 			return nil, err
 		}
-		if kube == nil || !kube.Available() {
-			return nil, server.Errf(http.StatusServiceUnavailable, "kubectl not found.")
+		if err := external(); err != nil {
+			return nil, err
 		}
 		contexts, err := kube.ContextsFor(backend.VaultInfo(vault).URI, vault, false)
 		if err != nil {

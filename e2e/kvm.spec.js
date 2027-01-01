@@ -128,3 +128,77 @@ test("the naming settings change how names are read and built", async ({ page })
   await page.locator("#btn-settings").click();
   await expect(chips).toContainText("Infra");
 });
+
+test("without the name layout kvm is a plain view with filters of one's own", async ({ page }) => {
+  await openVault(page, "kv-demo-test-01");
+  const settings = page.locator("#settings-view");
+  const layout = page.getByLabel("My secret names follow a layout");
+  const save = settings.getByRole("button", { name: "Save" });
+  const rows = page.locator("#secret-table tbody tr");
+  const modal = page.locator("#modal-root .modal");
+
+  await page.locator("#btn-settings").click();
+  await expect(page.locator("#set-naming")).toBeVisible();
+  await layout.uncheck();
+  await expect(page.locator("#set-naming")).toHaveCount(0);
+  await save.click();
+  await toast(page, "Settings saved.");
+  await page.locator("#btn-settings").click();
+
+  // Everything is listed at once, and nothing speaks of scopes.
+  await expect(rows.filter({ hasText: "BillingServiceUrl" })).toBeVisible();
+  await expect(page.locator("#btn-compare")).toBeHidden();
+  await expect(page.locator("th.scope")).toBeHidden();
+  await expect(page.locator("#vault-view")).not.toContainText("non-standard");
+  await rows.filter({ hasText: "shop-test--api--Stripe--ApiKey" }).click();
+  const drawer = page.locator("#drawer");
+  await expect(drawer).toContainText("Content-Type");
+  await expect(drawer).not.toContainText("App-env");
+  await drawer.getByRole("button", { name: "Find ExternalSecrets" }).click();
+  await expect(drawer).toContainText("demo-test/shop-test/shop-api");
+  await drawer.getByTitle("Close").click();
+
+  await page.locator("#btn-new").click();
+  await expect(modal.getByPlaceholder("full secret name")).toBeVisible();
+  await expect(modal.locator("select:visible")).toHaveCount(0);
+  await modal.getByRole("button", { name: "Cancel" }).click();
+
+  // A search becomes a filter with a name of its own.
+  await page.locator("#search").fill("mail-*");
+  await expect(rows).toHaveCount(3);
+  await page.locator("#save-filter").click();
+  await modal.locator("input").fill("Mail server");
+  await modal.getByRole("button", { name: "Save" }).click();
+  const chip = page.locator("#presets").getByRole("button", { name: /Mail server/ });
+  await expect(chip).toHaveClass(/active/);
+  await expect(chip).toContainText("3");
+  await expect(rows).toHaveCount(3);
+
+  // The filter stays when the layout is turned on again, and so do the apps.
+  await page.locator("#btn-settings").click();
+  await layout.check();
+  await expect(page.locator("#set-layout .app-in")).toHaveValue("shop");
+  await save.click();
+  await expect(save).toBeDisabled();
+  await page.locator("#btn-settings").click();
+  await expect(page.locator("#presets")).toContainText("Infra");
+  await expect(chip).toBeVisible();
+  await expect(page.locator("#btn-compare")).toBeVisible();
+
+  // ExternalSecrets can be turned off on their own.
+  await page.locator("#btn-settings").click();
+  await page.getByLabel("Show ExternalSecrets and force-sync").uncheck();
+  await page.locator("#set-filters").getByTitle("Remove").click();
+  await save.click();
+  await expect(save).toBeDisabled();
+  await page.locator("#btn-settings").click();
+  await expect(chip).toHaveCount(0);
+  await page.locator("#search").fill("Redis");
+  await rows.first().click();
+  await expect(drawer).toContainText("App-env");
+  await expect(drawer.getByRole("button", { name: "Find ExternalSecrets" })).toHaveCount(0);
+  await page.locator("#btn-settings").click();
+  await page.getByLabel("Show ExternalSecrets and force-sync").check();
+  await save.click();
+  await expect(save).toBeDisabled();
+});
