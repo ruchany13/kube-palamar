@@ -28,6 +28,8 @@ subscriptions:
           # Names without a layout, as many vaults have them.
           - {name: mail-smtp-host, value: smtp.example.internal, age_days: 300}
           - {name: mail-smtp-port, value: "587", age_days: 300}
+          - {name: mail-smtp-tls, value: "true", age_days: 300}
+          - {name: mail-reply-to, value: help@example.internal, age_days: 45}
           - {name: mail-sender, value: shop@example.internal, age_days: 45}
           - {name: BillingServiceUrl, value: "https://billing.example.internal", content_type: text/plain, age_days: 700}
           - {name: reports-storage-url, value: "https://reports.example.internal", age_days: 15}

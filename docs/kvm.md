@@ -68,7 +68,8 @@ still asks before it deletes a secret for good. Only kvm is affected.
 
 ## Filter buttons
 
-kvm looks at the beginnings your secret names share and makes a button for each, such as **mail** for `mail-host` and
+kvm looks at the beginnings many of your secret names share (at least 5 secrets and 5% of the vault) and makes up to
+eight buttons, such as **mail** for `mail-host` and
 `mail-port`. Press ✎ on a button to give it another name or to hide it. The secrets in the vault keep their names.
 
 For a button of your own, search for something and press **☆ Save as filter**. In Settings you can add one by
