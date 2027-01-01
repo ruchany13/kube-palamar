@@ -134,15 +134,15 @@ The comparison needs to know each environment's vault, which is what Settings is
 
 ### Your own names
 
-If your team builds its names differently, press **Show kvm how your names are built…** in Settings. kvm takes a name from
-the open vault and asks what each part is: app, environment, service or key. You can pick or type another name. Below it
+If the names of an app are built differently, press **Change…** next to the app in Settings. kvm takes a name from the
+open vault and asks what each part is: app, environment, service or key. You can pick or type another name. Below it
 you see how kvm would then read names of that vault.
 
 The environment and the service may be missing, as in `shop--Key`. Without an environment in the names, kvm takes it from
 the vault, so two environments of an app cannot share one. If a choice is not clear, kvm says why and does not save it.
 
-Each app can have names of its own: choose **Only** that app or every app. In the list of apps, **Change…** opens the same
-question for one app, and kvm asks it by itself when you add an app whose names it cannot read yet. Until you answer, the
+Each app can have names of its own: choose **Only** that app or every app. kvm asks
+by itself when you add an app whose names it cannot read yet. Until you answer, the
 app gets a filter button for the names that start with its name.
 
 kvm keeps the answer in the `naming:` section of `palamar.yaml` (or `kvm.yaml`), which you can also write by hand:

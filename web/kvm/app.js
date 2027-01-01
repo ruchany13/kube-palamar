@@ -676,7 +676,7 @@ async function newSecret() {
     const esoFields = h("div", {},
       h("label", { class: "f" }, [T("App-env"), ...(naming?.groups || []).map((g) => g.prefix)].join(" / ")), prefix,
       scopeField,
-      h("label", { class: "f" }, T("Config path / key")), key,
+      h("label", { class: "f" }, T("Key")), key,
       envFields, mapHint);
     const rawFields = h("div", { hidden: true }, h("label", { class: "f" }, T("Secret name")), raw);
     const preview = h("div", { class: "preview" });
@@ -1151,14 +1151,14 @@ loadSubs();
 
 // ---- how the names are built --------------------------------------------------
 // The user explains one real name: what is the app, the environment, the service and the key. Saves in the file at once.
-async function explainNames(app = "") {
+async function explainNames(app) {
   if (!S.vault || !S.data) return toast(T("Open a vault on the left first. kvm needs its secret names."), true);
   if (settingsDirty()) return toast(T("Save or discard your other changes first."), true);
   const vault = S.vault.name;
   const ask = (body) => api("POST", "/api/layout", { vault, app, ...body });
   let st;
   try { st = await ask({}); } catch (e) { return toast(e.message, true); }
-  const ROLES = [["app", T("App")], ["env", T("Environment")], ["scope", T("Service")], ["key", T("Key")]];
+  const ROLES = [["app", T("App")], ["env", T("Environment")], ["scope", T("Service (scope)")], ["key", T("Key")]];
   const say = (e) => (e.kind !== "app" ? T("not an app's secret, stays as it is")
     : [[T("App"), e.app], [T("Environment"), e.env], [T("Service"), e.scope], [T("Key"), e.path]].filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(" · "));
   const saved = await modal((box, close) => {
@@ -1200,7 +1200,7 @@ async function explainNames(app = "") {
     };
     let typing;
     name.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => load({ name: name.value.trim() || " " }), 200); });
-    add(box, h("h3", {}, app ? T`How are the secret names of ${app} built?` : T("How are your secret names built?")),
+    add(box, h("h3", {}, T`How are the secret names of ${app} built?`),
       h("p", { class: "muted" }, st.name ? T("kvm picked a name from this vault. Say what its parts are, or take another name.")
         : T("Pick a name from this vault or type one, then say what its parts are.")),
       name, h("datalist", { id: "example-names" }, S.data.secrets.map((s) => h("option", { value: s.name }))),
@@ -1355,7 +1355,6 @@ function renderSettings() {
         h("button", { class: "btn sm", onclick: () => { d.filters = [...filters, { match: "", label: "" }]; rerender(); } }, T("+ Filter"))] : null),
     section("set-layout", T("Apps and environments"), T("For secret names such as shop-test--api--Key. kvm then sorts them by app, environment and service, and compares environments."),
       toggle("use_naming", T("Show apps and environments")),
-      h("div", { class: "row" }, h("button", { class: "btn sm", onclick: () => explainNames() }, T("Show kvm how your names are built…"))),
       on("use_naming") ? [
         h("h4", {}, T("Which vault does each environment use?")),
         d.apps.map(appCard),
