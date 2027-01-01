@@ -1321,6 +1321,7 @@ function renderSettings() {
     const vaults = new Set(d.apps.flatMap((a) => a.envs).filter((e) => e.env === env && e.vault).map((e) => e.vault));
     return vaults.size === 1 ? [...vaults][0] : "";
   };
+  const openApps = st.openApps ||= new Set(); // which rows are open, as long as the page is
   const appCard = (app, ai) => {
     const envRow = (env, ei) => h("div", { class: "set-row" },
       h("input", { type: "text", class: "env-in", value: env.env, placeholder: T("env (test, stage, prod…)"),
@@ -1331,14 +1332,19 @@ function renderSettings() {
       h("button", { class: "btn ghost sm", title: T("Move up"), disabled: ei === 0,
         onclick: () => { [app.envs[ei - 1], app.envs[ei]] = [app.envs[ei], app.envs[ei - 1]]; rerender(); } }, "↑"),
       h("button", { class: "btn ghost sm", title: T("Remove environment"), onclick: () => { app.envs.splice(ei, 1); rerender(); } }, "✕"));
-    return h("div", { class: "set-card" },
+    const line = h("summary");
+    const fill = () => line.replaceChildren(h("b", {}, app.app || T("new app")), h("span", { class: "mono muted" }, app.app && exampleName(app)),
+      h("span", { class: "muted" }, app.envs.map((e) => e.env).filter(Boolean).join(" · ")));
+    fill();
+    return h("details", { class: "set-card", open: openApps.has(app), oninput: fill,
+      ontoggle: (e) => openApps[e.target.open ? "add" : "delete"](app) }, line,
       h("div", { class: "set-row" },
         h("input", { type: "text", class: "app-in", value: app.app, placeholder: T("app name, e.g. shop"),
           oninput: (e) => { app.app = e.target.value.trim(); changed(); } }),
         h("div", { class: "spacer" }),
         h("button", { class: "btn ghost sm danger-text", onclick: () => { d.apps.splice(ai, 1); delete d.naming?.apps?.[app.app]; rerender(); } }, T("Remove app"))),
       st.saved.apps.some((a) => a.app === app.app) ? h("div", { class: "set-row app-names" }, h("span", { class: "muted small" }, T("Names: ")),
-        h("span", { class: "mono" }, exampleName(app)), h("button", { class: "link", onclick: () => explainNames(app.app) }, T("Change…"))) : null,
+        h("button", { class: "link", onclick: () => explainNames(app.app) }, T("Change…"))) : null,
       app.envs.map(envRow),
       h("button", { class: "btn sm", onclick: () => { app.envs.push({ env: "", vault: "" }); rerender(); } }, T("+ Environment")));
   };
@@ -1363,7 +1369,8 @@ function renderSettings() {
       on("use_naming") ? [
         h("h4", {}, T("Which vault does each environment use?")),
         d.apps.map(appCard),
-        h("button", { class: "btn", onclick: () => { d.apps.push({ app: "", envs: ["test", "prod"].map((env) => ({ env, vault: usualVault(env) })) }); rerender(); } }, T("+ App")),
+        h("button", { class: "btn", onclick: () => { const app = { app: "", envs: ["test", "prod"].map((env) => ({ env, vault: usualVault(env) })) };
+          d.apps.push(app); openApps.add(app); rerender(); } }, T("+ App")),
         d.naming?.regex || d.naming?.shared_scope ? h("p", { class: "muted small custom-naming" }, T("Your settings file describes your own way of naming secrets (naming:). kvm uses it.")) : null] : null),
     section("set-kubernetes", "Kubernetes", T("If your cluster reads secrets from Key Vault (External Secrets Operator), kvm can find where a secret is used and sync it. It goes to a cluster only when you press the button."),
       toggle("external_secrets", T("Show Find in cluster"))),
@@ -1400,7 +1407,11 @@ async function saveSettings() {
       const p = await api("POST", "/api/layout", { vault: S.vault.name, app });
       if (p.name && !p.known) { explainNames(app); break; }
     }
-  } catch (e) { toast(e.message, true); }
+  } catch (e) {
+    toast(e.message, true);
+    for (const a of d.apps) if (S.set.draft === d && e.message.includes(a.app)) S.set.openApps.add(a); // show what is wrong
+    renderSettings();
+  }
 }
 
 $("#btn-settings").addEventListener("click", () => (S.settings ? closeSettings() : openSettings()));

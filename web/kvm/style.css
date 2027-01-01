@@ -123,6 +123,10 @@ body { display: flex; flex-direction: column; }
 .set-section p { margin: 0 0 12px; }
 .set-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: var(--bg); }
 .set-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+details.set-card { padding: 0 12px; } details.set-card[open] { padding-bottom: 10px; }
+.set-card summary { display: list-item; padding: 10px 0; cursor: pointer; overflow-wrap: anywhere; }
+.set-card summary > * { margin-right: 14px; }
+.set-card summary .mono { font-size: 12px; }
 .set-row .app-in { width: 240px; font-weight: 600; }
 .set-row .env-in { width: 160px; }
 .set-row .env-in.wide { width: 260px; }
@@ -136,7 +140,6 @@ body { display: flex; flex-direction: column; }
 .pieces { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
 .for-whom { display: flex; gap: 18px; flex-wrap: wrap; margin: 0 0 14px; }
 .mode-tabs { width: fit-content; max-width: 100%; margin-bottom: 12px; }
-.app-names .mono { font-size: 12px; overflow-wrap: anywhere; }
 .piece { display: flex; flex-direction: column; gap: 6px; }
 .piece .mono { font-size: 14px; } .piece.joined { opacity: .6; } .piece select { width: auto; }
 .naming-preview table { width: 100%; border-collapse: collapse; }
