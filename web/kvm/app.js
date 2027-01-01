@@ -660,7 +660,7 @@ async function newSecret() {
     const scope = h("select");
     const scoped = () => owner()?.kind === "platform" || (!!naming && hasScope(naming, owner()?.app));
     const scopeManual = h("input", { type: "text", placeholder: T("new scope (e.g. api, otel)"), hidden: true });
-    const key = h("input", { type: "text", placeholder: T("ConnectionStrings:DefaultConnection  or  ConnectionStrings__DefaultConnection") });
+    const key = h("input", { type: "text", placeholder: "DATABASE-URL" });
     const raw = h("input", { type: "text", placeholder: T("full secret name") });
     const sameValues = h("input", { type: "checkbox" });
     const envGrid = h("div", { class: "env-grid" });
@@ -1316,6 +1316,11 @@ function renderSettings() {
   const exampleName = (app) => (d.naming?.regex && !d.naming.apps?.[app.app] ? T("as the settings file says")
     : layoutOf({ template: d.naming?.template || "{app}-{env}--{scope}--{key}", apps: d.naming?.apps }, app.app)
       .replace("{app}", app.app).replace("{env}", app.envs[0]?.env || "test").replace("{scope}", T("service")).replace("{key}", T("Key")));
+  // The vault the other apps use for an environment, when it is the same one.
+  const usualVault = (env) => {
+    const vaults = new Set(d.apps.flatMap((a) => a.envs).filter((e) => e.env === env && e.vault).map((e) => e.vault));
+    return vaults.size === 1 ? [...vaults][0] : "";
+  };
   const appCard = (app, ai) => {
     const envRow = (env, ei) => h("div", { class: "set-row" },
       h("input", { type: "text", class: "env-in", value: env.env, placeholder: T("env (test, stage, prod…)"),
@@ -1358,7 +1363,7 @@ function renderSettings() {
       on("use_naming") ? [
         h("h4", {}, T("Which vault does each environment use?")),
         d.apps.map(appCard),
-        h("button", { class: "btn", onclick: () => { d.apps.push({ app: "", envs: [{ env: "test", vault: "" }, { env: "prod", vault: "" }] }); rerender(); } }, T("+ App")),
+        h("button", { class: "btn", onclick: () => { d.apps.push({ app: "", envs: ["test", "prod"].map((env) => ({ env, vault: usualVault(env) })) }); rerender(); } }, T("+ App")),
         d.naming?.regex || d.naming?.shared_scope ? h("p", { class: "muted small custom-naming" }, T("Your settings file describes your own way of naming secrets (naming:). kvm uses it.")) : null] : null),
     section("set-kubernetes", "Kubernetes", T("If your cluster reads secrets from Key Vault (External Secrets Operator), kvm can find where a secret is used and sync it. It goes to a cluster only when you press the button."),
       toggle("external_secrets", T("Show Find in cluster"))),

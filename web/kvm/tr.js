@@ -293,7 +293,6 @@
   "Turning off the PROD confirmation has to be confirmed.": "PROD onayını kapatmak için onay gerekir.",
   "%s is the vault of %s, and that environment is marked as production in palamar.yaml. Change it on the Shared settings page.": "{0}, {1} ortamının vault'u ve bu ortam palamar.yaml'da prod olarak işaretli. Ortak ayarlar sayfasından değiştirin.",
   "%s cannot be read, so nothing was saved. Fix the file first.": "{0} okunamıyor, bu yüzden hiçbir şey kaydedilmedi. Önce dosyayı düzeltin.",
-  "ConnectionStrings:DefaultConnection  or  ConnectionStrings__DefaultConnection": "ConnectionStrings:DefaultConnection  ya da  ConnectionStrings__DefaultConnection",
   "Search secrets…": "Secret ara…",
   "kvm makes buttons from the beginnings your secret names share. Here you can rename or hide them, and add your own by the text the names start with.": "kvm, adların sık geçen başlangıçlarını filtre olarak gösterir. Burada filtreleri adlandırabilir, gizleyebilir ve yenisini ekleyebilirsiniz. Yazdığınız metinle başlayan adlar listelenir.",
   "Names that start with": "Şununla başlayan adlar",

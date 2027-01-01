@@ -267,7 +267,7 @@ test("apps and environments are a view that can be turned on", async ({ page }) 
 
   // The form builds the name from its parts, for several environments; the full name is one click away.
   await page.locator("#btn-new").click();
-  await modal(page).getByPlaceholder(/ConnectionStrings:DefaultConnection/).fill("Redis:Host");
+  await modal(page).getByPlaceholder("DATABASE-URL").fill("Redis:Host");
   await modal(page).locator("select").nth(1).selectOption("api");
   await expect(modal(page).locator(".preview")).toHaveText("shop-test--api--Redis--Host");
   await expect(modal(page)).toContainText("exists in the common scope");
@@ -346,7 +346,7 @@ test("every app can have names of its own", async ({ page }) => {
   await page.locator("#btn-new").click();
   await modal(page).locator("select").first().selectOption({ label: "crm" });
   await modal(page).locator("select").nth(1).selectOption("api");
-  await modal(page).getByPlaceholder(/ConnectionStrings:DefaultConnection/).fill("API-VERSION");
+  await modal(page).getByPlaceholder("DATABASE-URL").fill("API-VERSION");
   await expect(modal(page).locator(".preview")).toHaveText("crm-api-API-VERSION");
   await modal(page).getByRole("button", { name: "Cancel" }).click();
 
@@ -356,7 +356,7 @@ test("every app can have names of its own", async ({ page }) => {
   await page.getByRole("button", { name: "+ App" }).click();
   const card = page.locator("#set-layout .set-card").last();
   await card.locator(".app-in").fill("platform");
-  await card.locator(".vault-in").first().fill("kv-demo-test-01");
+  await expect(card.locator(".vault-in").first()).toHaveValue("kv-demo-test-01"); // as the other apps have it
   await card.getByTitle("Remove environment").last().click();
   await page.locator("#settings-view").getByRole("button", { name: "Save" }).click();
   await expect(modal(page)).toContainText("How are the secret names of platform built?");
