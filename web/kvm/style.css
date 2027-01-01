@@ -125,3 +125,13 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 .set-cols textarea { width: 100%; font-family: var(--mono); font-size: 12px; }
 .danger-text { color: var(--danger); }
 .set-cols .f { display: block; margin-bottom: 4px; color: var(--muted); }
+
+/* ---- naming ---- */
+.set-field { display: block; margin-bottom: 8px; }
+.set-field .f, .set-section > .f { display: block; margin: 8px 0 4px; color: var(--muted); }
+.set-field input, #set-naming > input { width: 100%; }
+#set-naming > input { margin-top: 8px; }
+#set-naming .mono { font-family: var(--mono); font-size: 12px; }
+.naming-preview table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+.naming-preview td { padding: 3px 10px 3px 0; vertical-align: top; overflow-wrap: anywhere; }
+.naming-preview tr.err td { color: var(--danger); }

@@ -34,6 +34,15 @@ products:
         - role: billing_api
           kv_scope: billing
 
+# How secret names are laid out, when yours differ. Every key is optional; these are the defaults (docs/kvm.md).
+# naming:
+#   template: "{app}-{env}--{scope}--{key}"   # names are built from this
+#   regex: ""                                 # reads names instead of the template: (?P<app>…), (?P<env>…), (?P<scope>…), (?P<key>…)
+#   shared_scope: common                      # the scope every service of an app gets
+#   groups:                                   # <prefix>--<component>--<path>, secrets of no app
+#     - {prefix: platform, label: Infra}
+#   k8s_secrets: {shared: shared-secrets, service: "{scope}-secrets"}   # shown in kvm; {app}, {env}, {scope}
+
 # kvm extras the environments do not already say (all optional).
 # keyvault:
 #   prod_vaults: [kv-platform-prod-01]

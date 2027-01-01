@@ -91,7 +91,8 @@ async function loadSettings() {
 }
 
 function setDraft(c, why) {
-  S.draft = normalize(c);
+  // The earlier tools had no naming settings: an import keeps the ones in use.
+  S.draft = normalize({ ...c, naming: c.naming || S.draft?.naming });
   S.dirty = true;
   drawSettings();
   if (why) toast(why);
@@ -144,6 +145,7 @@ function summary(c) {
   if ((kv.non_prod_vaults || []).length) extra.push(T`non-production vaults: ${kv.non_prod_vaults.join(", ")}`);
   const ctx = Object.keys(kv.kube_contexts || {});
   if (ctx.length) extra.push(T`kube context overrides: ${ctx.length}`);
+  if (c.naming) extra.push(T("secret names of your own (naming)"));
   const pg = c.pgp || {};
   const services = c.products.reduce((n, p) => n + ((p.pgp && p.pgp.services) || []).length, 0);
   const pgLine = (pg.servers || []).length || services

@@ -60,6 +60,10 @@ async function api(method, path, body, opts = {}) {
 }
 const vpath = (p = "") => `/api/vaults/${enc(S.vault.name)}${p}`;
 const isProd = () => !!S.data?.prod;
+// What the secret names mean (the naming settings with their defaults), as the server read them.
+const isShared = (e, naming = S.data.naming) => e.kind === "app" && e.scope === naming.shared_scope;
+const presetKey = (p) => `${p.kind}:${p.id}`;
+const ofApp = (app, env) => (x) => x.kind === "app" && x.app === app && x.env === env;
 
 // ---- modal ----------------------------------------------------------------
 function modal(build) {
@@ -154,6 +158,7 @@ async function loadSecrets(refresh) {
     S.data = data;
     const names = new Set(data.secrets.map((s) => s.name));
     for (const n of [...S.selected]) if (!names.has(n)) S.selected.delete(n);
+    if (S.preset !== "all" && !data.presets.some((p) => presetKey(p) === S.preset)) S.preset = null;
   } catch (e) { toast(e.message, true); }
   showVault();
 }
@@ -184,11 +189,10 @@ function showVault() {
 
 function renderPresets() {
   const p = S.data?.presets || [];
-  const all = { id: "all", label: T("All"), count: S.data?.secrets.length || 0 };
-  $("#presets").replaceChildren(...[all, ...p].map((x) =>
-    h("button", { class: "chip" + (S.preset === x.id ? " active" : ""),
-      onclick: () => { S.preset = S.preset === x.id ? null : x.id; renderPresets(); render(); } },
-      M(x.label), h("span", { class: "n" }, x.count))));
+  const chip = (id, label, count) => h("button", { class: "chip" + (S.preset === id ? " active" : ""),
+    onclick: () => { S.preset = S.preset === id ? null : id; renderPresets(); render(); } }, label, h("span", { class: "n" }, count));
+  $("#presets").replaceChildren(chip("all", T("All"), S.data?.secrets.length || 0),
+    ...p.map((x) => chip(presetKey(x), x.kind === "other" ? M(x.label) : x.label, x.count)));
 }
 
 // ---- filtering ------------------------------------------------------------
@@ -205,12 +209,12 @@ function matcher() {
 
 function filtered() {
   if (!S.data || (!S.preset && !S.query.trim())) return null;
-  const preset = S.data.presets.find((p) => p.id === S.preset);
+  const preset = S.data.presets.find((p) => presetKey(p) === S.preset);
   const re = preset?.regex ? new RegExp(preset.regex) : null;
   const m = matcher();
   const rows = S.data.secrets.filter((s) => {
-    if (preset?.id === "other" && s.eso.kind !== "other") return false;
-    if (re && !re.test(s.name)) return false;
+    if (preset?.kind === "other" && s.eso.kind !== "other") return false;
+    if (re ? !re.test(s.name) : preset?.kind === "app" && !ofApp(preset.app, preset.env)(s.eso)) return false;
     if (S.status === "enabled" && !s.enabled) return false;
     if (S.status === "disabled" && s.enabled) return false;
     return m(s.name);
@@ -220,11 +224,12 @@ function filtered() {
 }
 
 function nameCell(s) {
-  const pfx = s.eso.kind === "app" ? `${s.eso.prefix}--` : s.eso.kind === "platform" ? "platform--" : "";
+  const start = `${s.eso.prefix}--`;
+  const pfx = s.eso.kind !== "other" && s.name.startsWith(start) ? start : "";
   return h("span", { class: "name" }, h("span", { class: "pfx" }, pfx), s.name.slice(pfx.length));
 }
 function scopeBadge(e) {
-  if (e.kind === "app") return h("span", { class: "badge " + (e.scope === "common" ? "common" : "svc") }, e.scope);
+  if (e.kind === "app") return h("span", { class: "badge " + (isShared(e) ? "common" : "svc") }, e.scope);
   if (e.kind === "platform") return h("span", { class: "badge plat" }, e.scope);
   return h("span", { class: "badge other", title: T("Does not follow the ESO naming convention") }, T("non-standard"));
 }
@@ -463,30 +468,28 @@ async function newVersion(p) {
 }
 
 // ---- new secret wizard ----------------------------------------------------
-function normalizeKey(k) {
-  return k.trim().replace(/:/g, "--").replace(/__/g, "--").replace(/-{3,}/g, "--").replace(/^-+|-+$/g, "");
-}
-
 async function newSecret() {
   if (!S.data) return;
   if (!S.deleted) { try { S.deleted = await api("GET", vpath("/deleted")); } catch { S.deleted = []; } }
   const deletedNames = new Set(S.deleted.map((d) => d.name));
   const existing = new Set(S.data.secrets.map((s) => s.name));
-  const prefixes = S.data.presets.filter((p) => p.id !== "other").map((p) => p.id);
+  const naming = S.data.naming;
+  const owners = S.data.presets.filter((p) => p.kind !== "other"); // what a secret can belong to: an app's env or a group
   let compareApps = [];
   try { compareApps = await api("GET", "/api/compare/apps"); } catch { compareApps = []; }
-  const scopesFor = (prefix) => {
-    const set = new Set(S.data.secrets.filter((s) => s.eso.prefix === prefix).map((s) => s.eso.scope));
-    if (prefix !== "platform") set.delete("common");
-    return [...(prefix !== "platform" ? ["common"] : []), ...[...set].sort()];
+  const scopesFor = (o) => {
+    const set = new Set(S.data.secrets.filter((s) => s.eso.kind === o?.kind && s.eso.prefix === o.id).map((s) => s.eso.scope));
+    const shared = o?.kind === "platform" ? [] : [naming.shared_scope];
+    return [...shared, ...[...set].filter((s) => !shared.includes(s)).sort()];
   };
   const ed = valueEditor();
 
   const res = await modal((box, close) => {
     const mode = h("select", {}, h("option", { value: "eso" }, T("ESO naming convention")), h("option", { value: "raw" }, T("Enter the full name")));
-    const prefix = h("select", {}, prefixes.map((p) => h("option", { value: p }, p === "platform" ? "platform (Infra)" : p)));
-    const defaultPrefix = S.preset && prefixes.includes(S.preset) ? S.preset : prefixes.find((p) => p !== "platform") || prefixes[0];
-    if (defaultPrefix) prefix.value = defaultPrefix;
+    const prefix = h("select", {}, owners.map((o) => h("option", { value: presetKey(o) }, o.label === o.id ? o.id : `${o.id} (${o.label})`)));
+    const first = owners.find((o) => presetKey(o) === S.preset) || owners.find((o) => o.kind === "app") || owners[0];
+    if (first) prefix.value = presetKey(first);
+    const owner = () => owners.find((o) => presetKey(o) === prefix.value);
     const scope = h("select");
     const scopeManual = h("input", { type: "text", placeholder: T("new scope (e.g. api, otel)"), hidden: true });
     const key = h("input", { type: "text", placeholder: T("ConnectionStrings:DefaultConnection  or  ConnectionStrings__DefaultConnection") });
@@ -502,7 +505,7 @@ async function newSecret() {
       T("To create this secret in every environment of the app at once, map the app's vaults in Settings. "),
       h("button", { class: "btn sm", type: "button", onclick: () => { close(null); openSettings(); } }, T("⚙ Settings")));
     const esoFields = h("div", {},
-      h("label", { class: "f" }, T("App-env / platform")), prefix,
+      h("label", { class: "f" }, [T("App-env"), ...naming.groups.map((g) => g.prefix)].join(" / ")), prefix,
       h("label", { class: "f" }, "Scope"), scope, scopeManual,
       h("label", { class: "f" }, T("Config path / key")), key,
       envFields, mapHint);
@@ -510,13 +513,10 @@ async function newSecret() {
     const preview = h("div", { class: "preview" });
     const notes = h("div");
     const mappingForPrefix = () => {
-      if (prefix.value === "platform") return null;
-      for (const app of compareApps) {
-        for (const entry of app.envs) {
-          if (`${app.app}-${entry.env}` === prefix.value) return { app: app.app, envs: app.envs };
-        }
-      }
-      return null;
+      const o = owner();
+      if (o?.kind !== "app") return null;
+      const app = compareApps.find((a) => a.app === o.app && a.envs.some((e) => e.env === o.env));
+      return app ? { app: app.app, envs: app.envs } : null;
     };
     const renderEnvironments = () => {
       const mapping = mappingForPrefix();
@@ -524,8 +524,8 @@ async function newSecret() {
       envGrid.replaceChildren();
       if (!mapping) return;
       for (const entry of mapping.envs) {
-        const checkbox = h("input", { type: "checkbox", checked: `${mapping.app}-${entry.env}` === prefix.value });
-        const editorKey = `${mapping.app}-${entry.env}`;
+        const checkbox = h("input", { type: "checkbox", checked: entry.env === owner().env });
+        const editorKey = `${mapping.app}/${entry.env}`;
         let editor = envEditors.get(editorKey);
         if (!editor) {
           editor = valueEditor();
@@ -543,52 +543,57 @@ async function newSecret() {
       }
     };
     const fillScopes = () => {
-      scope.replaceChildren(...scopesFor(prefix.value).map((s) => h("option", { value: s }, s)), h("option", { value: "__manual" }, T("+ new scope…")));
+      scope.replaceChildren(...scopesFor(owner()).map((s) => h("option", { value: s }, s)), h("option", { value: "__manual" }, T("+ new scope…")));
       renderEnvironments();
       update();
     };
-    const currentName = () => {
-      if (mode.value === "raw") return raw.value.trim();
-      const sc = scope.value === "__manual" ? scopeManual.value.trim() : scope.value;
-      const k = normalizeKey(key.value);
-      return sc && k ? `${prefix.value}--${sc}--${k}` : "";
-    };
-    const update = () => {
+    const scopeValue = () => (scope.value === "__manual" ? scopeManual.value.trim() : scope.value);
+    const selectedEnvs = () => [...envCards.values()].filter(({ checkbox }) => checkbox.checked);
+    // The server builds the names from the naming settings and reads each one back; the page never does.
+    const buildNames = async (targets) => (await api("POST", "/api/build-name", { targets, scope: scopeValue(), key: key.value })).names;
+    const ownTarget = () => { const o = owner(); return o.kind === "app" ? { app: o.app, env: o.env } : { group: o.id }; };
+    let latest = 0;
+    const update = async () => {
+      const turn = ++latest;
       esoFields.hidden = mode.value !== "eso"; rawFields.hidden = mode.value !== "raw";
       scopeManual.hidden = scope.value !== "__manual";
       const mapping = mode.value === "eso" ? mappingForPrefix() : null;
       envFields.hidden = !mapping;
-      mapHint.hidden = mode.value !== "eso" || prefix.value === "platform" || !!mapping;
+      mapHint.hidden = mode.value !== "eso" || owner()?.kind === "platform" || !!mapping;
       commonValue.hidden = !!mapping && !sameValues.checked;
       for (const { checkbox, card, valueArea } of envCards.values()) {
         card.classList.toggle("selected", checkbox.checked);
         valueArea.hidden = !checkbox.checked || sameValues.checked;
       }
-      const n = currentName();
-      const sc = scope.value === "__manual" ? scopeManual.value.trim() : scope.value;
-      const k = normalizeKey(key.value);
-      const selected = mapping ? [...envCards.values()].filter(({ checkbox }) => checkbox.checked) : [];
-      const names = mapping ? (sc && k ? selected.map(({ entry }) => `${mapping.app}-${entry.env}--${sc}--${k}`) : []) : (n ? [n] : []);
+      const selected = mapping ? selectedEnvs() : [];
+      const n = raw.value.trim();
+      let built = mode.value === "raw" && n ? [{ name: n }] : [];
+      if (mode.value === "eso" && owner() && scopeValue() && key.value.trim() && (!mapping || selected.length)) {
+        try { built = await buildNames(mapping ? selected.map(({ entry }) => ({ app: mapping.app, env: entry.env })) : [ownTarget()]); }
+        catch (e) { built = [{ error: e.message }]; }
+        if (turn !== latest) return; // something else was typed meanwhile
+      }
+      const names = built.filter((b) => b.name).map((b) => b.name);
       preview.replaceChildren(...(names.length ? names.map((name) => h("div", {}, name))
         : [h("span", { class: "muted" }, mapping && !selected.length ? T("Select at least one environment.") : T("Name preview"))]));
-      const msgs = [];
+      const msgs = [...new Set(built.filter((b) => b.error).map((b) => M(b.error)))].map((m) => ["err", m]);
       if (names.some((name) => !/^[0-9A-Za-z-]{1,127}$/.test(name))) msgs.push(["err", T("Invalid name: letters, digits and '-' only (at most 127).")]);
-      const localNames = mapping ? selected.filter(({ entry }) => entry.vault === S.vault.name)
-        .map(({ entry }) => `${mapping.app}-${entry.env}--${sc}--${k}`) : names;
-      if (names.length && localNames.some((name) => existing.has(name))) msgs.push(["", T("One of these names already exists — saving creates a NEW VERSION.")]);
-      if (names.length && localNames.some((name) => deletedNames.has(name))) msgs.push(["err", T("One of these names is soft-deleted. Recover or purge it from the Deleted tab first.")]);
-      if (n && mode.value === "eso" && prefix.value !== "platform") {
-        msgs.push(["", T`.NET key: ${normalizeKey(key.value).replace(/--/g, "__")} → K8s Secret: ${sc === "common" ? "shared-secrets" : sc + "-secrets"}`]);
-        if (sc !== "common" && (mapping ? selected.some(({ entry }) =>
-          entry.vault === S.vault.name && existing.has(`${mapping.app}-${entry.env}--common--${k}`))
-          : existing.has(`${prefix.value}--common--${k}`)))
-          msgs.push(["", T("The same key exists in the common scope; this value will override it.")]);
+      const local = mapping ? built.filter((b, i) => b.name && selected[i]?.entry.vault === S.vault.name) : built.filter((b) => b.name);
+      if (local.some((b) => existing.has(b.name))) msgs.push(["", T("One of these names already exists — saving creates a NEW VERSION.")]);
+      if (local.some((b) => deletedNames.has(b.name))) msgs.push(["err", T("One of these names is soft-deleted. Recover or purge it from the Deleted tab first.")]);
+      const apps = built.map((b) => b.eso).filter((e) => e?.kind === "app");
+      if (apps.length) {
+        msgs.push(["", T`.NET key: ${apps[0].dotnet_key} → K8s Secret: ${[...new Set(apps.map((e) => e.k8s_secret))].join(", ")}`]);
+        const overrides = ({ eso: e }) => e?.kind === "app" && !isShared(e)
+          && S.data.secrets.some((s) => isShared(s.eso) && ofApp(e.app, e.env)(s.eso) && s.eso.path === e.path);
+        if (local.some(overrides)) msgs.push(["", T`The same key exists in the ${naming.shared_scope} scope; this value will override it.`]);
       }
       notes.replaceChildren(...msgs.map(([c, m]) => h("div", { class: "note " + c }, m)));
     };
     [mode, prefix].forEach((x) => x.addEventListener("change", x === prefix ? fillScopes : update));
     scope.addEventListener("change", update);
-    [scopeManual, key, raw].forEach((x) => x.addEventListener("input", update));
+    let typing;
+    [scopeManual, key, raw].forEach((x) => x.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(update, 120); }));
     sameValues.addEventListener("change", update);
     fillScopes();
 
@@ -597,39 +602,34 @@ async function newSecret() {
       h("label", { class: "f" }, T("Mode")), mode, esoFields, rawFields, preview, notes,
       commonValue,
       h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(null) }, T("Cancel")),
-        h("button", { class: "btn primary", onclick: () => {
-          if (mode.value === "raw") {
-            const n = currentName();
+        h("button", { class: "btn primary", onclick: async () => {
+          const single = (n) => {
             if (!n || !/^[0-9A-Za-z-]{1,127}$/.test(n)) return toast(T("Enter a valid name."), true);
             if (deletedNames.has(n)) return toast(T("The name is soft-deleted; recover or purge it first."), true);
             if (!ed.value) return toast(T("The value cannot be empty."), true);
-            return close({ targets: [{ name: n, value: ed.value, vault: S.vault.name, env: null }], exists: existing.has(n) });
-          }
+            close({ targets: [{ name: n, value: ed.value, vault: S.vault.name, env: null }], exists: existing.has(n) });
+          };
+          if (mode.value === "raw") return single(raw.value.trim());
+          if (!owner() || !scopeValue() || !key.value.trim()) return toast(T("Enter a scope and a config path."), true);
           const mapping = mappingForPrefix();
-          const sc = scope.value === "__manual" ? scopeManual.value.trim() : scope.value;
-          const k = normalizeKey(key.value);
-          if (!sc || !k) return toast(T("Enter a scope and a config path."), true);
-          if (mapping) {
-            const selected = [...envCards.values()].filter(({ checkbox }) => checkbox.checked);
-            if (!selected.length) return toast(T("Select at least one environment."), true);
-            const targets = [];
-            for (const { entry, editor } of selected) {
-              const envName = entry.env;
-              const name = `${mapping.app}-${envName}--${sc}--${k}`;
-              if (!/^[0-9A-Za-z-]{1,127}$/.test(name)) return toast(T("Could not build a valid secret name."), true);
-              if (entry.vault === S.vault.name && deletedNames.has(name))
-                return toast(T`${name} is soft-deleted; recover or purge it first.`, true);
-              const value = sameValues.checked ? ed.value : editor.value;
-              if (!value) return toast(T`Enter a value for ${envName}.`, true);
-              targets.push({ name, value, vault: entry.vault, env: envName });
-            }
-            return close({ targets, exists: targets.some((t) => t.vault === S.vault.name && existing.has(t.name)) });
+          const selected = mapping ? selectedEnvs() : [];
+          if (mapping && !selected.length) return toast(T("Select at least one environment."), true);
+          let built;
+          try { built = await buildNames(mapping ? selected.map(({ entry }) => ({ app: mapping.app, env: entry.env })) : [ownTarget()]); }
+          catch (e) { return toast(e.message, true); }
+          const wrong = built.find((b) => b.error);
+          if (wrong) return toast(M(wrong.error), true);
+          if (!mapping) return single(built[0].name);
+          const targets = [];
+          for (const [i, { entry, editor }] of selected.entries()) {
+            const name = built[i].name;
+            if (entry.vault === S.vault.name && deletedNames.has(name))
+              return toast(T`${name} is soft-deleted; recover or purge it first.`, true);
+            const value = sameValues.checked ? ed.value : editor.value;
+            if (!value) return toast(T`Enter a value for ${entry.env}.`, true);
+            targets.push({ name, value, vault: entry.vault, env: entry.env });
           }
-          const n = currentName();
-          if (!n || !/^[0-9A-Za-z-]{1,127}$/.test(n)) return toast(T("Enter a valid name."), true);
-          if (deletedNames.has(n)) return toast(T("The name is soft-deleted; recover or purge it first."), true);
-          if (!ed.value) return toast(T("The value cannot be empty."), true);
-          close({ targets: [{ name: n, value: ed.value, vault: S.vault.name, env: null }], exists: existing.has(n) });
+          close({ targets, exists: targets.some((t) => t.vault === S.vault.name && existing.has(t.name)) });
         } }, T("Save"))));
     setTimeout(() => key.focus());
   });
@@ -873,7 +873,7 @@ function renderCompare() {
       v.envs.map((e) => h("th", { class: "cell" }, e.env + (e.base ? T(" (base)") : ""))))),
     h("tbody", {}, rows.map((x) => h("tr", {},
       h("td", {}, h("span", { class: "name" },
-        h("span", { class: "badge " + (x.scope === "common" ? "common" : "svc"), style: "margin-right:6px" }, x.scope), x.path)),
+        h("span", { class: "badge " + (x.scope === r.naming.shared_scope ? "common" : "svc"), style: "margin-right:6px" }, x.scope), x.path)),
       v.envs.map((e) => h("td", { class: "cell" }, CELL[x.cells[e.env]]()))))));
   $("#cmp-body").replaceChildren(
     h("div", { class: "cmp-h" }, T`Base (${r.base}) secrets — ${v.scopeLabel}: `,
@@ -890,7 +890,7 @@ function compareMarkdown() {
   const line = (x) => `| \`${x.key}\` | ${v.envs.map((e) => CELL_MD[x.cells[e.env]]).join(" | ")} |`;
   const out = [
     T`## ${r.app} secret comparison — base: ${r.base} (${v.scopeLabel})`,
-    "", T`_${new Date().toLocaleString(DATES)} · secret names only (compared without the \`${r.app}-<env>--\` prefix)_`, "",
+    "", T`_${new Date().toLocaleString(DATES)} · secret names only, compared by scope and key_`, "",
     T("| Env | Vault | Secrets | Missing (vs base) | Disabled |"), "|---|---|---|---|---|",
     ...v.envs.map((e) => `| ${r.app}-${e.env}${e.base ? T(" (base)") : ""} | ${e.vault} | ${e.error ? T("error: ") + M(e.error) : e.total} | ${e.base ? "—" : e.missing} | ${e.disabled} |`),
     "", T`### Base (${r.base}) secrets${S.cmpOnlyMissing ? T(" — missing / disabled") : ""}`, "",
@@ -956,7 +956,7 @@ document.addEventListener("keydown", (e) => {
 loadSubs();
 
 // ---- settings ---------------------------------------------------------------
-// Edits apps (app -> env -> vault), production guards and kube contexts in kvm.yaml.
+// Edits apps (app -> env -> vault), production guards, kube contexts and the naming in kvm.yaml.
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const draftJSON = () => JSON.stringify(S.set?.draft);
 const settingsDirty = () => !!S.set && draftJSON() !== JSON.stringify(S.set.saved);
@@ -997,6 +997,74 @@ function vaultOptions() {
 }
 
 const lines = (text) => [...new Set(text.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean))];
+
+// The naming section of the draft. null is no section, and what is empty or null in it means the default.
+function namingSection(st, changed, rerender) {
+  const d = st.draft, def = st.naming_default;
+  const get = () => ({ template: "", regex: "", shared_scope: "", groups: null, k8s_secrets: { shared: "", service: "" }, ...(d.naming || {}) });
+  const set = (part) => {
+    const n = { ...get(), ...part };
+    const empty = !n.template && !n.regex && !n.shared_scope && n.groups === null && !n.k8s_secrets.shared && !n.k8s_secrets.service;
+    d.naming = empty && !st.saved.naming ? null : n;
+    changed(); preview();
+  };
+  const n = get(), groups = clone(n.groups ?? def.groups);
+  const field = (label, value, placeholder, apply, hint) => h("label", { class: "set-field" }, h("span", { class: "f" }, label),
+    h("input", { type: "text", class: "mono", value, placeholder, spellcheck: "false", oninput: (e) => apply(e.target.value.trim()) }),
+    hint ? h("span", { class: "muted small" }, hint) : null);
+  const groupRow = (g, i) => h("div", { class: "set-row" },
+    h("input", { type: "text", class: "env-in mono group-prefix", value: g.prefix, placeholder: T("prefix, e.g. infra"),
+      oninput: (e) => { g.prefix = e.target.value.trim(); set({ groups }); } }),
+    h("input", { type: "text", class: "env-in group-label", value: g.label, placeholder: T("label (optional)"),
+      oninput: (e) => { g.label = e.target.value; set({ groups }); } }),
+    h("button", { class: "btn ghost sm", title: T("Remove"), onclick: () => { groups.splice(i, 1); set({ groups }); rerender(); } }, "✕"));
+
+  const out = h("div", { class: "naming-preview" });
+  const tryName = h("input", { type: "text", class: "mono", placeholder: T("paste a secret name to see how it is read"), spellcheck: "false",
+    oninput: () => { st.tryName = tryName.value.trim(); preview(); }, value: st.tryName || "" });
+  const read = (e) => (e.kind === "other" ? T("non-standard: no part of it is recognised")
+    : e.kind === "platform" ? T`group ${e.prefix}, component ${e.scope}, path ${e.path}`
+      : T`app ${e.app}, env ${e.env}, scope ${e.scope}, key ${e.path}` + (e.k8s_secret ? ` → K8s Secret ${e.k8s_secret}` : ""));
+  let timer, turn = 0;
+  const preview = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const mine = ++turn;
+      let r;
+      try {
+        r = await api("POST", "/api/naming/preview", { naming: d.naming, name: st.tryName || "",
+          apps: d.apps.flatMap((a) => a.envs.filter((e) => a.app && e.env).map((e) => ({ app: a.app, env: e.env }))) });
+      } catch (e) { r = { error: e.message, names: [] }; }
+      if (mine !== turn) return;
+      const row = (name, text, err) => h("tr", { class: err ? "err" : "" }, h("td", { class: "mono" }, name), h("td", { class: "muted" }, text));
+      out.replaceChildren(...[
+        r.error ? h("div", { class: "note err" }, M(r.error)) : null,
+        r.names.length ? h("table", {}, r.names.map((x) => (x.error ? row("✗", M(x.error), true) : row(x.name, read(x.eso))))) : null,
+        r.read ? h("table", {}, row(st.tryName, read(r.read))) : null].filter(Boolean));
+    }, 200);
+  };
+  preview();
+
+  return h("section", { class: "set-section", id: "set-naming" },
+    h("h3", {}, T("Secret names")),
+    h("p", { class: "muted" }, T("How an app's secret names are laid out. An empty field keeps the default shown in it. New names are always built from the template, and a name that would not read back as the same parts is refused.")),
+    field(T("Template"), n.template, def.template, (v) => set({ template: v }), T("with {app}, {env}, {scope} and {key}")),
+    field(T("Regex (optional)"), n.regex, "(?P<app>…)-(?P<env>…)--(?P<scope>…)--(?P<key>…)", (v) => set({ regex: v }),
+      T("only changes how names are read; empty reads what the template builds")),
+    field(T("Shared scope"), n.shared_scope, def.shared_scope, (v) => set({ shared_scope: v }), T("the scope whose values every service of the app gets")),
+    st.shared ? h("p", { class: "muted small" }, T("pgp cannot write to Key Vault yet when naming.template or naming.regex is set.")) : null,
+    h("div", { class: "f" }, T("Groups: prefixes of secrets that belong to no app")),
+    groups.map(groupRow),
+    h("div", { class: "set-row" },
+      h("button", { class: "btn sm", onclick: () => { groups.push({ prefix: "", label: "" }); set({ groups }); rerender(); } }, T("+ Group")),
+      n.groups !== null ? h("button", { class: "btn sm", onclick: () => { set({ groups: null }); rerender(); } }, T("Use the default")) : null),
+    h("div", { class: "f" }, T("Kubernetes secrets the values end up in, as the pages show them")),
+    h("div", { class: "set-cols" },
+      field(T("Shared scope"), n.k8s_secrets.shared, def.k8s_secrets.shared, (v) => set({ k8s_secrets: { ...get().k8s_secrets, shared: v } })),
+      field(T("Other scopes"), n.k8s_secrets.service, def.k8s_secrets.service, (v) => set({ k8s_secrets: { ...get().k8s_secrets, service: v } }),
+        T("with {app}, {env} and {scope}"))),
+    h("div", { class: "f" }, T("Preview")), out, tryName);
+}
 
 function renderSettings() {
   const st = S.set, d = st.draft;
@@ -1064,7 +1132,7 @@ function renderSettings() {
     h("section", { class: "set-section" },
       h("h3", {}, T("Apps")),
       h("p", { class: "muted" }, T("Which vault each environment of an app uses. Secrets named "),
-        h("code", {}, "<app>-<env>--…"), T(" belong to that environment. The order of the environments is the column order of the comparison. This mapping turns on "),
+        h("code", {}, st.config.naming?.template || "<app>-<env>--…"), T(" belong to that environment. The order of the environments is the column order of the comparison. This mapping turns on "),
         h("b", {}, T("Compare envs")), T(" and creating a secret in several environments at once.")),
       d.apps.map(appCard),
       h("div", { class: "set-row" },
@@ -1083,6 +1151,7 @@ function renderSettings() {
       h("p", { class: "muted" }, T("Which cluster reads a vault, for finding and syncing ExternalSecrets. Without an entry kvm looks for clusters whose ClusterSecretStore points at the vault.")),
       ctxEntries.map(ctxRow),
       h("button", { class: "btn sm", onclick: () => { ctxEntries.push(["", ""]); d.kube_contexts = Object.fromEntries(ctxEntries); rerender(); } }, "+ Context")),
+    namingSection(st, changed, rerender),
   );
   changed();
 }
@@ -1090,7 +1159,7 @@ function renderSettings() {
 async function importLegacy() {
   try {
     const r = await api("GET", "/api/settings/legacy");
-    S.set.draft = r.config;
+    S.set.draft = { ...r.config, naming: S.set.draft.naming }; // the earlier tools had no naming settings
     renderSettings();
     toast(T("Earlier settings imported. Review them and press Save."));
   } catch (e) { toast(e.message, true); }
@@ -1099,11 +1168,13 @@ async function importLegacy() {
 async function saveSettings() {
   const d = S.set.draft;
   const body = { ...d, apps: d.apps.map((a) => ({ ...a, envs: a.envs.filter((e) => e.env || e.vault) })),
-    kube_contexts: Object.fromEntries(Object.entries(d.kube_contexts).filter(([v, c]) => v || c)) };
+    kube_contexts: Object.fromEntries(Object.entries(d.kube_contexts).filter(([v, c]) => v || c)),
+    naming: d.naming && { ...d.naming, groups: d.naming.groups && d.naming.groups.filter((g) => g.prefix || g.label) } };
   try {
     const st = await api("PUT", "/api/settings", { sha: S.set.sha, config: body });
     S.set = { ...st, saved: clone(st.config), draft: clone(st.config) };
     S.cmpApps = []; // the comparison and the create dialog read the new mapping
+    if (S.vault) loadSecrets(false); // and the list the new naming
     renderSettings();
     toast(T("Settings saved."));
   } catch (e) { toast(e.message, true); }

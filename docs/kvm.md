@@ -47,7 +47,8 @@ Then bookmark http://127.0.0.1:8765. Pass `--port` to use another port.
 
 ## The naming convention
 
-kvm reads meaning from secret names. A name has three parts separated by `--`:
+kvm reads meaning from secret names. Unless you [set your own](#your-own-names), a name has three parts
+separated by `--`:
 
 ```text
 <app>-<env>--common--<config-path>      shared by every service of the app
@@ -59,7 +60,46 @@ For example `shop-prod--common--ConnectionStrings--Default` is the `ConnectionSt
 every service of *shop* in *prod*, and `shop-prod--api--ConnectionStrings--Default` overrides it for the
 *api* service only. The app and the environment contain only lowercase letters and digits.
 
-Names that don't follow the convention still work; kvm just shows them as "other".
+Names that don't follow the convention still work; kvm just shows them as "Non-standard".
+
+### Your own names
+
+If your team names its secrets differently, say so under **Secret names** in Settings, or in the `naming:`
+section of `palamar.yaml` (`kvm.yaml` when kvm runs without the shared file). Everything is optional, and
+what you leave out keeps the value shown here:
+
+```yaml
+naming:
+  template: "{app}-{env}--{scope}--{key}"
+  regex: ""
+  shared_scope: common
+  groups:
+    - {prefix: platform, label: Infra}
+  k8s_secrets:
+    shared: shared-secrets
+    service: "{scope}-secrets"
+```
+
+- **`template`** is the layout of an app's secrets. New names are always built from it. It needs `{app}`,
+  `{env}`, `{scope}` and `{key}`, each once and separated by at least a dash, for example
+  `{env}-{app}--{scope}--{key}`. An app or environment may contain single dashes (`my-shop`) only when
+  nothing but `--` stands next to it, as in `{app}--{env}--{scope}--{key}`.
+- **`regex`** is for names the template alone cannot read. It needs the named groups `app`, `env`, `scope` and
+  `key`, must match the whole name, and uses
+  [Go's syntax](https://pkg.go.dev/regexp/syntax), which has no lookahead. It only changes how names are
+  read: `(?P<app>shop|web)-(?P<env>test|prod)--(?P<scope>.+?)--(?P<key>.+)`.
+- **`shared_scope`** is the scope whose values every service of the app gets.
+- **`groups`** are the prefixes of secrets that belong to no app: `<prefix>--<component>--<path>`, in every
+  layout. `groups: []` means you have none. The label is what the filter is called.
+- **`k8s_secrets`** are the Kubernetes secrets your ExternalSecrets write to. kvm only shows these names; you can
+  use `{app}`, `{env}` and `{scope}`.
+
+Saving checks all of it: a template that cannot be read back, a regex that does not agree with the template
+for your apps and environments, a name over Key Vault's 127 characters, a group listed twice, or a group such
+as `shop-test` that looks like an app's prefix. If the file is edited by hand and is wrong, kvm shows the reason
+instead of the secrets, and treats every vault that is not listed under *Never production* as production.
+
+pgp cannot write to Key Vault yet when `template` or `regex` is set; it says so instead of using other names.
 
 ## Browsing a vault
 
@@ -82,7 +122,8 @@ existing service or a new one) and the config key. You can write the key the way
 `ConnectionStrings:Default` or `ConnectionStrings__Default`; kvm turns it into
 `ConnectionStrings--Default`. The preview shows the final name and warns about duplicates, names of
 deleted secrets and values with leading or trailing spaces. Switch to **Enter the full name** for names
-outside the convention.
+outside the convention. kvm reads every name it builds back before it writes: a scope such as `Api_v2`,
+which would not read back as the same app, environment, scope and key, is refused.
 
 **Several environments at once:** when the app is mapped in Settings (see below), the form lists all of
 the app's environments. Tick the ones you want and give each its own value, or tick **Same value in all
@@ -102,8 +143,8 @@ the vault has no purge protection. Purging cannot be undone.
 ## Comparing environments
 
 **⇄ Compare envs** answers "what does prod lack that test has?". Pick an app and a *base* environment.
-kvm takes every secret of the base environment, strips the `<app>-<env>--` prefix and looks the rest up
-in the other environments' vaults. Each cell shows whether the secret exists there, is disabled or is
+kvm takes every secret of the base environment and looks its scope and key up in the other environments'
+vaults. Each cell shows whether the secret exists there, is disabled or is
 missing. Only names are compared, never values.
 
 - **Per scope** narrows the table to one service.
@@ -135,12 +176,15 @@ apps:
 
 **Production guard.** Writing to a production vault (create, update, enable, disable, delete, recover,
 purge) asks you to type the vault's name. kvm guesses whether a vault is production: its name contains
-`prod`, it holds `<app>-prod--` secrets, or its name has no `dev`, `test` or `tst`. The two lists on the
+`prod`, it holds `<app>-prod--` secrets, or its name has no `dev`, `test` or `tst`. With a template or regex of
+your own, secrets whose environment is `prd` or starts with `prod` count too. The two lists on the
 page settle any doubt: *Always production* and *Never production*.
 
 **Kube contexts.** To find the ExternalSecrets that read a vault, kvm needs the cluster. Without an
 entry it looks through your contexts for a ClusterSecretStore that points at the vault; an entry here
 skips the search.
+
+**Secret names.** How secret names are laid out, with a live preview; see [Your own names](#your-own-names).
 
 **Importing earlier settings.** If `~/.config/ops/config.yaml` from the earlier Python tools
 (ops-portal / opskit) exists, the page offers to import it: products become apps, vaults of `prod: true`

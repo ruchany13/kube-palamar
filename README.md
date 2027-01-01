@@ -238,7 +238,7 @@ pgp:
 The vault you enter for an environment is what kvm compares and writes to, and where pgp stores the
 connection strings. `prod: true` makes both ask for confirmation before writing. You rarely edit the
 file by hand: **⚙ Shared settings** edits products, environments and the helmfile, kvm's Settings page
-edits its production lists and kube contexts, and pgp's Settings page edits the PostgreSQL servers and
+edits its production lists, kube contexts and how your secrets are named, and pgp's Settings page edits the PostgreSQL servers and
 the service list. All of them write the same file, keep the previous one as `palamar.yaml.bak`, and
 refuse to save if someone else changed it in the meantime. kvm and pgp pick changes up right away, hfm on
 **Reload**.
@@ -246,6 +246,10 @@ refuse to save if someone else changed it in the meantime. kvm and pgp pick chan
 The pages are in English and in Turkish: pick one under **Language** on the **⚙ Shared settings** page. It changes
 every tool at once and is remembered by the browser. Logs, the command line and what Azure, Helm or kubectl say stay
 in English. A tool that runs on its own has the switch in its top bar.
+
+`naming:` is for teams whose Key Vault secrets are not called `<app>-<env>--<scope>--<key>`: it sets the template
+of the names, the shared scope and the prefixes of infrastructure secrets. Without it nothing changes; see
+[kvm's guide](docs/kvm.md#your-own-names).
 
 `tools:` lists the tools palamar shows; without it all of them are on. A tool that is off is not started
 and leaves the portal and the top bar, and its settings stay in the file.

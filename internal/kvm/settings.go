@@ -15,16 +15,15 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/ruchany13/kube-palamar/internal/core/config"
+	"github.com/ruchany13/kube-palamar/internal/core/eso"
 	"github.com/ruchany13/kube-palamar/internal/core/server"
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
 )
 
-// The Settings page edits the parts of kvm.yaml that describe vaults: apps, production guards and
-// kube contexts. port and hosts are kept as they are.
+// The Settings page edits the parts of kvm.yaml that describe vaults: apps, production guards, kube contexts
+// and the naming of secrets. port and hosts are kept as they are.
 
 var (
-	// App and env form the `<app>-<env>--` prefix, so neither may contain a dash.
-	appNameRE = regexp.MustCompile(`^[a-z0-9]{1,40}$`)
 	vaultRE   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]{1,22}[A-Za-z0-9]$`)
 	contextRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,252}$`)
 )
@@ -45,9 +44,17 @@ func (a Apps) MarshalYAML() (any, error) {
 
 // Validate checks what the Settings page can write.
 func (c Config) Validate() error {
+	conv, err := c.Naming.Resolve()
+	if err != nil {
+		return invalid("%v", err)
+	}
+	var targets []eso.AppEnv
 	seenApp := map[string]bool{}
 	for _, app := range c.Apps {
-		if !appNameRE.MatchString(app.Name) {
+		if err := conv.CheckPart("app", app.Name); err != nil {
+			if !conv.DefaultLayout() {
+				return invalid("%v", err)
+			}
 			return invalid("App name %q: use lowercase letters and digits only; it is the `<app>-<env>--` secret prefix.", app.Name)
 		}
 		if seenApp[app.Name] {
@@ -59,13 +66,17 @@ func (c Config) Validate() error {
 		}
 		seenEnv := map[string]bool{}
 		for _, e := range app.Envs {
-			if !appNameRE.MatchString(e.Env) {
+			if err := conv.CheckPart("env", e.Env); err != nil {
+				if !conv.DefaultLayout() {
+					return invalid("%v", err)
+				}
 				return invalid("%s: environment name %q: use lowercase letters and digits only.", app.Name, e.Env)
 			}
 			if seenEnv[e.Env] {
 				return invalid("%s: environment %q is listed twice.", app.Name, e.Env)
 			}
 			seenEnv[e.Env] = true
+			targets = append(targets, eso.AppEnv{App: app.Name, Env: e.Env})
 			if !vaultRE.MatchString(e.Vault) {
 				return invalid("%s/%s: %q is not a Key Vault name.", app.Name, e.Env, e.Vault)
 			}
@@ -90,6 +101,9 @@ func (c Config) Validate() error {
 		if !contextRE.MatchString(ctx) {
 			return invalid("Kube contexts: %q is not a kube context name.", ctx)
 		}
+	}
+	if err := c.Naming.Check(targets); err != nil {
+		return invalid("%v", err)
 	}
 	return nil
 }
@@ -116,9 +130,6 @@ func (l *LiveConfig) File() string { return l.Path }
 
 // Save validates c and writes it, unless the file changed since base (its hash when the page loaded).
 func (l *LiveConfig) Save(c Config, base string) error {
-	if err := c.Validate(); err != nil {
-		return err
-	}
 	old, sha, err := l.Raw()
 	if err != nil {
 		return err
@@ -126,10 +137,16 @@ func (l *LiveConfig) Save(c Config, base string) error {
 	if sha != base {
 		return invalid("%s changed since the page was loaded; reload the Settings page and try again.", l.Path)
 	}
-	// port and hosts are not on the page: keep them from the file.
+	// port and hosts are not on the page: keep them from the file. An import does not know naming either.
 	var current Config
 	if _, err := config.LoadFile(l.Path, &current); err == nil {
 		c.Port, c.Hosts = current.Port, current.Hosts
+		if c.Naming == nil {
+			c.Naming = current.Naming
+		}
+	}
+	if err := c.Validate(); err != nil {
+		return err
 	}
 	sort.Strings(c.ProdVaults)
 	sort.Strings(c.NonProdVaults)
@@ -181,6 +198,9 @@ func fileConfig(c Config) map[string]any {
 	}
 	if len(c.Apps) > 0 {
 		out["apps"] = c.Apps
+	}
+	if c.Naming != nil && !c.Naming.IsZero() {
+		out["naming"] = c.Naming
 	}
 	return out
 }
@@ -307,6 +327,7 @@ type settingsJSON struct {
 	NonProdVaults []string          `json:"non_prod_vaults"`
 	KubeContexts  map[string]string `json:"kube_contexts"`
 	Apps          []appJSON         `json:"apps"`
+	Naming        *eso.Naming       `json:"naming"` // as written; null: no section, or keep the file's
 }
 
 type appJSON struct {
@@ -316,7 +337,7 @@ type appJSON struct {
 
 func toSettingsJSON(c Config) settingsJSON {
 	out := settingsJSON{ProdVaults: append([]string{}, c.ProdVaults...), NonProdVaults: append([]string{}, c.NonProdVaults...),
-		KubeContexts: map[string]string{}, Apps: []appJSON{}}
+		KubeContexts: map[string]string{}, Apps: []appJSON{}, Naming: c.Naming}
 	for k, v := range c.KubeContexts {
 		out.KubeContexts[k] = v
 	}
@@ -327,7 +348,7 @@ func toSettingsJSON(c Config) settingsJSON {
 }
 
 func (s settingsJSON) config() Config {
-	c := Config{ProdVaults: s.ProdVaults, NonProdVaults: s.NonProdVaults, KubeContexts: s.KubeContexts}
+	c := Config{ProdVaults: s.ProdVaults, NonProdVaults: s.NonProdVaults, KubeContexts: s.KubeContexts, Naming: s.Naming}
 	for _, a := range s.Apps {
 		c.Apps = append(c.Apps, App{Name: a.App, Envs: a.Envs})
 	}
@@ -360,6 +381,6 @@ func settingsState(store SettingsStore, legacy string) (any, error) {
 	}
 	_, legacyErr := os.Stat(legacy)
 	return map[string]any{"file": fileOf(store), "sha": sha, "exists": sha != "", "config": toSettingsJSON(store.Get()),
-		"shared": usesShared(store),
+		"shared": usesShared(store), "naming_default": eso.Default(),
 		"legacy": map[string]any{"path": legacy, "found": legacyErr == nil}}, nil
 }
