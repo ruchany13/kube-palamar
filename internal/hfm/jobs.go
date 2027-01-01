@@ -456,6 +456,17 @@ func deref(s *string) string {
 	return *s
 }
 
+// stillHas is an error when a Reload since the diff dropped the environment of a run or moved it to another
+// kube context.
+func (s *Snapshot) stillHas(plan []*Run) error {
+	for _, r := range plan {
+		if rel := s.release(r.Env, r.Index); rel == nil || rel.Context != r.Context {
+			return conflict("%s/%s: Helmfile definition changed after the diff; run the diff again.", r.Env, r.Name)
+		}
+	}
+	return nil
+}
+
 // IsProdApply: the diff saw a production environment, or a Reload since then made one of it.
 func (m *JobManager) IsProdApply(diffJobID string, runIDs []string) (bool, error) {
 	plan, source, err := m.applyPlan(diffJobID, runIDs)
@@ -464,6 +475,9 @@ func (m *JobManager) IsProdApply(diffJobID string, runIDs []string) (bool, error
 	}
 	snap, err := m.state.Current()
 	if err != nil {
+		return false, err
+	}
+	if err := snap.stillHas(plan); err != nil {
 		return false, err
 	}
 	for _, r := range plan {
@@ -485,6 +499,13 @@ func (m *JobManager) IsProdApply(diffJobID string, runIDs []string) (bool, error
 func (m *JobManager) StartApply(diffJobID string, runIDs []string) (*Job, error) {
 	plan, source, err := m.applyPlan(diffJobID, runIDs)
 	if err != nil {
+		return nil, err
+	}
+	snap, err := m.state.Current()
+	if err != nil {
+		return nil, err
+	}
+	if err := snap.stillHas(plan); err != nil {
 		return nil, err
 	}
 	runs := make([]*Run, len(plan))
@@ -561,12 +582,17 @@ func (m *JobManager) prepare(job *Job) error {
 		if r.Kind == crdKind {
 			continue
 		}
-		chart := snap.Rendered[r.Env][r.Index].Chart
+		release := snap.release(r.Env, r.Index)
+		if release == nil {
+			m.mu.Unlock()
+			return conflict("%s/%s: Helmfile definition changed after the diff; run the diff again.", r.Env, r.Name)
+		}
+		chart := release.Chart
 		repo := strings.SplitN(chart, "/", 2)[0]
 		if _, ok := snap.Repositories[repo]; ok && strings.Contains(chart, "/") &&
 			!strings.HasPrefix(chart, "oci://") && !strings.HasPrefix(chart, ".") && !strings.HasPrefix(chart, "/") {
 			repos = append(repos, repo)
-			charts = append(charts, repoChart{chart: chart, version: deref(snap.Rendered[r.Env][r.Index].Version)})
+			charts = append(charts, repoChart{chart: chart, version: deref(release.Version)})
 		}
 	}
 	m.mu.Unlock()
@@ -827,8 +853,8 @@ func (m *JobManager) apply(job *Job) {
 				fail(err)
 				return
 			}
-			release := snap.Rendered[r.Env][r.Index]
-			if release.InstallationID() != r.Installation {
+			release := snap.release(r.Env, r.Index)
+			if release == nil || release.InstallationID() != r.Installation {
 				fail(fmt.Errorf("%s/%s: Helmfile definition changed after the diff; run the diff again.", r.Env, r.Name))
 				return
 			}

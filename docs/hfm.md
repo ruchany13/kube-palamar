@@ -32,9 +32,22 @@ after moving a CLI it needs.
 You need `helmfile`, `helm` and the [helm-diff](https://github.com/databus23/helm-diff) plugin,
 plus kube contexts for your clusters. [Requirements](../README.md#requirements) shows how to install them.
 
-hfm sends each release to the cluster helmfile would use: the release's `kubeContext`, or else
-`helmDefaults.kubeContext`. If neither is set, releases go to your *current* context, so with more than
-one cluster, give every release a context, usually from an environment value:
+hfm sends each release to the cluster helmfile would use, and the Helmfile has to name it. The first of these
+that is set counts:
+
+| Order | Where | Applies to |
+|-------|-------|------------|
+| 1 | `HELMFILE_KUBE_CONTEXT` in hfm's environment (helmfile's `--kube-context`) | everything, rarely what you want |
+| 2 | `kubeContext` of the release | that release |
+| 3 | `environments.<env>.kubeContext` | the releases of that environment |
+| 4 | `helmDefaults.kubeContext` | all other releases |
+
+**hfm never uses the context that kubectl has selected at the moment.** An environment with an installed release
+that has no context is an error, "kube context not found": hfm names the releases, hides the environment and
+runs nothing there, while the others keep working. If no environment has one, hfm does not start and its card in
+palamar shows the error.
+
+Often the context comes from an environment value. The value's name (`cluster` here) is up to you:
 
 ```yaml
 environments:
@@ -121,7 +134,8 @@ the `installed:` expression from the file, `needs`, and each installation's stat
 
 1. Tick the releases you want to work on, or use **Diff → Apply** on an out-of-sync row.
 2. Pick the environments in the panel that opens. hfm only offers environments where the releases are
-   installed.
+   installed. Each box is a kube context, that is, one cluster, with the environments installed there. An
+   environment whose releases go to several clusters has a box that names all of them.
 3. Press **Diff**. Each installation runs `helmfile diff` with a selector that matches exactly that
    release (hfm checks the selector with `helmfile list` first). Output streams into the **Jobs** tab.
 4. When the diffs are done, hfm shows one card per installation with the number of added, changed and

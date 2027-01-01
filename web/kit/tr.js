@@ -97,6 +97,8 @@
   "Product %q is listed twice.": "Ürün \"{0}\" iki kez yazılmış.",
   "%s is listed as both production and non-production.": "{0} hem production hem production dışı olarak yazılmış.",
   "Kube contexts: %q -> %q is not a vault -> kube context pair.": "Kube context'leri: \"{0}\" -> \"{1}\" geçerli bir vault -> kube context eşleşmesi değil.",
+  "could not load Helmfile: %w": "Helmfile yüklenemedi: {0}",
+  "kube context not found. Add kubeContext to the release, to the environment or to helmDefaults in the Helmfile; hfm does not use the context selected in kubectl. Missing for: %s": "kube context bulunamadı. Helmfile'da release'e, ortama ya da helmDefaults'a kubeContext ekleyin; hfm, kubectl'de seçili olan context'i kullanmaz. Eksik olanlar: {0}",
   "helmfile.file must be one line.": "helmfile.file tek satır olmalı.",
   "helmfile.test_key %q: use the name of a top-level environment value (letters, digits, - and _).": "helmfile.test_key \"{0}\": ortamın en üst düzey değerlerinden birinin adını yazın (harf, rakam, - ve _).",
   "helmfile.test_values: %q cannot be a value; write 1-100 characters without spaces around them.": "helmfile.test_values: \"{0}\" değer olamaz; başında ve sonunda boşluk olmadan 1-100 karakter yazın.",
