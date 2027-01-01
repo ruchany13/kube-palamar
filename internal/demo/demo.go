@@ -1,4 +1,4 @@
-// Package demo is hfm, kvm and bgm on made-up data: a helmfile, clusters, Key Vaults and costs that exist only in data/
+// Package demo is hfm, kvm, pgp and bgm on made-up data: a helmfile, clusters, Key Vaults, PostgreSQL servers and costs that exist only in data/
 // and in memory. It runs no command and opens no connection, so it needs no helmfile, helm, kubectl, az,
 // cluster or login and cannot reach real ones. cmd/palamar-demo serves it; tests can use it too.
 package demo
@@ -34,7 +34,7 @@ type Options struct {
 	Delay time.Duration
 }
 
-// New is palamar with hfm, kvm and bgm on the demo data.
+// New is palamar with its tools on the demo data.
 func New(o Options) (*palamar.Server, error) {
 	if err := unpack(o.Dir); err != nil {
 		return nil, err
@@ -49,6 +49,10 @@ func New(o Options) (*palamar.Server, error) {
 		return nil, err
 	}
 	costs, err := loadBudget(filepath.Join(o.Dir, "budget.yaml"), o.Delay)
+	if err != nil {
+		return nil, err
+	}
+	servers, err := loadPostgres(filepath.Join(o.Dir, "postgres.yaml"), o.Delay)
 	if err != nil {
 		return nil, err
 	}
@@ -69,6 +73,10 @@ func New(o Options) (*palamar.Server, error) {
 				src := kvm.NewSource(filepath.Join(o.Dir, "kvm.yaml"), store)
 				kube := kubectl{kvm.NewKubectl(cli, func() map[string]string { return src.Get().KubeContexts })}
 				return kvm.NewServer(vaults, kube, src.Get, hosts, src), nil
+			}},
+		{Name: "pgp", Title: "PG Provision", Icon: "🐘", About: "Demo PostgreSQL servers. Every password is: demo",
+			Build: func(hosts []string) (http.Handler, error) {
+				return servers.tool(o.Dir, store, vaults, hosts)
 			}},
 		{Name: "bgm", Title: "Budget Manager", Icon: "💰", About: "Demo resources and costs.",
 			Build: func(hosts []string) (http.Handler, error) {

@@ -2,7 +2,7 @@
 
 const $ = (id) => document.getElementById(id);
 const S = {
-  inv: null, invError: null, product: null, env: null, server: "default", view: "status",
+  inv: null, invError: null, product: null, env: null, server: "default", view: "databases",
   status: null, stLoading: false, onlyMissing: false, stSel: new Set(), db: null,
   form: { scope: "service", services: new Set(), instances: new Set(), serverRoles: new Set(), rotate: "", adminUser: "", pwMode: "manual",
           adminSecret: "", q: "", remember: false },
@@ -80,13 +80,24 @@ const splitList = (v) => v.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
 // ---- views -------------------------------------------------------------------
+const listOn = () => !!D.state?.service_list;
+const home = () => listOn() ? "status" : "databases";
+
+// The tabs of the service list are there only when it is on.
+function renderNav() {
+  $("views").hidden = !listOn();
+  if (!listOn() && ["status", "provision", "jobs"].includes(S.view)) setView("databases");
+}
+
 async function setView(v) {
   if (S.view === "settings" && v !== "settings" && !(await leaveSettings())) return;
   S.view = v;
   for (const b of document.querySelectorAll("#views .tab")) b.classList.toggle("active", b.dataset.view === v);
-  for (const name of ["status", "provision", "jobs", "settings"]) $("view-" + name).hidden = name !== v;
+  for (const name of ["databases", "status", "provision", "jobs", "settings"]) $("view-" + name).hidden = name !== v;
+  $("envs").hidden = $("kv-mode").hidden = v === "databases" || !listOn();
   $("btn-settings").classList.toggle("primary", v === "settings");
   if (v === "settings") { openSettings(); loadSaved(); return; }
+  if (v === "databases") { openDatabases(); return; }
   if (!S.inv) { showSetupNeeded(); return; }
   if (v === "status" && !S.status) loadStatus();
   if (v === "jobs") loadJobs();
@@ -560,14 +571,15 @@ async function runPlan() {
 async function runJob() {
   const p = params();
   const e = envObj();
+  const typed = !!D.state?.error || (e.prod && D.state?.protected !== false);
   const password = $("f-password").value;
   if (p.admin_mode === "manual" && !password) { toast(T("Type the admin password."), true); return; }
   if (p.admin_mode === "saved" && S.saved && !savedEntry(p)) { toast(T`Nothing is saved for ${savedKey(p)}.`, true); return; }
   if (!(await ensureUnlocked(p))) return;
   const confirm = await modal((close) => {
-    const input = e.prod ? h("input", { type: "text", placeholder: e.name, autocomplete: "off" }) : null;
-    const go = h("button", { class: "btn " + (e.prod ? "danger" : "primary"), disabled: e.prod,
-      onclick: () => close(e.prod ? input.value : "yes") }, T("Run"));
+    const input = typed ? h("input", { type: "text", placeholder: e.name, autocomplete: "off" }) : null;
+    const go = h("button", { class: "btn " + (e.prod ? "danger" : "primary"), disabled: typed,
+      onclick: () => close(typed ? input.value : "yes") }, T("Run"));
     if (input) {
       input.addEventListener("input", () => { go.disabled = input.value !== e.name; });
       input.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !go.disabled) go.click(); });
@@ -825,13 +837,14 @@ function select(value, options, onchange, empty) {
 function renderSettings() {
   const st = S.set, d = st.draft;
   const view = $("view-settings");
+  const list = d.service_list ?? listOn(); // what only the service list uses stays out of the way without it
   const rerender = () => renderSettings();
   const save = h("button", { class: "btn primary", onclick: saveSettings }, T("Save"));
   const discard = h("button", { class: "btn", onclick: () => { st.draft = clone(st.saved); rerender(); } }, T("Discard changes"));
   const changed = () => { save.disabled = !settingsDirty(); discard.disabled = !settingsDirty(); };
   const text = (obj, key, placeholder, cls = "", num = false) => h("input", { type: "text", class: cls, value: num && !obj[key] ? "" : (obj[key] ?? ""), placeholder,
     oninput: (e) => { const v = e.target.value.trim(); if (num) obj[key] = v === "" ? 0 : Number(v) || v; else obj[key] = v; changed(); } });
-  const list = (obj, key, placeholder, cls = "wide") => h("input", { type: "text", class: cls, value: (obj[key] || []).join(", "), placeholder,
+  const words = (obj, key, placeholder, cls = "wide") => h("input", { type: "text", class: cls, value: (obj[key] || []).join(", "), placeholder,
     oninput: (e) => { obj[key] = splitList(e.target.value); changed(); } });
   const remove = (arr, i) => h("button", { class: "btn ghost sm", onclick: () => { arr.splice(i, 1); rerender(); } }, T("Remove"));
   const serverNames = d.servers.map((s) => s.name).filter(Boolean);
@@ -872,7 +885,7 @@ function renderSettings() {
       h("label", {}, T("Server grants"), checks(r.server_grants, SERVER_GRANTS, changed)),
       h("label", {}, T("Attributes"), checks(r.attributes, ROLE_ATTRS, changed))),
     h("div", { class: "set-row" },
-      h("label", {}, T("Databases (* = every database on the server)"), list(r, "databases", "*")),
+      h("label", {}, T("Databases (* = every database on the server)"), words(r, "databases", "*")),
       h("label", {}, T("Privileges in them"), checks(r.db_privileges, DB_PRIVS, changed))),
     h("div", { class: "set-row" }, h("label", {}, T("Settings (name=value per line)"), h("textarea", { rows: 2, spellcheck: "false",
       oninput: (e) => {
@@ -921,7 +934,7 @@ function renderSettings() {
     h("td", {}, text(s, "kv_scope", s.role ? s.role.replaceAll("_", "-") : "")),
     h("td", {}, select(s.layout || "single", layoutNames, (v) => { s.layout = v === "single" ? "" : v; changed(); })),
     h("td", {}, text(s, "server", "default", "short")),
-    h("td", {}, list(s, "extra_scopes", "other-scope", "")),
+    h("td", {}, words(s, "extra_scopes", "other-scope", "")),
     h("td", {}, h("button", { class: "btn ghost sm", onclick: () => { p.pgp.services.splice(i, 1); rerender(); } }, "✕")));
   const productCard = (p) => h("div", { class: "set-card" },
     h("div", { class: "set-row" },
@@ -952,14 +965,21 @@ function renderSettings() {
       h("div", { class: "spacer" }), discard, save),
     legacy,
     h("section", { class: "set-section" },
+      h("h3", {}, T("Connection")),
+      h("div", { class: "set-row" }, h("label", {}, T("Encryption of pgp's connections (sslmode)"), h("select", { onchange: (e) => { d.sslmode = e.target.value === "require" ? "" : e.target.value; changed(); } },
+        ["require", "verify-full", "verify-ca", "prefer", "allow", "disable"].map((m) => h("option", { value: m, selected: (d.sslmode || "require") === m ? "" : null }, m))))),
+      h("p", { class: "muted" }, T("require encrypts every connection. disable is only for a test server on your own computer. The Databases page writes the same value into connection strings."))),
+    h("section", { class: "set-section" },
+      h("h3", {}, T("Service list")),
+      h("label", { class: "check" }, h("input", { type: "checkbox", checked: list, onchange: (e) => { d.service_list = e.target.checked; rerender(); } }), T("Show the service list (Status, Provision and Runs)")),
+      h("p", { class: "muted" }, T("For many services that exist in several environments: you list products, environments and services once, and pgp sets up their databases, users and Key Vault secrets together. Hiding it keeps what you entered."))),
+    !list ? null : [h("section", { class: "set-section" },
       h("h3", {}, T("Key Vault and connection strings")),
       h("p", { class: "muted" }, T("Secret names follow "), h("code", {}, "<product>-<env>--<scope>--<key>"),
         T(". With Key Vault on, pgp uses your "), h("code", {}, "az login"),
         T(" session to read admin passwords and to store the generated connection strings. With it off, nothing touches Azure: you type the admin password (or use a local one) and new connection strings are shown once after a run.")),
       h("div", { class: "set-row" },
         h("label", { class: "check" }, h("input", { type: "checkbox", checked: d.key_vault, onchange: (e) => { d.key_vault = e.target.checked; changed(); } }), T("use Key Vault")),
-        h("label", {}, "sslmode", h("select", { onchange: (e) => { d.sslmode = e.target.value === "require" ? "" : e.target.value; changed(); } },
-          ["require", "verify-full", "verify-ca", "prefer", "allow", "disable"].map((m) => h("option", { value: m, selected: (d.sslmode || "require") === m ? "" : null }, m)))),
         h("label", {}, T("Pool size (npgsql-pool)"), text(d, "pool_size", "20", "short", true)))),
     h("section", { class: "set-section" },
       h("h3", {}, T("PostgreSQL servers")),
@@ -974,14 +994,14 @@ function renderSettings() {
     h("section", { class: "set-section" },
       h("h3", {}, T("Layouts")),
       h("p", { class: "muted" }, T("How a service maps to databases and secrets. The built-in single layout makes one database named after the role and one "),
-        h("code", {}, "ConnectionStrings--Default"), T(" secret. A layout with instances (cells, tenants, shards) makes one database per instance.")),
+        h("code", {}, "ConnectionStrings--DefaultConnection"), T(" secret. A layout with instances (cells, tenants, shards) makes one database per instance.")),
       d.layouts.map(layoutCard),
       h("button", { class: "btn", onclick: () => { d.layouts.push({ name: "", db: "{role}_{instance:nodash}", instances: [], secrets: [] }); rerender(); } }, "+ Layout")),
     h("section", { class: "set-section" },
       h("h3", {}, T("Products")),
       h("p", { class: "muted" }, T("Environments come from the shared settings (palamar/kvm); here you pick each one's PostgreSQL server and the product's services.")),
       d.products.map(productCard),
-      h("button", { class: "btn", onclick: () => { d.products.push({ name: "", environments: [], pgp: { role_prefix: "", services: [] } }); rerender(); } }, T("+ Product"))),
+      h("button", { class: "btn", onclick: () => { d.products.push({ name: "", environments: [], pgp: { role_prefix: "", services: [] } }); rerender(); } }, T("+ Product")))],
     h("section", { class: "set-section", id: "saved-section" }),
   );
   renderSaved();
@@ -1089,6 +1109,9 @@ async function saveSettings() {
     renderSettings();
     toast(T("Settings saved."));
     await loadInventory();
+    D.list = null;
+    await loadEasy();
+    renderNav();
   } catch (e) { toast(e.message, true); }
 }
 
@@ -1145,12 +1168,14 @@ function bindViews() {
 async function init() {
   for (const id of ["view-status", "view-provision"]) VIEW_HTML[id] = $(id).innerHTML;
   for (const b of document.querySelectorAll("#views .tab")) b.addEventListener("click", () => setView(b.dataset.view));
-  $("btn-settings").addEventListener("click", () => setView(S.view === "settings" ? "status" : "settings"));
+  $("btn-settings").addEventListener("click", () => setView(S.view === "settings" ? home() : "settings"));
   bindViews();
   try { S.saved = await api("/api/saved"); } catch { S.saved = null; }
   await loadInventory();
-  setView(S.inv ? "status" : "settings");
-  loadJobs();
+  try { await loadEasy(); } catch (e) { $("view-databases").replaceChildren(h("div", { class: "placeholder" }, e.message)); setView("databases"); return; }
+  renderProtection(); renderNav();
+  setView(listOn() ? (S.inv ? "status" : "settings") : "databases");
+  if (listOn()) loadJobs();
 }
 
 init();

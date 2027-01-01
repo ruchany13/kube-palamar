@@ -2,15 +2,15 @@ package pgp
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/pbkdf2"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
 )
@@ -23,6 +23,8 @@ type fakeServer struct {
 	roles     map[string]string // role -> password ("" unknown/kept)
 	dbs       map[string]bool
 	calls     []string
+	owners    map[string]string // database -> owner when it is not the role of the same name
+	special   map[string]string // role -> "admin" or "nologin"
 	walLevel  string
 	failOn    string // a call name that fails
 	onStep    func(call string)
@@ -43,29 +45,13 @@ func (f *fakeServer) record(call string) error {
 	return nil
 }
 
-// checkVerifier returns the password a SCRAM verifier was made from, when it is one of candidates.
-func checkVerifier(v, pw string) bool {
-	if !strings.HasPrefix(v, "SCRAM-SHA-256$") {
-		return v == pw
-	}
-	rest := strings.TrimPrefix(v, "SCRAM-SHA-256$")
-	iterSalt, keys, _ := strings.Cut(rest, "$")
-	iterS, saltB64, _ := strings.Cut(iterSalt, ":")
-	storedB64, _, _ := strings.Cut(keys, ":")
-	iter, _ := strconv.Atoi(iterS)
-	salt, _ := base64.StdEncoding.DecodeString(saltB64)
-	salted, _ := pbkdf2.Key(sha256.New, pw, salt, iter, 32)
-	h := hmac.New(sha256.New, salted)
-	h.Write([]byte("Client Key"))
-	stored := sha256.Sum256(h.Sum(nil))
-	return base64.StdEncoding.EncodeToString(stored[:]) == storedB64
-}
+func checkVerifier(v, pw string) bool { return PasswordMatches(v, pw) }
 
 func (f *fakeServer) Admin(_ context.Context, c ConnInfo) (Admin, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if c.Password != f.adminPass {
-		return nil, errors.New("password authentication failed for user " + c.User)
+		return nil, &pgconn.PgError{Severity: "FATAL", Code: "28P01", Message: "password authentication failed for user " + c.User}
 	}
 	return &fakeAdmin{f: f}, nil
 }
@@ -75,7 +61,7 @@ func (f *fakeServer) Login(_ context.Context, c ConnInfo) error {
 	defer f.mu.Unlock()
 	v, ok := f.roles[c.User]
 	if !ok || v == "" || !checkVerifier(v, c.Password) {
-		return errors.New("password authentication failed for user " + c.User)
+		return &pgconn.PgError{Severity: "FATAL", Code: "28P01", Message: "password authentication failed for user " + c.User}
 	}
 	if !f.dbs[c.Database] {
 		return fmt.Errorf("database %q does not exist", c.Database)
@@ -121,6 +107,12 @@ func (a *fakeAdmin) Setting(_ context.Context, name string) (string, error) {
 	if name == "wal_level" {
 		return a.f.walLevel, nil
 	}
+	if name == "server_version_num" {
+		return strconv.Itoa(a.f.version), nil
+	}
+	if name == "server_version" {
+		return strconv.Itoa(a.f.version/10000) + ".1 (Test)", nil
+	}
 	return "", errors.New("unknown setting " + name)
 }
 
@@ -159,6 +151,64 @@ func (a *fakeAdmin) SetupServiceDB(_ context.Context, role string) error {
 	a.f.mu.Lock()
 	defer a.f.mu.Unlock()
 	return a.f.record("schema " + role)
+}
+
+func (a *fakeAdmin) Databases(context.Context) ([]DatabaseInfo, error) {
+	a.f.mu.Lock()
+	defer a.f.mu.Unlock()
+	var out []DatabaseInfo
+	for _, db := range slices.Sorted(maps.Keys(a.f.dbs)) {
+		if db == "postgres" {
+			continue
+		}
+		owner := or(a.f.owners[db], db)
+		kind := a.f.special[owner]
+		out = append(out, DatabaseInfo{Name: db, Owner: owner, Login: kind != "nologin", Admin: kind == "admin"})
+	}
+	return out, nil
+}
+
+func (a *fakeAdmin) CreateLogin(_ context.Context, role, verifier string) error {
+	a.f.mu.Lock()
+	defer a.f.mu.Unlock()
+	if err := a.f.record("create-login " + role); err != nil {
+		return err
+	}
+	if _, ok := a.f.roles[role]; ok {
+		return &pgconn.PgError{Code: "42710", Message: "role exists"}
+	}
+	a.f.roles[role] = verifier
+	return nil
+}
+
+func (a *fakeAdmin) CreateOwnDatabase(_ context.Context, role string) (bool, error) {
+	a.f.mu.Lock()
+	defer a.f.mu.Unlock()
+	if err := a.f.record("create-database " + role); err != nil {
+		return false, err
+	}
+	a.f.dbs[role] = true
+	return true, a.f.record("own-schema " + role)
+}
+
+func (a *fakeAdmin) DropNewRole(_ context.Context, role string) error {
+	a.f.mu.Lock()
+	defer a.f.mu.Unlock()
+	if err := a.f.record("drop-role " + role); err != nil {
+		return err
+	}
+	delete(a.f.roles, role)
+	return nil
+}
+
+func (a *fakeAdmin) SetPassword(_ context.Context, role, verifier string) error {
+	a.f.mu.Lock()
+	defer a.f.mu.Unlock()
+	if err := a.f.record("set-password " + role); err != nil {
+		return err
+	}
+	a.f.roles[role] = verifier
+	return nil
 }
 
 // fakeVault is Key Vault in memory.

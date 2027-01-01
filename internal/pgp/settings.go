@@ -8,6 +8,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/ruchany13/kube-palamar/internal/core/config"
+	"github.com/ruchany13/kube-palamar/internal/core/server"
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
 )
 
@@ -110,14 +111,56 @@ func (s *Source) Save(v shared.PGPView, base string) error {
 	if err := ValidateView(v); err != nil {
 		return err
 	}
+	// The protection is turned off on its own, with a warning, never as part of a form.
+	cur, err := s.Load()
+	v.ProdConfirmation = cur.ProdConfirmation
+	if err != nil {
+		v.ProdConfirmation = nil
+	}
 	if s.UsesShared() {
 		return s.Shared.Update(base, func(c *shared.Config) error { return c.ApplyPGP(v) })
 	}
-	cur := s.OwnConfig()
 	var c shared.Config
 	if err := c.ApplyPGP(v); err != nil {
 		return err
 	}
+	return s.saveOwn(c, base)
+}
+
+// Load is View that returns the error of a broken file instead of the last good settings.
+func (s *Source) Load() (shared.PGPView, error) {
+	if s.UsesShared() {
+		c, err := s.Shared.Load()
+		return c.PGPView(), err
+	}
+	c, _, err := s.Own.Get()
+	return shared.Config{PGP: c.PGP, Products: c.Products}.PGPView(), err
+}
+
+// Change applies f to pgp's section of the file in use as it is now.
+func (s *Source) Change(f func(*shared.PGP)) error {
+	_, base, err := s.Raw()
+	if err != nil {
+		return err
+	}
+	if _, err := s.Load(); err != nil {
+		return server.Conflict("%s cannot be read, so nothing was saved. Fix the file first.", s.File())
+	}
+	if s.UsesShared() {
+		return s.Shared.Update(base, func(c *shared.Config) error { f(&c.PGP); return nil })
+	}
+	own := s.OwnConfig()
+	c := shared.Clone(shared.Config{PGP: own.PGP, Products: own.Products})
+	f(&c.PGP)
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	return s.saveOwn(c, base)
+}
+
+// saveOwn writes c to pgp.yaml, keeping what is pgp's own.
+func (s *Source) saveOwn(c shared.Config, base string) error {
+	cur := s.OwnConfig()
 	out := FileConfig{Port: cur.Port, Hosts: cur.Hosts, PasswordStore: cur.PasswordStore, PGP: c.PGP, Products: c.Products}
 	err := config.SaveYAML(s.Own.Path, settingsHeader, out, base)
 	if errors.Is(err, config.ErrChanged) {

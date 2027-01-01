@@ -22,11 +22,10 @@ daha rahat bir pencere. Arama, ekleme, güncelleme, disable, silme, geri alma ve
 Hangi secret'ın test, stage ve prod'da olduğunu karşılaştırır, bir secret'ı okuyan ExternalSecret'ları
 bulup hemen senkronize olmaya zorlar.
 
-**pgp (PG Provision Manager).** Birden çok ürün ve sunucu üzerinde her servisin (hücre ya da
-tenant'lara bölünmüş servislerde her instance'ın) PostgreSQL rolünü ve veritabanını, sunucu başına izleme
-ya da CDC rolleriyle birlikte doğru yetkilerle oluşturur, bağlantı cümlelerini hazırlar. Azure Key Vault açıkken
-admin parolasını vault'tan okur ve bağlantı cümlelerini oraya yazar; kapalıyken hiç Azure gerektirmez ve
-yeni bağlantı cümlelerini sayfada bir kez gösterir.
+**pgp (PG Provision Manager).** PostgreSQL sunucunuza bağlanın, bir ad yazın; kendi kullanıcısı olan yeni bir veritabanı ve
+uygulamanızın istediği biçimde (URI, .NET, JDBC) bağlantı bilgisi hazır olsun. Sunucudaki veritabanlarını listeler, bağlantıyı
+sınar, parola yeniler; Azure gerektirmez. Çok sayıda servisiniz varsa servis listesi hepsinin veritabanlarını, rollerini ve Key
+Vault secret'larını ürünler, ortamlar ve sunucular genelinde birlikte hazırlar.
 
 **bgm (Budget Manager).** Azure aboneliklerinizde ne olduğunu tek tek ya da birlikte gösterir: her kaynak türü
 için (AKS, PostgreSQL, PVC, Redis…) tek satırda adedi ve son bir ila altı aydaki maliyeti. Türe tıklayınca kaynakları
@@ -48,7 +47,7 @@ olması gereken komutlarla yapar; yalnızca kullandığınız araçların komutl
 |---|---|---|
 | **hfm** | `helmfile`, `helm`, `helm-diff` eklentisi, cluster'larınızı içeren bir kubeconfig | `kubectl`: cevap vermeyen cluster'ları zaman aşımını beklemeden atlar. `crds.yaml`'daki CRD'ler için gereklidir |
 | **kvm** | Azure CLI (`az`) ve `az login` | `kubectl`: ExternalSecret'ları bulur ve senkronlar |
-| **pgp** | PostgreSQL sunucularınıza (16 veya daha yenisi) ağ erişimi | Azure CLI ve `az login`: yalnızca Key Vault açıksa |
+| **pgp** | PostgreSQL sunucularınıza (16 veya daha yenisi) ağ erişimi | Azure CLI ve `az login`: yalnızca Key Vault'a kaydetmek için |
 | **bgm** | Azure CLI (`az`) ve `az login`; Reader ve Cost Management Reader rolleri | `kubectl`: etiketi olmayan diskin PVC adını bulur |
 
 ```powershell
@@ -312,12 +311,12 @@ make demo                                  # http://127.0.0.1:8770
 go run ./cmd/palamar-demo --dir ./tmp-demo # demo dosyalarını kendi dizininizde tutup düzenleyin
 ```
 
-Demo, `internal/demo/data` içindeki uydurma helmfile, cluster, Key Vault ve maliyetlerle çalışan hfm, kvm ve bgm'dir.
-`helmfile`, `helm`, `kubectl` veya `az` çalıştırmaz, bu yüzden gerçek bir cluster'a ya da vault'a erişemez.
+Demo, `internal/demo/data` içindeki uydurma helmfile, cluster, Key Vault, PostgreSQL sunucuları ve maliyetlerle çalışan hfm, kvm, pgp ve bgm'dir.
+`helmfile`, `helm`, `kubectl` veya `az` çalıştırmaz, hiçbir veritabanına bağlanmaz; bu yüzden gerçek bir cluster'a, vault'a ya da sunucuya erişemez.
 Diff, apply, sürüm güncelleme ve secret değişiklikleri çalışır, sunucu durunca unutulur. Gösterilecek
-durumları `cluster.yaml` (kurulu release'ler, chart sürümleri), `azure.yaml` (vault'lar, secret'lar) ve `budget.yaml` (kaynaklar, maliyetler)
+durumları `cluster.yaml` (kurulu release'ler, chart sürümleri), `azure.yaml` (vault'lar, secret'lar), `postgres.yaml` (sunucular, veritabanları) ve `budget.yaml` (kaynaklar, maliyetler)
 belirler. `--dir` ile düzenlediğiniz dosyalar bir sonraki başlatmada okunur. `internal/demo/data` içine
-gerçek isim veya değer koymayın. pgp demoda yoktur.
+gerçek isim veya değer koymayın. pgp'de bütün parolalar `demo`.
 
 `cmd/<araç>` giriş noktalarını, `internal/<araç>` her aracın mantığını ve API'sini, `internal/palamar`
 birleşik sunucuyu, `internal/core` bütün araçların paylaştığı kısımları (komut satırı, arka plan servisi,
