@@ -58,7 +58,7 @@ func newEnv(t *testing.T) *env {
 	set := Settings{Store: e.store, Legacy: func() string { return filepath.Join(dir, "ops.yaml") },
 		Seed: func() (shared.Config, error) {
 			return Seed(shared.KVMView{Apps: []shared.KVMApp{{Name: "shop", Envs: []shared.AppVault{{Env: "test", Vault: "kv-shop-test-01"}}}}},
-				shared.PGPView{}, "~/infra/helmfile.yaml")
+				shared.PGPView{}, shared.Helmfile{File: "~/infra/helmfile.yaml"})
 		}}
 	e.srv = New(tools, set, server.AllowedHosts("NO_SUCH_ENV", nil))
 	t.Cleanup(func() {
@@ -311,12 +311,12 @@ func TestSeedFromToolFiles(t *testing.T) {
 			ProdVaults: []string{"kv-shop-prod-01"}},
 		shared.PGPView{PGP: shared.PGP{KeyVault: true, Servers: srv},
 			Products: shared.Products{{Name: "shop", PGP: services, Envs: shared.Envs{{Name: "test", Vault: "kv-shop-test-01", Postgres: "shop-test"}}}}},
-		"~/infra/helmfile.yaml")
+		shared.Helmfile{File: "~/infra/helmfile.yaml", TestKey: "stage", TestValues: []string{"nonprod"}, TestEnvs: []string{"dev"}, Concurrency: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := c.Products[0]
-	if p.Name != "shop" || len(p.Envs) != 2 || p.Envs[0].Postgres != "shop-test" || !c.PGP.KeyVault || c.Helmfile.File == "" || p.PGP == nil {
+	if p.Name != "shop" || len(p.Envs) != 2 || p.Envs[0].Postgres != "shop-test" || !c.PGP.KeyVault || c.Helmfile.TestKey != "stage" || len(c.Helmfile.TestValues) != 1 || len(c.Helmfile.TestEnvs) != 1 || c.Helmfile.Concurrency != 3 || c.Helmfile.File == "" || p.PGP == nil {
 		t.Fatalf("seed: %+v", c)
 	}
 	if kv := c.KVM(); len(kv.ProdVaults) != 1 || !p.Envs[1].Prod || len(c.Keyvault.ProdVaults) != 0 {
@@ -328,7 +328,7 @@ func TestSeedFromToolFiles(t *testing.T) {
 	// pgp.yaml without Key Vault does not clear kvm's vaults.
 	c, err = Seed(shared.KVMView{Apps: []shared.KVMApp{{Name: "shop", Envs: []shared.AppVault{{Env: "test", Vault: "kv-shop-test-01"}}}}},
 		shared.PGPView{PGP: shared.PGP{Servers: srv}, Products: shared.Products{{Name: "shop",
-			Envs: shared.Envs{{Name: "test", Postgres: "shop-test"}, {Name: "prod", Prod: true, Postgres: "shop-test"}}}}}, "")
+			Envs: shared.Envs{{Name: "test", Postgres: "shop-test"}, {Name: "prod", Prod: true, Postgres: "shop-test"}}}}}, shared.Helmfile{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +336,7 @@ func TestSeedFromToolFiles(t *testing.T) {
 		t.Fatalf("merge: %+v", e)
 	}
 	// an empty pgp.yaml is skipped, not an error.
-	if _, err := Seed(shared.KVMView{}, shared.PGPView{}, ""); err != nil {
+	if _, err := Seed(shared.KVMView{}, shared.PGPView{}, shared.Helmfile{}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -346,5 +346,20 @@ func TestDrainReachesTools(t *testing.T) {
 	e.srv.Drain(time.Second)
 	if !e.tool.drained.Load() {
 		t.Fatal("tool not drained")
+	}
+}
+
+func TestSettingsPageKeepsHelmfileSettings(t *testing.T) {
+	e := newEnv(t)
+	if err := os.WriteFile(e.store.File(), []byte("helmfile: {file: ~/x.yaml, test_key: stage, test_values: [nonprod], test_envs: [dev], concurrency: 3}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st := decode[settingsResp](t, e.do("GET", "/_palamar/api/settings", "", api))
+	c := st.Config
+	c.Tools = []string{"aaa"}
+	body, _ := json.Marshal(map[string]any{"sha": st.SHA, "config": c})
+	got := decode[settingsResp](t, e.do("PUT", "/_palamar/api/settings", string(body), api)).Config.Helmfile
+	if got.TestKey != "stage" || strings.Join(got.TestValues, ",") != "nonprod" || strings.Join(got.TestEnvs, ",") != "dev" || got.Concurrency != 3 {
+		t.Fatalf("saved: %+v", got)
 	}
 }

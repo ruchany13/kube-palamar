@@ -56,8 +56,24 @@ releases:
     kubeContext: "{{ .Values.cluster }}"
 ```
 
-`tier: test` bir ortamı test ortamı olarak işaretler (ayrıntısı [Prod güvenliği](#prod-güvenliği)
-bölümünde).
+`tier: test` bir ortamı test ortamı olarak işaretler. Sizin ortamlarınız bunu başka türlü söylüyorsa, ör.
+`stage: nonprod`, bunu hfm'ye [Prod güvenliği](#prod-güvenliği) bölümündeki gibi bildirin.
+
+### Helmfile nasıl yazılmış olabilir?
+
+hfm ortamları helmfile'dan ya da `bases:` altındaki dosyalardan okur. Bu bölümde şablon olmamalıdır. Hiç ortam
+tanımlamayan bir helmfile'da helmfile'ın kendi `default` ortamı kullanılır ve prod sayılır.
+
+Release'ler istediğiniz girintiyle yazılabilir; `{{ if }}` bazılarını bir ortamın dışında bırakabilir. hfm bir
+release'in dosyadaki hangi bloktan geldiğini anlayamazsa (ör. `{{ range }}` kullanıldığında) **Helmfile'a yaz**
+dışında her şey çalışır; bu versiyonları elle değiştirin.
+
+Şunlar desteklenmez:
+
+- dosya olarak bir `helmfile.d` klasörü ve iç içe `helmfiles:` içindeki release'ler (listede görünmezler): bu
+  helmfile'ları tek tek açın,
+- `condition:`: hfm böyle bir release'i, koşulu kapalı olan ortamda da kurulu gösterir. Yerine `installed:`
+  kullanın.
 
 ## hfm'i başlatmak
 
@@ -128,7 +144,7 @@ hfm'in sizin yerinize yaptığı birkaç şey:
   Helm repo index'i kullanmaz. Yerelde farklı URL ile tanımlı repo hata verir.
 - İki ortam aynı kurulum için *farklı* diff üretirse birini seçmeniz gerekir; ikisini birden aynı
   release'e uygulamaz.
-- Diff'ler aynı anda en fazla sekiz tane (config'teki `concurrency:`) çalışır. Apply'lar bağımlılık
+- Diff'ler aynı anda en fazla sekiz tane (ayarlardaki `concurrency:`) çalışır. Apply'lar bağımlılık
   sırasıyla (`needs`) tek tek çalışır.
 - hfm bir job başlamadan önce her kube context'ine bir kez sorar (`kubectl version`, 5 sn zaman aşımı).
   Cevap vermeyen bir cluster'daki kurulumlar, helmfile'ın bir dakikalık zaman aşımını beklemeden
@@ -187,8 +203,8 @@ CRD'lerde (sahip `kubectl-client-side-apply`) görülen budur: bunları sizin ku
 (`kubectl get crd <ad> --show-managed-fields -o yaml`). Bir release'in tüm kaynakları tek kubectl
 çağrısıyla uygulandığından, bir `extra` setindeki ayar bütün release'i kapsar.
 
-Bozuk bir `crds.yaml` diff'i ayrıştırma hatasıyla durdurur; dosya yoksa özellik kapalıdır. CRD kartları
-için `PATH`'te `kubectl` olmalıdır. Windows'ta `kubectl diff` ayrıca `PATH`'te bir `diff` programı ister; Git for
+Bozuk bir `crds.yaml` diff'i ayrıştırma hatasıyla durdurur; dosya yoksa ya da bu liste değil de
+bir Kubernetes manifest'iyse özellik kapalıdır. CRD kartları için `PATH`'te `kubectl` olmalıdır. Windows'ta `kubectl diff` ayrıca `PATH`'te bir `diff` programı ister; Git for
 Windows'unki `C:\Program Files\Git\usr\bin` klasöründedir. Aynı örnek [`examples/crds.yaml`](../examples/crds.yaml) içindedir.
 
 ## Güncellemeler: yeni chart versiyonları
@@ -213,9 +229,30 @@ bir diff'e geri dönebilirsiniz. Job'lar yalnızca bellekte tutulur, yeniden ba�
 
 ## Prod güvenliği
 
-hfm aksi söylenmedikçe her ortamı prod sayar. values'unda `tier: test` olan ya da
-`~/.config/palamar/hfm.yaml`'da `test_envs:` altında listelenen ortam test ortamıdır. Prod'a apply için
-onay penceresine `PROD` yazmanız gerekir. Diff hiçbir şey değiştirmediği için onay istemez.
+hfm aksi söylenmedikçe her ortamı prod sayar. Prod'a apply için onay penceresine `PROD` yazmanız gerekir. Diff
+hiçbir şey değiştirmediği için onay istemez.
+
+Hiçbir ayar yoksa, doğrudan helmfile'a yazılmış değerleri arasında `tier: test` olan ortam test ortamıdır. Test
+ortamlarını başka türlü işaretliyorsanız palamar'ın **⚙ Ortak ayarlar** sayfasındaki **Helmfile** bölümünü
+kullanın ya da aynı ayarları dosyaya yazın:
+
+```yaml
+# ~/.config/palamar/palamar.yaml
+helmfile:
+  test_key: stage              # bakılacak değer (varsayılan: tier)
+  test_values: [nonprod, dev]  # bunlardan biriyse test ortamıdır (varsayılan: test)
+  test_envs: [sandbox]         # değerleri ne olursa olsun test sayılacak ortamlar
+```
+
+- `test_key` en üst düzeydeki bir değerdir ve birebir karşılaştırılır: `Nonprod`, `nonprod` ile aynı değildir.
+- `test_key` ya da `test_values` yazılıysa hfm, helmfile'ın hesapladığı son değere bakar. Değer bu yüzden ortamın
+  bir values dosyasından da gelebilir. `test_key: tier` yazdığınızda da böyledir.
+- Değeri ortamın kendisi vermelidir. Helmfile'ınızda, varsayılanları bütün ortamlara ulaşan en üst düzey bir
+  `values:` bölümü de varsa, yalnızca oradan ya da bir `.gotmpl` dosyasından gelen değer sayılmaz. Böyle bir ortamı
+  `test_envs` altına yazın.
+- Boş ya da yanlış yazılmış bir ayar hiçbir ortamı test ortamı yapmaz.
+- Değişiklik **Yeniden yükle** ile geçerli olur. Ortam artık prod ise, daha önce alınmış bir diff'in apply'ı da
+  `PROD` ister.
 
 ## Yapılandırma
 
@@ -225,9 +262,18 @@ Hepsi isteğe bağlı. `~/.config/palamar/hfm.yaml`:
 file: ~/src/infra/helmfile/helmfile.yaml.gotmpl   # hfm her yerden başlatılabilsin
 port: 8766
 concurrency: 8                                    # paralel diff sayısı
-test_envs: [dev, staging]                         # bunlarda PROD onayı istenmez
+test_key: stage                                   # bkz. "Prod güvenliği"
+test_values: [nonprod, dev]
+test_envs: [sandbox]                              # bunlarda PROD onayı istenmez
 hosts: [hfm.mybox.internal]                       # arayüz için ek host adları
 ```
+
+`file`, `concurrency`, `test_key`, `test_values` ve `test_envs` ortak `palamar.yaml`'daki `helmfile:` bölümüne de
+yazılabilir; **⚙ Ortak ayarlar** sayfası onları orada düzenler. Her biri için önce `palamar.yaml`'a, sonra
+`hfm.yaml`'a, en son varsayılana bakılır. `test_key` ve `test_values` birlikte değerlendirilir: ikisi de,
+herhangi birini içeren ilk dosyadan alınır. `--concurrency` iki dosyadan da önce gelir. Yeni `concurrency` değeri
+bir sonraki diff'te geçerli olur. hfm servisini daha eski bir sürümle kurduysanız `hfm service install`
+komutunu yeniden çalıştırın, çünkü eski servis sabit bir `--concurrency` ile başlatılıyordu.
 
 Helmfile şu sırayla aranır: `--file`, `$HFM_FILE`, ortak `palamar.yaml`'daki `helmfile.file` (dosya
 varsa), config'teki `file:`, sonra mevcut klasörde sırasıyla

@@ -388,7 +388,7 @@ function renderDrawer() {
       h("dl", { class: "kv" },
         h("dt", {}, "Chart"), h("dd", { class: "mono" }, d.charts.join(", ")),
         h("dt", {}, T("Type")), h("dd", {}, d.kind),
-        h("dt", {}, "installed"), h("dd", { class: "mono" }, d.installed_expr),
+        h("dt", {}, "installed"), h("dd", { class: "mono" }, d.installed_expr || "–"),
         h("dt", {}, "needs"), h("dd", { class: "mono" }, d.needs.join(", ") || "—")),
       values.length ? h("div", {}, h("div", { class: "muted small" }, T`Values (${firstEnv})`),
         h("div", { class: "list-box" }, values.map((v) => h("div", {}, v)))) : null),

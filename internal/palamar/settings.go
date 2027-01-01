@@ -97,8 +97,8 @@ func (set Settings) routes(mux *http.ServeMux, known []string) {
 }
 
 // Seed builds a first palamar.yaml from the tools' own files: kvm's apps and vaults, pgp's product and
-// products, servers and services, and hfm's Helmfile.
-func Seed(kv shared.KVMView, pg shared.PGPView, helmfile string) (shared.Config, error) {
+// products, servers and services, and hfm's Helmfile with its settings.
+func Seed(kv shared.KVMView, pg shared.PGPView, helmfile shared.Helmfile) (shared.Config, error) {
 	var c shared.Config
 	c.ApplyKVM(kv)
 	if len(pg.Products) > 0 || !pg.PGP.Empty() {
@@ -130,7 +130,7 @@ func Seed(kv shared.KVMView, pg shared.PGPView, helmfile string) (shared.Config,
 		}
 	}
 	c.ApplyKVM(c.KVM()) // keeps only the production vaults no environment names
-	c.Helmfile.File = helmfile
+	c.Helmfile = helmfile
 	if err := c.Validate(); err != nil {
 		return shared.Config{}, err
 	}

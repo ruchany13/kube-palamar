@@ -13,13 +13,11 @@ import (
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
 )
 
-// Config is ~/.config/palamar/hfm.yaml.
+// Config is ~/.config/palamar/hfm.yaml: what palamar.yaml has under helmfile, plus port and hosts.
 type Config struct {
-	File        string   `yaml:"file"`
-	Port        int      `yaml:"port"`
-	Concurrency int      `yaml:"concurrency"`
-	Hosts       []string `yaml:"hosts"`
-	TestEnvs    []string `yaml:"test_envs"`
+	shared.Helmfile `yaml:",inline"`
+	Port            int      `yaml:"port"`
+	Hosts           []string `yaml:"hosts"`
 }
 
 // DefaultPort is hfm's port when neither hfm.yaml nor HFM_PORT sets one.
@@ -35,16 +33,18 @@ func LoadConfig() Config {
 	var c Config
 	if _, err := config.Load("hfm", &c); err != nil {
 		fmt.Fprintln(os.Stderr, "warning:", err)
+		c.TestKey, c.TestValues = "", nil // a half-read rule could mark the wrong environments
 	}
 	return c
 }
 
 // Tool is hfm as the hfm binary and palamar run it.
 type Tool struct {
-	Shared      *shared.Store
-	Port        int
+	Shared *shared.Store
+	Port   int
+	Hosts  []string
+	// Concurrency is --concurrency; 0 means the settings say it (see Parallel).
 	Concurrency int
-	Hosts       []string
 	// File is --file; empty means HFM_FILE, the shared file, hfm.yaml, then the working directory.
 	File string
 }
@@ -52,17 +52,37 @@ type Tool struct {
 // Setup reads hfm.yaml and the environment.
 func Setup(sh *shared.Store) *Tool {
 	cfg := LoadConfig()
-	t := &Tool{Shared: sh, Port: DefaultPort, Concurrency: DefaultConcurrency, Hosts: server.AllowedHosts("HFM_HOSTS", cfg.Hosts)}
+	t := &Tool{Shared: sh, Port: DefaultPort, Hosts: server.AllowedHosts("HFM_HOSTS", cfg.Hosts)}
 	if cfg.Port != 0 {
 		t.Port = cfg.Port
 	}
 	if p, err := strconv.Atoi(os.Getenv("HFM_PORT")); err == nil && p > 0 {
 		t.Port = p
 	}
-	if cfg.Concurrency > 0 {
-		t.Concurrency = cfg.Concurrency
-	}
 	return t
+}
+
+// settings are the helmfile settings in the order they count: palamar.yaml, then hfm.yaml.
+func (t *Tool) settings() []shared.Helmfile {
+	var out []shared.Helmfile
+	if t.Shared.Active() {
+		c, _ := t.Shared.Get()
+		out = append(out, c.Helmfile)
+	}
+	return append(out, LoadConfig().Helmfile)
+}
+
+// Parallel is how many diffs run at once: --concurrency, then the settings, then DefaultConcurrency.
+func (t *Tool) Parallel() int {
+	if t.Concurrency != 0 {
+		return t.Concurrency
+	}
+	for _, s := range t.settings() {
+		if s.Concurrency > 0 {
+			return s.Concurrency
+		}
+	}
+	return DefaultConcurrency
 }
 
 // HelmfilePath: --file, then HFM_FILE, then palamar.yaml's helmfile.file, then hfm.yaml's file, then a
@@ -103,7 +123,7 @@ func (t *Tool) Build(hosts []string) (http.Handler, error) {
 	}
 	runner := run.New(map[string]string{"HELM_DIFF_COLOR": "false", "NO_COLOR": "1"})
 	state := NewState(path, runner)
-	state.TestEnvs = LoadConfig().TestEnvs
+	state.TestRule = func() TestRule { return NewTestRule(t.settings()...) }
 	if !explicit {
 		// Reload picks up a file changed in the settings.
 		state.PathProvider = func() string {
@@ -122,5 +142,5 @@ func (t *Tool) Build(hosts []string) (http.Handler, error) {
 	for _, f := range snap.Failed {
 		fmt.Fprintf(os.Stderr, "Skipped environment %s (shown in the UI):\n%s\n", f.Name, f.Error)
 	}
-	return NewServer(state, runner, Options{Concurrency: t.Concurrency, Hosts: hosts}), nil
+	return NewServer(state, runner, Options{Concurrency: t.Parallel, Hosts: hosts}), nil
 }

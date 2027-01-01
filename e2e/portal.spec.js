@@ -34,3 +34,33 @@ test("the language is changed in the settings, for every tool", async ({ page })
   await page.goto("/bgm/");
   await expect(page.locator("#to-report")).toHaveText("Report");
 });
+
+test("the settings say which environments are test ones", async ({ page }) => {
+  const open = async () => {
+    await page.goto("/hfm/");
+    await page.getByRole("button", { name: "Reload" }).click();
+    await expect.poll(async () => (await (await page.request.get("/hfm/api/state", { headers: { "X-HFM": "1" } })).json())
+      .envs.filter((e) => !e.prod).map((e) => e.name)).toEqual(expected);
+  };
+  const fields = { key: page.getByLabel("Test environments: value"), values: page.getByLabel("is one of"), envs: page.getByLabel("or the environment is") };
+  const save = async (key, values, envs) => {
+    await page.goto("/#settings");
+    await fields.key.fill(key);
+    await fields.values.fill(values);
+    await fields.envs.fill(envs);
+    await page.getByRole("button", { name: /^(Save|Create palamar.yaml)$/ }).click();
+    await expect(page.locator("#toasts")).toContainText("Saved");
+    await page.reload();
+    await expect(fields.key).toHaveValue(key);
+    await expect(fields.values).toHaveValue(values);
+    await expect(fields.envs).toHaveValue(envs);
+  };
+  let expected = ["test", "stage"];
+  await open();
+  await save("cluster", "demo-dr, demo-none", "stage");
+  expected = ["stage", "dr"];
+  await open();
+  await save("", "", "");
+  expected = ["test", "stage"];
+  await open();
+});
