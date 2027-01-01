@@ -46,8 +46,7 @@ Then bookmark http://127.0.0.1:8765. Pass `--port` to use another port.
 Pick a subscription at the top and a vault on the left. kvm lists secret *names and metadata* only;
 values are read when you ask for one.
 
-- The search box matches part of a name. With a `*` it matches the whole name: `abc-def*` finds the names that
-  start with `abc-def`. Tick **regex** for a regular expression.
+- The search box matches part of a name. Tick **regex** for a regular expression.
 - The buttons above the list are [filters](#filter-buttons).
 - The status filter shows enabled or disabled secrets.
 - kvm keeps the list in memory. Changes made elsewhere (the portal, the CLI) show up after **↻ Refresh**.
@@ -72,8 +71,8 @@ still asks before it deletes a secret for good. Only kvm is affected.
 kvm looks at the beginnings your secret names share and makes a button for each, such as **mail** for `mail-host` and
 `mail-port`. Press ✎ on a button to give it another name or to hide it. The secrets in the vault keep their names.
 
-For a button of your own, type a pattern such as `abc-def*` in the search box and press **☆ Save as filter**. `*` stands
-for any text.
+For a button of your own, search for something and press **☆ Save as filter**. In Settings you can add one by
+the text the names start with.
 
 **Hide filters** next to the buttons turns all of them off; **Show filters** brings them back with your names.
 
@@ -110,10 +109,9 @@ kvm then reads the names as:
 ```text
 <app>-<env>--common--<key>      shared by every service of the app
 <app>-<env>--<service>--<key>   one service; overrides the common value
-platform--<component>--<key>    infrastructure, not tied to an app
 ```
 
-You get a button for each app and environment, a column for the service, and a note on which value overrides which.
+Names that do not fit keep their ordinary filter buttons. You get a button for each app and environment, a column for the service, and a note on which value overrides which.
 **+ New secret** builds the name from its parts and can create it in several environments at once, each with its own
 value. It refuses a name it could not read back. **Type the full name myself** is there for other names.
 
@@ -143,8 +141,7 @@ naming:
   template: "{app}-{env}--{scope}--{key}"
   regex: ""
   shared_scope: common
-  groups:
-    - {prefix: platform, label: Infra}
+  groups: []                     # e.g. [{prefix: platform, label: Infra}]
 ```
 
 - **`template`** is the layout of an app's secrets. New names are always built from it. It needs `{app}`,
@@ -157,7 +154,8 @@ naming:
   read: `(?P<app>shop|web)-(?P<env>test|prod)--(?P<scope>.+?)--(?P<key>.+)`.
 - **`shared_scope`** is the scope whose values every service of the app gets.
 - **`groups`** are the prefixes of secrets that belong to no app: `<prefix>--<component>--<path>`, in every
-  layout. `groups: []` means you have none. The label is what the filter is called.
+  layout. The label is what the filter is called. Settings files from before this setting have the group `platform`,
+  called Infra; kvm writes it into the file the next time it saves.
 
 Saving checks all of it: a template that cannot be read back, a regex that does not agree with the template
 for your apps and environments, a name over Key Vault's 127 characters, a group listed twice, or a group such
@@ -178,8 +176,9 @@ keyvault:                        # in kvm.yaml these keys stand at the top level
   prod_confirmation: true        # false: no question before a change to production
   show_filters: true
   filters:
-    - {match: "mail-*", label: Mail server}
-    - {match: "tmp-*", hidden: true}
+    - {match: mail-, label: Mail server}   # names that start with mail-
+    - {match: "*url*"}                     # names that contain url
+    - {match: tmp-, hidden: true}
   use_naming: false              # apps and environments
   external_secrets: true         # Find in cluster
   kube_contexts: {kv-shop-prod-01: shop-prod}   # the cluster to look in

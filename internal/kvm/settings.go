@@ -300,7 +300,7 @@ func ImportLegacy(path string) (Config, error) {
 		return Config{}, server.NotFound("No earlier settings file at %s.", path)
 	}
 	c := Config{ProdVaults: append([]string{}, f.Keyvault.ProdVaults...), KubeContexts: map[string]string{},
-		Features: shared.Features{UseNaming: shared.Bool(true)}}
+		Features: shared.Features{UseNaming: shared.Bool(true)}, Naming: &eso.Naming{Groups: eso.EarlierGroups()}}
 	contexts := map[string]map[string]bool{}
 	for _, name := range f.Products.names {
 		p := f.Products.products[name]

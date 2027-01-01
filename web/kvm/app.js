@@ -276,11 +276,14 @@ async function changeFilters(body) {
   } catch (e) { toast(e.message, true); return false; }
 }
 
+// "Starts with" is the plain text; the * that the server writes for it is not shown.
+const plainMatch = (match) => match.replace(/^([^*]+)\*$/, "$1");
+
 async function editFilter(p) {
   const r = await modal((box, close) => {
-    const name = h("input", { type: "text", autofocus: true, value: p.label === p.match ? "" : p.label, placeholder: p.match, maxlength: 40,
+    const name = h("input", { type: "text", autofocus: true, value: p.named ? p.label : "", placeholder: p.label, maxlength: 40,
       onkeydown: (e) => { if (e.key === "Enter") close({ label: name.value.trim() }); } });
-    add(box, h("h3", {}, T("Filter button")), h("div", { class: "mono" }, p.match),
+    add(box, h("h3", {}, T("Filter button")), h("div", { class: "mono" }, plainMatch(p.match)),
       h("label", { class: "f" }, T("Name of the button")), name,
       h("p", { class: "muted small" }, T("Only the button gets this name. The secrets in the vault keep theirs.")),
       h("div", { class: "actions" },
@@ -342,10 +345,10 @@ async function saveFilter() {
   const match = searchPattern();
   if (!match) return;
   const label = await modal((box, close) => {
-    const name = h("input", { type: "text", autofocus: true, placeholder: match, maxlength: 40,
+    const name = h("input", { type: "text", autofocus: true, placeholder: S.query.trim(), maxlength: 40,
       onkeydown: (e) => { if (e.key === "Enter") close(name.value); } });
     add(box, h("h3", {}, T("Save as filter")),
-      h("div", { class: "mono" }, match),
+      h("div", { class: "mono" }, S.query.trim()),
       h("label", { class: "f" }, T("Shown as (optional)")), name,
       h("div", { class: "note" }, T("This only names the filter here. The secrets in the vault keep their names.")),
       h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(null) }, T("Cancel")),
@@ -1226,7 +1229,7 @@ function renderSettings() {
   // ---- filters
   const filters = d.filters || [];
   const filterRow = (f, i) => h("div", { class: "set-row filter-row" },
-    h("input", { type: "text", class: "vault-in filter-match", value: f.match, placeholder: "abc-def*", "aria-label": T("Pattern"), spellcheck: "false",
+    h("input", { type: "text", class: "vault-in filter-match", value: plainMatch(f.match), placeholder: "mail", "aria-label": T("Names that start with"), spellcheck: "false",
       oninput: (e) => { f.match = e.target.value.trim(); changed(); } }),
     h("input", { type: "text", class: "env-in wide filter-label", value: f.label || "", placeholder: T("name of the button"), "aria-label": T("Name of the button"),
       oninput: (e) => { f.label = e.target.value; changed(); } }),
@@ -1265,7 +1268,7 @@ function renderSettings() {
     vaultOptions(),
     section("set-vaults", T("Your vaults"), T("Which ones are for testing? Every other vault counts as production."),
       [...names].sort().map(markRow), h("div", { class: "row protect" }, protection)),
-    section("set-filters", T("Filter buttons"), T("kvm makes buttons from the beginnings your secret names share. Here you can rename or hide them and add your own: abc-def* finds the names that start with abc-def."),
+    section("set-filters", T("Filter buttons"), T("kvm makes buttons from the beginnings your secret names share. Here you can rename or hide them, and add your own by the text the names start with."),
       toggle("show_filters", T("Show filter buttons")),
       on("show_filters") ? [filters.map(filterRow),
         h("button", { class: "btn sm", onclick: () => { d.filters = [...filters, { match: "", label: "" }]; rerender(); } }, T("+ Filter"))] : null),
@@ -1275,7 +1278,7 @@ function renderSettings() {
         h("h4", {}, T("Which vault does each environment use?")),
         d.apps.map(appCard),
         h("button", { class: "btn", onclick: () => { d.apps.push({ app: "", envs: [{ env: "test", vault: "" }, { env: "prod", vault: "" }] }); rerender(); } }, T("+ App")),
-        d.naming ? h("p", { class: "muted small custom-naming" }, T("Your settings file describes your own way of naming secrets (naming:). kvm uses it.")) : null] : null),
+        d.naming?.template || d.naming?.regex || d.naming?.shared_scope ? h("p", { class: "muted small custom-naming" }, T("Your settings file describes your own way of naming secrets (naming:). kvm uses it.")) : null] : null),
     section("set-kubernetes", "Kubernetes", T("If your cluster reads secrets from Key Vault (External Secrets Operator), kvm can find where a secret is used and sync it. It goes to a cluster only when you press the button."),
       toggle("external_secrets", T("Show Find in cluster"))),
   );
@@ -1286,7 +1289,7 @@ async function importLegacy() {
   try {
     const r = await api("GET", "/api/settings/legacy");
     const { naming, filters, show_filters, external_secrets } = S.set.draft; // the earlier tools had none of these
-    S.set.draft = { ...r.config, naming, filters, show_filters, external_secrets };
+    S.set.draft = { ...r.config, naming: naming || r.config.naming, filters, show_filters, external_secrets };
     renderSettings();
     toast(T("Earlier settings imported. Review them and press Save."));
   } catch (e) { toast(e.message, true); }

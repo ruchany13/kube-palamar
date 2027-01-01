@@ -17,7 +17,7 @@ var simple = shared.Simple()
 func TestPlainKVM(t *testing.T) {
 	names := []string{"shop-prod--api--A", "platform--x--y", "mail-host", "Mail-Port"}
 	c := newClient(t, newFake(names...), nil, Config{Apps: Apps{{Name: "shop", Envs: []EnvVault{{"test", "kv-t"}}}},
-		Features: shared.Features{UseNaming: shared.Bool(false), Filters: []shared.Filter{{Match: "mail-*", Label: "Mail"}, {Match: "*--*"}, {Match: "nothing*"}, {Match: "shop-prod--api--*", Hidden: true}}}})
+		Features: shared.Features{UseNaming: shared.Bool(false), Filters: []shared.Filter{{Match: "mail-*", Label: "Mail"}, {Match: "*--*", Label: "Two"}, {Match: "nothing*"}, {Match: "shop-prod--api--*", Hidden: true}}}})
 	var r struct {
 		Prod    bool
 		Naming  *eso.Convention
@@ -32,7 +32,7 @@ func TestPlainKVM(t *testing.T) {
 		t.Error("a vault nobody marked is production")
 	}
 	m, d := "^Mail-.*$", "^.*--.*$"
-	eq(t, r.Presets, []Preset{{Kind: "filter", ID: "*--*", Label: "*--*", Regex: &d, Count: 2, Match: "*--*"}, {Kind: "filter", ID: "Mail-*", Label: "Mail", Regex: &m, Count: 2, Match: "Mail-*", Found: true}}, "filters")
+	eq(t, r.Presets, []Preset{{Kind: "filter", ID: "*--*", Label: "Two", Regex: &d, Count: 2, Match: "*--*", Named: true}, {Kind: "filter", ID: "Mail-*", Label: "Mail", Regex: &m, Count: 2, Match: "Mail-*", Found: true, Named: true}}, "filters")
 
 	var det map[string]any
 	c.req("GET", "/api/vaults/kv-x-test-01/secrets/shop-prod--api--A", nil, hd).json(t, &det)
@@ -153,5 +153,56 @@ func TestSwitchingModesKeepsTheSettings(t *testing.T) {
 		if r := c.req("PUT", "/api/settings", map[string]any{"sha": sha, "config": cfg}, hd); r.code != 422 {
 			t.Fatalf("a bad filter: %d", r.code)
 		}
+	}
+}
+
+// The platform group: files from before the naming settings keep it whatever is saved, new ones never had it.
+func TestThePlatformGroupOfEarlierFiles(t *testing.T) {
+	names := []string{"shop-test--api--A", "platform--x--y", "platform--z--y"}
+	buttons := func(c *client) (out []string) {
+		var r struct{ Presets []Preset }
+		c.req("GET", "/api/vaults/kv-x/secrets", nil, hd).json(t, &r)
+		for _, p := range r.Presets {
+			out = append(out, p.Kind+" "+p.Label)
+		}
+		return out
+	}
+	infra := []string{"platform Infra", "app shop-test"}
+	plain := []string{"app shop-test", "filter platform", "other Other names"}
+	for what, x := range map[string]struct {
+		own, shared string
+		want        []string
+	}{
+		"earlier shared file":    {"", "products: {}\n", infra},
+		"with other naming keys": {"", "products: {}\nnaming: {shared_scope: shared}\n", infra},
+		"earlier kvm.yaml":       {"port: 9100\n", "", infra},
+		"no file":                {"", "", plain},
+		"new shared file":        {"", "keyvault: {use_naming: false}\n", plain},
+		"new kvm.yaml":           {"use_naming: false\n", "", plain},
+		"earlier, without any":   {"", "products: {}\nnaming: {groups: []}\n", plain},
+	} {
+		c, src := files(t, x.shared, newFake(names...), nil)
+		if x.own != "" {
+			if err := os.WriteFile(src.Own.Path, []byte(x.own), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		save := func(use bool) {
+			t.Helper()
+			_, sha, _ := src.Raw()
+			cfg := toSettingsJSON(src.Get())
+			cfg.UseNaming = &use
+			if r := c.req("PUT", "/api/settings", map[string]any{"sha": sha, "config": cfg}, hd); r.code != 200 {
+				t.Fatalf("%s: %d %s", what, r.code, r.body)
+			}
+		}
+		if src.Get().NamingOn() {
+			eq(t, buttons(c), x.want, what+", untouched")
+		}
+		c.req("PUT", "/api/vault-marks", map[string]any{"vaults": map[string]string{"kv-x": "test"}}, hd)
+		save(false)
+		c.req("PUT", "/api/filters", map[string]any{"show": true}, hd)
+		save(true)
+		eq(t, buttons(c), x.want, what+", after saves")
 	}
 }

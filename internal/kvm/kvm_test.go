@@ -21,6 +21,8 @@ import (
 	"github.com/ruchany13/kube-palamar/internal/core/server"
 )
 
+var earlierConv, _ = earlier.Resolve()
+
 // ---- eso ----------------------------------------------------------------------
 
 func TestParseAppCommonAndService(t *testing.T) {
@@ -35,7 +37,7 @@ func TestParseAppCommonAndService(t *testing.T) {
 }
 
 func TestParsePlatformAndOther(t *testing.T) {
-	p := eso.Default().Parse("platform--otel--Collector--Token")
+	p := earlierConv.Parse("platform--otel--Collector--Token")
 	if p.Kind != "platform" || *p.Scope != "otel" {
 		t.Fatalf("unexpected parse: %+v", p)
 	}
@@ -47,7 +49,7 @@ func TestParsePlatformAndOther(t *testing.T) {
 func TestDiscoverPresets(t *testing.T) {
 	names := []string{"platform--a--b", "lumo-test--web--X", "lumo-stage--common--Y", "lumo-test--common--Z", "odd"}
 	byID := map[string]Preset{}
-	for _, p := range DiscoverPresets(eso.Default(), names) {
+	for _, p := range DiscoverPresets(earlierConv, names) {
 		byID[p.ID] = p
 	}
 	if byID["platform"].Label != "Infra" || byID["platform"].Count != 1 {
@@ -306,7 +308,7 @@ func TestUIIsServed(t *testing.T) {
 }
 
 func TestSecretsResponseHasPresetsAndProdFlag(t *testing.T) {
-	c := newClient(t, newFake("lumo-prod--common--A", "platform--x--Y"), nil, Config{})
+	c := newClient(t, newFake("lumo-prod--common--A", "platform--x--Y"), nil, Config{Naming: &earlier})
 	var r struct {
 		Prod    bool     `json:"prod"`
 		Presets []Preset `json:"presets"`
@@ -471,7 +473,7 @@ func TestSetSecretKeepsContentType(t *testing.T) {
 }
 
 func TestBuildNameEndpoint(t *testing.T) {
-	c := newClient(t, newFake(), nil, Config{})
+	c := newClient(t, newFake(), nil, Config{Naming: &earlier})
 	build := func(scope, key string) []builtName {
 		r := c.req("POST", "/api/build-name", map[string]any{"scope": scope, "key": key,
 			"targets": []map[string]string{{"app": "lumo", "env": "test"}, {"group": "platform"}, {"group": "nope"}}}, hd)

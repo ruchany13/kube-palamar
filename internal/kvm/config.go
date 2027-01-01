@@ -71,6 +71,14 @@ type Config struct {
 	Naming   *eso.Naming       `yaml:"naming"` // how secret names are read; nil: the defaults
 }
 
+// UnmarshalYAML reads kvm.yaml.
+func (c *Config) UnmarshalYAML(n *yaml.Node) error {
+	type plain Config
+	err := n.Decode((*plain)(c))
+	c.Naming = shared.EarlierNaming(c.Naming, c.Features)
+	return err
+}
+
 func contains(list []string, s string) bool {
 	for _, x := range list {
 		if x == s {

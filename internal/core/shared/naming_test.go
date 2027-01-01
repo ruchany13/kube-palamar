@@ -99,7 +99,7 @@ func TestCloneCopiesNaming(t *testing.T) {
 
 func TestValidateNaming(t *testing.T) {
 	product := func(name, env string) Products { return Products{{Name: name, Envs: Envs{{Name: env}}}} }
-	wide := &eso.Naming{Template: "{app}--{env}--{scope}--{key}"}
+	wide := &eso.Naming{Template: "{app}--{env}--{scope}--{key}", Groups: eso.EarlierGroups()}
 	if err := (Config{Products: product("my-shop", "pre-prod"), Naming: wide}).Validate(); err != nil {
 		t.Error(err)
 	}
@@ -114,5 +114,29 @@ func TestValidateNaming(t *testing.T) {
 		} else if _, ok := err.(*Invalid); !ok {
 			t.Errorf("%T: %v", err, err)
 		}
+	}
+}
+
+// What pgp asks for the names of a file from before the naming settings is what it was, also after a save.
+func TestEarlierFilesKeepTheirGroup(t *testing.T) {
+	for _, body := range []string{sample, "pgp: {product: shop, services: [{role: orders}]}\n"} {
+		s, c := load(t, body)
+		for range 2 {
+			conv, err := c.PGPView().Naming.Resolve()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := conv.GroupSecret("platform", "otel", "Key"); err != nil || got != "platform--otel--Key" {
+				t.Errorf("%q %v", got, err)
+			}
+			_, sha, _ := s.Raw()
+			if err := s.Update(sha, func(c *Config) error { c.Keyvault.UseNaming = Bool(false); return nil }); err != nil {
+				t.Fatal(err)
+			}
+			c, _ = s.Get()
+		}
+	}
+	if _, c := load(t, "keyvault: {use_naming: true}\n"); c.Naming != nil {
+		t.Errorf("a new file has no group: %+v", c.Naming)
 	}
 }

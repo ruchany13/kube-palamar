@@ -3,7 +3,6 @@ package kvm
 import (
 	"net/http"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/ruchany13/kube-palamar/internal/core/eso"
@@ -244,8 +243,8 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 			placed := false
 			for _, f := range c.Filters {
 				switch {
-				case strings.EqualFold(f.Match, body.Remove):
-				case body.Filter != nil && strings.EqualFold(f.Match, body.Filter.Match):
+				case body.Remove != "" && f.Key() == (shared.Filter{Match: body.Remove}).Key():
+				case body.Filter != nil && f.Key() == body.Filter.Key():
 					list, placed = append(list, *body.Filter), true
 				default:
 					list = append(list, f)

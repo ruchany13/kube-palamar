@@ -10,6 +10,7 @@ const S = {
   versions: { candidates: [], results: {} }, updSel: new Set(), updTarget: {}, onlyUpdates: false, checking: false,
   vdiff: {}, vdLoading: null,
   live: { contexts: {}, definitions: {}, sync: {}, scan_job: null }, liveBusy: false, scanPoll: null, onlyDrift: false, onlyDriftUpd: false, detailsOpen: false,
+  envPanel: null, envPick: {}, // the Environments panel: null opens it when something was not asked yet
 };
 
 // ---- helpers ---------------------------------------------------------------
@@ -83,10 +84,115 @@ async function loadState(reload = false) {
     const names = new Set(S.state.envs.map((e) => e.name));
     S.envs = new Set([...S.envs].filter((e) => names.has(e)));
     S.sel = new Set([...S.sel].filter((i) => S.state.definitions[i]?.active));
-    renderEnvFailures(); renderReleases(); renderDrawer();
+    renderState();
     if (reload) { toast(T("Helmfile reloaded.")); loadLive(true); }
   } catch (e) { toast(e.message, true); }
   finally { $("reload").classList.remove("busy"); }
+}
+
+function renderState() {
+  renderProtection(); renderEnvSetup(); renderEnvFailures(); renderReleases(); renderDrawer();
+  if (S.view === "jobs" && S.job) renderJob();
+}
+
+// ---- test or production? ----------------------------------------------------
+const askable = () => S.state.envs.filter((e) => e.contexts.length);
+const unasked = () => askable().filter((e) => e.mark.state === "new" || e.mark.state === "moved");
+const isTestMark = (e) => S.envPick[e.name] ?? (e.mark.state === "test" || (e.mark.state === "new" && !!e.mark.suggest));
+const byContexts = (envs) => { // the same kube contexts, the same box
+  const boxes = new Map();
+  for (const e of envs) {
+    const key = e.contexts.join("\n");
+    boxes.set(key, [...(boxes.get(key) || []), e]);
+  }
+  return [...boxes.values()];
+};
+const contextHead = (contexts) => h("div", {}, h("div", { class: "env-card-kind" }, contexts.length > 1 ? T("Kube contexts") : T("Kube context")),
+  contexts.map((c) => h("div", { class: "mono env-card-name" }, c)));
+
+// Why an environment counts as production although nobody said so.
+function markNote(e) {
+  if (e.mark.state === "moved") return T`its cluster changed (was ${(e.mark.was || []).join(", ") || "–"}); choose again`;
+  if (e.mark.state !== "new") return "";
+  return e.mark.suggest === "helmfile" ? T("not chosen yet; your Helmfile says tier: test")
+    : e.mark.suggest ? T("not chosen yet; it is in test_envs of your settings") : T("not chosen yet");
+}
+
+function renderEnvSetup() {
+  const box = $("env-setup"), open = unasked().length;
+  $("env-open").replaceChildren(T("Environments"), ...(open ? [h("span", { class: "count" }, open)] : []));
+  const show = (S.envPanel ?? open > 0) && askable().length > 0;
+  box.hidden = !show;
+  $("env-open").setAttribute("aria-expanded", String(show));
+  if (!show) { box.replaceChildren(); return; }
+  const pick = (envs, test) => { for (const e of envs) S.envPick[e.name] = test; renderEnvSetup(); };
+  const choice = (e, test) => h("label", { class: (test ? "test" : "prod") + (isTestMark(e) === test ? " on" : "") },
+    h("input", { type: "radio", name: `mark-${e.name}`, checked: isTestMark(e) === test, onchange: () => pick([e], test) }), test ? T("Test") : T("Prod"));
+  const error = S.state.settings.error;
+  const on = S.state.prod_confirmation;
+  box.replaceChildren(
+    h("h2", {}, T("Which environments are for testing?")),
+    h("p", {}, on ? T("Mark the ones you can change freely as Test. Everything else counts as production: hfm asks you to type PROD before it applies anything there.")
+      : T("Mark the ones you can change freely as Test. Everything else counts as production and is shown in red. hfm does not ask before it changes them, because protection is off.")),
+    h("div", { class: "env-picker" }, byContexts(askable()).map((envs) => h("div", { class: "env-card" },
+      h("div", { class: "env-card-head" }, contextHead(envs[0].contexts),
+        h("div", { class: "env-all" }, h("button", { class: "btn sm", onclick: () => pick(envs, true) }, T("All test")),
+          h("button", { class: "btn sm", onclick: () => pick(envs, false) }, T("All prod")))),
+      envs.map((e) => h("div", { class: "env-mark" },
+        h("div", {}, h("div", { class: "mono" }, e.name), markNote(e) ? h("div", { class: "muted small" }, markNote(e)) : null),
+        h("div", { class: "seg", role: "radiogroup", "aria-label": e.name }, choice(e, true), choice(e, false))))))),
+    ...[
+      error ? h("div", { class: "note err" }, T`hfm cannot read ${S.state.settings.file}, so everything counts as production. Fix the file, then press Reload.`, h("pre", { class: "small" }, error)) : null,
+      h("div", { class: "row" },
+        h("button", { class: "btn primary", disabled: !!error, onclick: saveEnvs }, T("Save")),
+        h("button", { class: "btn", onclick: () => { S.envPanel = false; S.envPick = {}; renderEnvSetup(); } }, open ? T("Later") : T("Close")),
+        open ? h("span", { class: "muted" }, T("Nothing changes until you save. Until then, environments you have not chosen count as production.")) : null),
+      on ? h("div", { class: "row protect" }, h("span", { class: "muted small" }, T("Typing PROD before a production apply is on.")),
+        h("button", { class: "btn ghost sm", disabled: !!error, onclick: turnProtectionOff }, T("Turn it off…"))) : null,
+    ].filter(Boolean));
+}
+
+async function saveEnvs() {
+  const envs = Object.fromEntries(askable().map((e) => [e.name, { test: isTestMark(e), contexts: e.contexts }]));
+  try {
+    S.state = await api("/api/envs", { method: "PUT", body: { sha: S.state.settings.sha, envs } });
+    S.envPanel = null; S.envPick = {};
+    renderState();
+    toast(T("Saved. You can change this any time with the Environments button."));
+  } catch (e) { toast(e.message, true); loadState(); } // the file or the clusters changed: show them, keep the picks
+}
+
+function renderProtection() {
+  const box = $("unprotected");
+  box.hidden = S.state.prod_confirmation;
+  box.replaceChildren(...(box.hidden ? [] : [
+    h("span", {}, h("strong", {}, T("⚠ Production is not protected.")), " ", T("An apply changes production without asking for PROD.")),
+    h("button", { class: "btn sm", onclick: () => setProtection(true) }, T("Turn protection on"))]));
+}
+
+async function setProtection(on) {
+  try {
+    // Turning it on must not fail because something else in the file changed meanwhile.
+    if (on) S.state = await api("/api/state");
+    S.state = await api("/api/prod-confirmation", { method: "PUT", body: { sha: S.state.settings.sha, on }, headers: on ? {} : { "X-HFM-Confirm": "OFF" } });
+    renderState();
+    toast(on ? T("Protection is on: a production apply asks for PROD.") : T("Protection is off."));
+  } catch (e) { toast(e.message, true); loadState(); }
+}
+
+async function turnProtectionOff() {
+  const word = T("OFF");
+  const ok = await modal((close) => {
+    const input = h("input", { type: "text", placeholder: T`Type ${word}`, autocomplete: "off" });
+    const go = h("button", { class: "btn primary danger-fill", disabled: true, onclick: () => close(true) }, T("Turn off"));
+    input.addEventListener("input", () => { go.disabled = input.value !== word; });
+    return [h("h3", {}, T("Stop asking before production changes?")),
+      h("p", {}, T("One click on Apply will then be enough to change production. This covers every environment and stays off until you turn it on again.")),
+      h("p", { class: "muted" }, T("Only hfm is affected. kvm and pgp keep asking.")),
+      h("div", { class: "note err" }, T`Type ${word} to confirm.`), input,
+      h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(false) }, T("Cancel")), go)];
+  });
+  if (ok) setProtection(false);
 }
 
 // Environments whose `helmfile build` failed are left out; show why, so the rest stays usable.
@@ -294,11 +400,6 @@ function renderActionPanel() {
   const defs = [...S.sel].map((i) => S.state.definitions[i]);
   const avail = S.state.envs.filter((e) => defs.some((d) => d.targets[e.name]?.installed));
   S.envs = new Set([...S.envs].filter((n) => avail.some((e) => e.name === n)));
-  const boxes = new Map(); // by the kube contexts the environment's releases go to
-  for (const e of avail) {
-    const key = e.contexts.join("\n");
-    boxes.set(key, [...(boxes.get(key) || []), e]);
-  }
   const pick = (names) => { S.envs = new Set(names); renderActionPanel(); };
   const stale = new Set(defs.flatMap((d) => outOfSyncTargets(d.index).map((t) => t.env)));
   const t = targets();
@@ -309,13 +410,11 @@ function renderActionPanel() {
       h("span", { class: "muted" }, T("· choose target environments")), h("div", { class: "spacer" }),
       h("button", { class: "btn ghost sm", onclick: () => { S.sel.clear(); renderReleases(); } }, T("Clear selection"))),
     h("p", { class: "muted small env-help" }, T("Each box is a kube context from your kubeconfig, that is, one Kubernetes cluster. The rows in it are the Helmfile environments installed on that cluster; an environment that uses several has a box naming all of them. PROD marks production: an apply there asks you to type PROD.")),
-    h("div", { class: "env-picker" }, [...boxes.values()].map((envs) => {
-      const contexts = envs[0].contexts;
+    h("div", { class: "env-picker" }, byContexts(avail).map((envs) => {
       // A cluster can have both kinds: then each production environment carries the mark, not the card.
       const isProd = envs.every((e) => e.prod);
       return h("div", { class: "env-card" + (isProd ? " prod" : "") },
-        h("div", { class: "env-card-head" }, h("div", {}, h("div", { class: "env-card-kind" }, contexts.length > 1 ? T("Kube contexts") : T("Kube context")),
-          contexts.map((c) => h("div", { class: "mono env-card-name" }, c))), isProd ? badge("PROD", "prod") : null),
+        h("div", { class: "env-card-head" }, contextHead(envs[0].contexts), isProd ? badge("PROD", "prod") : null),
         envs.map((e) => {
           const n = defs.filter((d) => d.targets[e.name]?.installed).length;
           return h("label", { class: "env-opt" + (e.prod ? " prod" : "") + (S.envs.has(e.name) ? " on" : "") },
@@ -588,7 +687,7 @@ function renderDiffJob(job, running) {
           onclick: (ev) => { ev.stopPropagation(); toggleGroup(job, g, ev.target.checked); } }),
         h("span", { class: "caret" }, open ? "▾" : "▸"), h("b", { class: "name" }, g.label), statusBadge(g.status),
         g.kind === "crds" ? h("span", { title: T("kubectl --server-side, from crds.yaml; applied before the releases") }, badge("CRD · kubectl")) : null,
-        g.prod ? h("span", { class: "prod-banner sm" }, "PROD") : null,
+        groupProd(g) ? h("span", { class: "prod-banner sm" }, "PROD") : null,
         conflict ? badge(T("installation has differing diffs"), "warn") : null,
         h("span", { class: "mono small" }, summaryText(g.summary)), h("div", { class: "spacer" }),
         g.envs.map(envChip), g.envs.length > 1 ? h("span", { class: "muted small" }, T("same diff")) : null),
@@ -606,27 +705,30 @@ function renderApplyJob(job) {
     ...job.runs.filter((r) => S.openRuns.has(r.id)).map((r) => h("div", { class: "card" }, h("b", {}, `${r.label} · ${r.env}`), outputBox(r.id)))];
 }
 
+// As the environments are marked now; the diff may be older. CRDs belong to the whole cluster.
+const groupProd = (g) => (g.kind === "crds" && g.prod) || g.envs.some((name) => envInfo(name).prod !== false);
+
 async function confirmApply(job, selected) {
-  const prod = selected.some((g) => g.prod);
+  const prod = selected.some(groupProd), ask = prod && S.state.prod_confirmation;
   const count = new Set(selected.flatMap((g) => g.installations)).size;
   const ok = await modal((close) => {
     const input = h("input", { type: "text", placeholder: T("Type PROD"), autocomplete: "off" });
-    const go = h("button", { class: "btn primary" + (prod ? " danger-fill" : ""), disabled: prod, onclick: () => close(true) }, T`Apply (${count})`);
+    const go = h("button", { class: "btn primary" + (prod ? " danger-fill" : ""), disabled: ask, onclick: () => close(true) }, T`Apply (${count})`);
     input.addEventListener("input", () => { go.disabled = input.value !== "PROD"; });
     return [h("h3", {}, T("Confirm apply")),
       h("p", { class: "muted" }, T`${count} installation(s) will be applied sequentially (envs sharing the same diff run once per installation). On error, the rest are skipped; installations on an unreachable cluster fail first and the others still run.`),
       h("div", { class: "list-box" }, selected.map((g) => h("div", {}, `${g.label} [${g.envs.join(", ")}] ${summaryText(g.summary)} → ${g.targets.join(" · ")}`,
-        g.prod ? " · PROD" : ""))),
-      prod ? h("div", { class: "note err" }, T("Includes PROD installations. Type PROD to confirm.")) : null,
-      prod ? input : null,
+        groupProd(g) ? " · PROD" : ""))),
+      prod ? h("div", { class: "note err" }, ask ? T("Includes PROD installations. Type PROD to confirm.") : T("This changes production. Protection is off, so nothing else is asked.")) : null,
+      ask ? input : null,
       h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(false) }, T("Cancel")), go)];
   });
   if (!ok) return;
   try {
     const applyJob = await api("/api/jobs/apply", { body: { diff_job: job.id, runs: selected.flatMap((g) => g.runs) },
-      headers: prod ? { "X-HFM-Confirm": "PROD" } : {} });
+      headers: ask ? { "X-HFM-Confirm": "PROD" } : {} });
     openJob(applyJob.id);
-  } catch (e) { toast(e.message, true); }
+  } catch (e) { toast(e.message, true); loadState(); } // the marks or the protection may have changed
 }
 
 // ---- updates view ----------------------------------------------------------
@@ -823,6 +925,14 @@ function setView(view) {
 
 document.querySelectorAll("#views .tab").forEach((t) => t.addEventListener("click", () => setView(t.dataset.view)));
 $("reload").onclick = () => loadState(true);
+$("env-open").onclick = () => {
+  if (!S.state) return;
+  const hide = S.view === "releases" && !$("env-setup").hidden;
+  S.envPanel = !hide; S.envPick = {};
+  setView("releases"); renderEnvSetup();
+  if (!hide) $("env-setup").scrollIntoView({ block: "start" });
+};
+if (location.hash === "#environments") S.envPanel = true; // the link on the Shared settings page
 $("q").oninput = (ev) => { S.q = ev.target.value; renderReleases(); };
 $("show-inactive").onchange = (ev) => { S.showInactive = ev.target.checked; renderReleases(); };
 $("sel-all").onclick = (ev) => { visibleDefs().filter((d) => d.active).forEach((d) => ev.target.checked ? S.sel.add(d.index) : S.sel.delete(d.index)); renderReleases(); };

@@ -11,7 +11,7 @@ func TestParse(t *testing.T) {
 		*n.DotnetKey != "ConnectionStrings__DefaultConnection" {
 		t.Fatalf("app: %+v", n)
 	}
-	if n := Default().Parse("platform--otel--postgres--test--password"); n.Kind != "platform" || *n.Scope != "otel" {
+	if n := earlier(t).Parse("platform--otel--postgres--test--password"); n.Kind != "platform" || *n.Scope != "otel" {
 		t.Fatalf("platform: %+v", n)
 	}
 	if n := Default().Parse("random-name"); n.Kind != "other" {

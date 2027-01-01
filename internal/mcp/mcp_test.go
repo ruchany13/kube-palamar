@@ -256,6 +256,9 @@ func TestStatusScanAndDiff(t *testing.T) {
 	}
 
 	e.ok("hfm_status", map[string]any{"env": "b-prod", "only_problems": true}, &st)
+	if len(st.Environments) != 2 || !st.Environments[0].Prod || st.Environments[0].Why != "not chosen yet" || st.ConfirmOff {
+		t.Fatalf("tier: test alone must not make a test environment: %+v", st.Environments)
+	}
 	if st.Total != 1 {
 		t.Fatalf("status: %+v", st)
 	}
@@ -364,7 +367,7 @@ func TestSecretNames(t *testing.T) {
 	}
 	var list kvmListOut
 	e.ok("kvm_list_secrets", map[string]any{"vault": "kv-test", "search": "mail"}, &list)
-	if len(list.Naming.Groups) != 1 || list.Naming.Groups[0].Prefix != "platform" {
+	if list.Naming == nil || list.Naming.Regex != "" || list.Naming.Template == "" {
 		t.Fatalf("naming: %+v", list.Naming)
 	}
 	if list.Total != 1 || list.Secrets[0].Name != "shop-test--web--Mail" || list.Prod {

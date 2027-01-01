@@ -24,6 +24,7 @@ subscriptions:
           - {name: shop-test--worker--Queue--Url, value: "amqp://queue.test.example.internal", age_days: 60}
           - {name: shop-test--worker--Old--Token, value: demo-value, age_days: 400, expires_in_days: -20, disabled: true}
           - {name: platform--grafana--admin, value: demo-value, age_days: 120}
+          - {name: platform--loki--bucket, value: demo-logs, age_days: 110}
           # Names without a layout, as many vaults have them.
           - {name: mail-smtp-host, value: smtp.example.internal, age_days: 300}
           - {name: mail-smtp-port, value: "587", age_days: 300}

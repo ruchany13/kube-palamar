@@ -13,16 +13,16 @@ func TestFilters(t *testing.T) {
 		want        bool
 	}{
 		{"abc-def*", "abc-def", true}, {"abc-def*", "ABC-def-x", true}, {"abc-def*", "x-abc-def", false},
-		{"abc", "abc", true}, {"abc", "abcd", false}, {"*--Key", "a--b--Key", true}, {"a*c*", "abcd", true}, {"*mail*", "x-mail-y", true},
+		{"abc", "abc", true}, {"abc", "abcd", true}, {"abc", "xabc", false}, {"*--Key", "a--b--Key", true}, {"a*c*", "abcd", true}, {"*mail*", "x-mail-y", true},
 	} {
 		if got := regexp.MustCompile("(?i)" + Filter{Match: x.match}.Regex()).MatchString(x.name); got != x.want {
 			t.Errorf("%s on %s: %v", x.match, x.name, got)
 		}
 	}
-	if err := ValidateFilters([]Filter{{Match: "a*", Label: "Ödeme"}, {Match: "b"}}); err != nil {
+	if err := ValidateFilters([]Filter{{Match: "a*", Label: "Ödeme"}, {Match: "*a*"}, {Match: "b"}}); err != nil {
 		t.Error(err)
 	}
-	for _, bad := range [][]Filter{{{}}, {{Match: "*"}}, {{Match: "**"}}, {{Match: "a b"}}, {{Match: "a.*"}}, {{Match: "^a"}}, {{Match: "a*"}, {Match: "A*"}},
+	for _, bad := range [][]Filter{{{}}, {{Match: "*"}}, {{Match: "**"}}, {{Match: "a b"}}, {{Match: "a.*"}}, {{Match: "^a"}}, {{Match: "a*"}, {Match: "A"}},
 		{{Match: "a", Label: "x\ny"}}, {{Match: "a", Label: strings.Repeat("x", 41)}}, make([]Filter, 51)} {
 		if err := ValidateFilters(bad); err == nil {
 			t.Errorf("accepted: %+v", bad)

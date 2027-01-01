@@ -2,6 +2,132 @@ const { test, expect } = require("./fixtures");
 
 const release = (page, name) => page.locator("#rows tr", { has: page.getByText(name, { exact: true }) });
 
+const fs = require("fs");
+const setup = (page) => page.locator("#env-setup");
+const mark = (page, env) => setup(page).locator(".env-mark", { has: page.getByText(env, { exact: true }) });
+const state = async (page) => (await page.request.get("/hfm/api/state", { headers: { "X-HFM": "1" } })).json();
+const testEnvs = async (page) => (await state(page)).envs.filter((e) => !e.prod).map((e) => e.name);
+
+// These run first: nothing has been chosen on the new server.
+test("the first visit asks which environments are for testing", async ({ page }) => {
+  await page.goto("/hfm/");
+  await expect(setup(page).getByRole("heading", { name: "Which environments are for testing?" })).toBeVisible();
+  await expect(page.locator("#env-open")).toHaveText("Environments5");
+  // tier: test is only a suggestion: it is ticked, and the environment is production until it is saved.
+  await expect(mark(page, "test").getByRole("radio", { name: "Test" })).toBeChecked();
+  await expect(mark(page, "test")).toContainText("your Helmfile says tier: test");
+  await expect(mark(page, "prod").getByRole("radio", { name: "Prod" })).toBeChecked();
+  await expect(mark(page, "prod")).toContainText("not chosen yet");
+  expect(await testEnvs(page)).toEqual([]);
+
+  // It is not in the way: the list is there, and a diff can be made.
+  await expect(page.locator("#rows tr")).toHaveCount(6);
+  await setup(page).getByRole("button", { name: "Later" }).click();
+  await expect(setup(page)).toBeHidden();
+  await page.reload();
+  await expect(setup(page)).toBeVisible();
+
+  await setup(page).getByRole("button", { name: "Save" }).click();
+  await expect(setup(page)).toBeHidden();
+  await expect(page.locator("#env-open")).toHaveText("Environments");
+  expect(await testEnvs(page)).toEqual(["test", "stage"]);
+  await page.reload();
+  await expect(page.locator("#rows tr")).toHaveCount(6);
+  await expect(setup(page)).toBeHidden();
+});
+
+test("a whole cluster is marked with one click", async ({ page }) => {
+  await page.goto("/hfm/");
+  await page.locator("#env-open").click();
+  const box = setup(page).locator(".env-card", { has: page.getByText("stage", { exact: true }) });
+  await box.getByRole("button", { name: "All prod" }).click();
+  await expect(mark(page, "test").getByRole("radio", { name: "Prod" })).toBeChecked();
+  await expect(mark(page, "stage").getByRole("radio", { name: "Prod" })).toBeChecked();
+  expect(await testEnvs(page)).toEqual(["test", "stage"]);
+  await setup(page).getByRole("button", { name: "Save" }).click();
+  await expect(setup(page)).toBeHidden();
+  expect(await testEnvs(page)).toEqual([]);
+
+  await page.locator("#env-open").click();
+  await box.getByRole("button", { name: "All test" }).click();
+  await setup(page).getByRole("button", { name: "Save" }).click();
+  await expect(setup(page)).toBeHidden();
+  expect(await testEnvs(page)).toEqual(["test", "stage"]);
+});
+
+test("an environment that moves to another cluster is asked again", async ({ page }) => {
+  await page.goto("/hfm/");
+  const { file } = await state(page);
+  const before = fs.readFileSync(file, "utf8");
+  try {
+    fs.writeFileSync(file, before.replace(/(  stage:\n    values:\n      - cluster: )demo-test/, "$1demo-prod"));
+    await page.getByRole("button", { name: "Reload" }).click();
+    await expect(setup(page)).toBeVisible();
+    await expect(mark(page, "stage")).toContainText("its cluster changed (was demo-test)");
+    await expect(mark(page, "stage").getByRole("radio", { name: "Prod" })).toBeChecked();
+    await expect(mark(page, "test").getByRole("radio", { name: "Test" })).toBeChecked();
+    expect(await testEnvs(page)).toEqual(["test"]);
+  } finally { fs.writeFileSync(file, before); }
+  await page.getByRole("button", { name: "Reload" }).click();
+  await expect(setup(page)).toBeHidden();
+  expect(await testEnvs(page)).toEqual(["test", "stage"]);
+});
+
+test("a cluster with test and production environments marks each environment", async ({ page }) => {
+  await page.goto("/hfm/");
+  await page.locator("#env-open").click();
+  await mark(page, "test").getByText("Prod", { exact: true }).click();
+  await setup(page).getByRole("button", { name: "Save" }).click();
+  await expect(setup(page)).toBeHidden();
+  await release(page, "shop-api").locator("input[type=checkbox]").check();
+  const card = (text) => page.locator("#action-panel .env-card").filter({ hasText: text });
+  const mixed = card(/^Kube contextdemo-test/), prod = card(/^Kube contextdemo-prod/);
+  await expect(mixed.locator(".env-card-head")).not.toContainText("PROD");
+  await expect(mixed.locator(".env-opt", { hasText: "test" })).toContainText("PROD");
+  await expect(mixed.locator(".env-opt", { hasText: "stage" })).not.toContainText("PROD");
+  await expect(prod.locator(".env-card-head")).toContainText("PROD");
+  // pilot's releases go to two clusters: a box of its own that names both.
+  await expect(card(/^Kube contextsdemo-proddemo-test/).locator(".env-opt")).toHaveText(["pilot"]);
+  await expect(page.locator("#action-panel .env-card")).toHaveCount(4);
+  await page.locator("#env-open").click();
+  await mark(page, "test").getByText("Test", { exact: true }).click();
+  await setup(page).getByRole("button", { name: "Save" }).click();
+  await expect(setup(page)).toBeHidden();
+});
+
+test("the protection of production is turned off and on", async ({ page }) => {
+  await page.goto("/hfm/");
+  const bar = page.locator("#unprotected"), modal = page.locator("#modal");
+  await expect(page.locator("#rows tr")).toHaveCount(6);
+  await expect(bar).toBeHidden();
+  await page.locator("#env-open").click();
+  await setup(page).getByRole("button", { name: "Turn it off…" }).click();
+  await expect(modal).toContainText("One click on Apply will then be enough to change production");
+  await expect(modal.getByRole("button", { name: "Turn off" })).toBeDisabled();
+  await modal.getByPlaceholder("Type OFF").fill("OFF");
+  await modal.getByRole("button", { name: "Turn off" }).click();
+  await expect(bar).toContainText("Production is not protected");
+  await page.getByRole("button", { name: "Jobs" }).click();
+  await expect(bar).toBeVisible();
+
+  // An apply to production says so, and asks for nothing. It is not carried out here.
+  await page.getByRole("button", { name: "Releases" }).click();
+  await release(page, "shop-api").locator("input[type=checkbox]").check();
+  const panel = page.locator("#action-panel");
+  await panel.getByRole("button", { name: "None", exact: true }).click();
+  await panel.getByText("prod", { exact: true }).click();
+  await panel.getByRole("button", { name: "Diff → Apply", exact: true }).click();
+  await page.locator("#job-detail").getByRole("button", { name: "Apply (1)" }).click();
+  await expect(modal).toContainText("This changes production");
+  await expect(modal.getByRole("button", { name: "Apply (1)" })).toBeEnabled();
+  await modal.getByRole("button", { name: "Cancel" }).click();
+
+  await page.reload();
+  await bar.getByRole("button", { name: "Turn protection on" }).click();
+  await expect(bar).toBeHidden();
+  expect((await state(page)).prod_confirmation).toBe(true);
+});
+
 test("diff and apply a release", async ({ page }) => {
   await page.goto("/hfm/");
   await expect(page.locator("#rows tr")).toHaveCount(6);

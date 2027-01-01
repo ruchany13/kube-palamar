@@ -98,9 +98,8 @@
   "could not load Helmfile: %w": "Helmfile yüklenemedi: {0}",
   "kube context not found. Add kubeContext to the release, to the environment or to helmDefaults in the Helmfile; hfm does not use the context selected in kubectl. Missing for: %s": "kube context bulunamadı. Helmfile'da release'e, ortama ya da helmDefaults'a kubeContext ekleyin; hfm, kubectl'de seçili olan context'i kullanmaz. Eksik olanlar: {0}",
   "helmfile.file must be one line.": "helmfile.file tek satır olmalı.",
-  "helmfile.test_key %q: use the name of a top-level environment value (letters, digits, - and _).": "helmfile.test_key \"{0}\": ortamın en üst düzey değerlerinden birinin adını yazın (harf, rakam, - ve _).",
-  "helmfile.test_values: %q cannot be a value; write 1-100 characters without spaces around them.": "helmfile.test_values: \"{0}\" değer olamaz; başında ve sonunda boşluk olmadan 1-100 karakter yazın.",
-  "helmfile.test_envs: %q cannot be an environment name.": "helmfile.test_envs: \"{0}\" bir ortam adı olamaz.",
+  "helmfile.environments: %q cannot be an environment name.": "helmfile.environments: \"{0}\" bir ortam adı olamaz.",
+  "helmfile.environments: %q cannot be a kube context.": "helmfile.environments: \"{0}\" bir kube context olamaz.",
   "helmfile.concurrency must be 1-100.": "helmfile.concurrency 1-100 arasında olmalı.",
   "pgp.yaml has no product: add `product: <app>` (the <app> of <app>-<env>-- secret names)": "pgp.yaml'da ürün yok: `product: <app>` ekleyin (<app>-<env>-- secret adlarındaki <app>)",
   "upgrading pgp's settings: %w": "pgp ayarları yeni biçime çevrilirken hata: {0}",
@@ -133,8 +132,8 @@
   "%q would read back as a secret of group %s, component %s, so it is not used.": "\"{0}\" geri okununca {1} grubunun {2} bileşenine ait bir secret çıkıyor; bu yüzden kullanılmıyor.",
   "%q would not be recognised when it is read back, so it is not used. Check the parts, naming.template and naming.regex.": "\"{0}\" geri okunduğunda tanınmıyor; bu yüzden kullanılmıyor. Parçaları, naming.template ve naming.regex ayarlarını kontrol edin.",
   "Filters: at most %d.": "Filtreler: en fazla {0}.",
-  "Every filter needs a pattern, e.g. abc-def*.": "Her filtrenin bir deseni olmalı, ör. abc-def*.",
-  "Filter %q: letters, digits, '-' and * (any text), e.g. abc-def*.": "Filtre \"{0}\": harf, rakam, '-' ve * (herhangi bir metin) kullanılabilir, ör. abc-def*.",
   "Filter %q is listed twice.": "Filtre \"{0}\" iki kez yazılmış.",
-  "The label of filter %q must be one line of at most 40 characters.": "\"{0}\" filtresinin görünen adı tek satır ve en fazla 40 karakter olmalı."
+  "The label of filter %q must be one line of at most 40 characters.": "\"{0}\" filtresinin görünen adı tek satır ve en fazla 40 karakter olmalı.",
+  "A filter needs the text to look for.": "Filtre için aranacak metni yazın.",
+  "Filter %q: secret names hold letters, digits and '-' only.": "Filtre \"{0}\": secret adlarında yalnızca harf, rakam ve '-' bulunur."
 });

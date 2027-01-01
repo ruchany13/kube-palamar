@@ -46,7 +46,33 @@ func before(name string) Name {
 	return Name{Kind: "other"}
 }
 
-func TestWithoutNamingNothingChanges(t *testing.T) {
+// earlier is what a file from before the naming settings means (shared.EarlierNaming).
+func earlier(t *testing.T) Convention {
+	t.Helper()
+	c, err := (&Naming{Groups: EarlierGroups()}).Resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// An app may be called platform: no prefix is special unless the settings say so.
+func TestNoPrefixIsSpecialByDefault(t *testing.T) {
+	if n := Default().Parse("platform--x--y"); n.Kind != KindOther || len(Default().Groups) != 0 {
+		t.Errorf("%+v", n)
+	}
+	for tmpl, name := range map[string]string{"": "platform-test--api--Key", "{app}--{env}--{scope}--{key}": "platform--test--api--Key"} {
+		c, err := (&Naming{Template: tmpl}).Resolve()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := c.AppSecret("platform", "test", "api", "Key"); err != nil || got != name {
+			t.Errorf("%q %v", got, err)
+		}
+	}
+}
+
+func TestEarlierFilesReadNamesAsBefore(t *testing.T) {
 	// Every name of up to six of these pieces, good and bad ones, and longer ones below.
 	names := []string{""}
 	var all []string
@@ -64,7 +90,7 @@ func TestWithoutNamingNothingChanges(t *testing.T) {
 		"defaults written out": parse(t, `naming:
   template: "{app}-{env}--{scope}--{key}"
   shared_scope: common
-  groups: [{prefix: platform, label: Infra}]`)} {
+  groups: []`)} {
 		c, err := n.Resolve()
 		if err != nil {
 			t.Fatal(err)
@@ -73,7 +99,7 @@ func TestWithoutNamingNothingChanges(t *testing.T) {
 			t.Fatalf("%s: %+v", doc, c)
 		}
 	}
-	c := Default()
+	c := earlier(t)
 	for _, name := range all {
 		if got, want := c.Parse(name), before(name); !reflect.DeepEqual(got, want) {
 			t.Fatalf("%q: got %+v, want %+v", name, got, want)
@@ -164,7 +190,7 @@ func TestANameThatReadsBackDifferentlyIsRefused(t *testing.T) {
 		t.Errorf("%q %v", got, err)
 	}
 	// An app called like a group.
-	n := parse(t, `naming: {template: "{app}--{env}--{scope}--{key}"}`)
+	n := parse(t, `naming: {template: "{app}--{env}--{scope}--{key}", groups: [{prefix: platform}]}`)
 	c, _ = n.Resolve()
 	if got, err := c.AppSecret("platform", "test", "api", "Key"); err == nil || !strings.Contains(err.Error(), "group platform") {
 		t.Errorf("%q %v", got, err)

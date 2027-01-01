@@ -123,6 +123,7 @@ func isLegacy(n *yaml.Node) bool {
 // UnmarshalYAML reads palamar.yaml, upgrading the old layout.
 func (c *Config) UnmarshalYAML(n *yaml.Node) error {
 	type plain Config
+	defer func() { c.Naming = EarlierNaming(c.Naming, c.Keyvault.Features) }()
 	if !isLegacy(n) {
 		return n.Decode((*plain)(c))
 	}

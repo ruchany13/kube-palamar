@@ -51,8 +51,7 @@ Sonra http://127.0.0.1:8765 adresini yer imlerine ekleyin. Başka bir port için
 Üstten bir subscription, soldan bir vault seçin. kvm yalnızca secret'ların *adlarını ve metadata'sını*
 listeler; bir değer ancak siz istediğinizde okunur.
 
-- Arama kutusu adın bir kısmıyla eşleşir. İçinde `*` varsa adın tamamına bakar: `abc-def*`, `abc-def` ile başlayan
-  adları bulur. Düzenli ifade için **regex**'i işaretleyin.
+- Arama kutusu adın bir kısmıyla eşleşir. Düzenli ifade için **regex**'i işaretleyin.
 - Listenin üstündeki düğmeler [filtrelerdir](#filtre-düğmeleri).
 - Durum filtresi açık ya da kapalı secret'ları gösterir.
 - kvm listeyi bellekte tutar. Başka yerden (portal, CLI) yapılan değişiklikler **↻ Yenile**'den sonra
@@ -79,8 +78,8 @@ kvm, secret adlarınızın ortak başlangıçlarına bakıp her biri için bir d
 için **mail**. Düğmedeki ✎ ile ona başka bir ad verebilir ya da onu gizleyebilirsiniz. Vault'taki secret'ların adı
 değişmez.
 
-Kendi düğmeniz için arama kutusuna `abc-def*` gibi bir desen yazıp **☆ Filtre olarak kaydet**'e basın. `*` herhangi bir
-metnin yerine geçer.
+Kendi düğmeniz için bir şey arayıp **☆ Filtre olarak kaydet**'e basın. Ayarlar'dan da adların
+başladığı metni yazarak düğme ekleyebilirsiniz.
 
 Düğmelerin yanındaki **Filtreleri gizle** hepsini kapatır; **Filtreleri göster** onları verdiğiniz adlarla geri getirir.
 
@@ -117,10 +116,9 @@ adları şöyle okur:
 ```text
 <app>-<env>--common--<key>      uygulamanın bütün servisleri için ortak
 <app>-<env>--<service>--<key>   tek bir servis; ortak değerin yerine geçer
-platform--<component>--<key>    altyapı, bir uygulamaya bağlı değil
 ```
 
-Her uygulama ve ortam için bir düğme, servis için bir sütun ve hangi değerin hangisinin yerine geçtiği bilgisi gelir.
+Uymayan adların sıradan filtre düğmeleri kalır. Her uygulama ve ortam için bir düğme, servis için bir sütun ve hangi değerin hangisinin yerine geçtiği bilgisi gelir.
 **+ Yeni secret** adı parçalarından kurar ve onu birkaç ortamda aynı anda, her birinde ayrı değerle oluşturabilir. Geri
 okuyamayacağı bir adı kabul etmez. Başka adlar için **Tam adı kendim yazayım** bağlantısı vardır.
 
@@ -151,8 +149,7 @@ naming:
   template: "{app}-{env}--{scope}--{key}"
   regex: ""
   shared_scope: common
-  groups:
-    - {prefix: platform, label: Infra}
+  groups: []                     # ör. [{prefix: platform, label: Infra}]
 ```
 
 - **`template`** bir uygulamanın secret adlarının düzenidir. Yeni adlar her zaman buradan üretilir. `{app}`,
@@ -165,7 +162,8 @@ naming:
   `(?P<app>shop|web)-(?P<env>test|prod)--(?P<scope>.+?)--(?P<key>.+)`.
 - **`shared_scope`** değerleri uygulamanın bütün servislerine giden scope'tur.
 - **`groups`** bir uygulamaya ait olmayan secret'ların ön ekleridir: her düzende `<ön ek>--<bileşen>--<yol>`.
-  `groups: []` hiç grubunuz olmadığı anlamına gelir. Etiket, filtrede görünen addır.
+  Etiket, filtrede görünen addır. Bu ayardan önce yazılmış dosyalarda Infra adlı `platform` grubu vardır; kvm bir sonraki
+  kayıtta onu dosyaya yazar.
 
 Kaydederken hepsi denetlenir: geri okunamayan bir şablon, uygulamalarınız ve ortamlarınız için şablonla
 uyuşmayan bir regex, Key Vault'un 127 karakter sınırını aşan bir ad, iki kez yazılmış bir grup ya da bir
@@ -186,8 +184,9 @@ keyvault:                        # kvm.yaml'da bu anahtarlar en üst düzeydedir
   prod_confirmation: true        # false: prod'daki değişiklikten önce sorulmaz
   show_filters: true
   filters:
-    - {match: "mail-*", label: Mail sunucusu}
-    - {match: "tmp-*", hidden: true}
+    - {match: mail-, label: Mail sunucusu}   # mail- ile başlayan adlar
+    - {match: "*url*"}                       # içinde url geçen adlar
+    - {match: tmp-, hidden: true}
   use_naming: false              # uygulamalar ve ortamlar
   external_secrets: true         # Kümede bul
   kube_contexts: {kv-shop-prod-01: shop-prod}   # bakılacak cluster
