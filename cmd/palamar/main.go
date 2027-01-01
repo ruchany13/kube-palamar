@@ -57,7 +57,7 @@ func main() {
 				{Cmd: "kubectl", Why: "naming the PVC of a disk that carries no tag", Optional: true}}},
 	}
 	set := palamar.Settings{Store: store, Seed: func() (shared.Config, error) {
-		return palamar.Seed(k.Source.OwnView(), p.Source.OwnView(), hfm.LoadConfig().File)
+		return palamar.Seed(k.Source.OwnView(), p.Source.OwnView(), hfm.LoadConfig().Helmfile)
 	}}
 	diffText := false
 	spec := cli.Spec{

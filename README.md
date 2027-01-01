@@ -230,6 +230,8 @@ products:
         prod: true
 helmfile:
   file: ~/src/infra/helmfile/helmfile.yaml.gotmpl
+  test_key: stage             # only if your test environments are not marked `tier: test`
+  test_values: [nonprod]
 pgp:
   servers:
     shop-test: {admin_host: pg-shop-test.example.internal, app_host: shop-test-pooler.db.svc.cluster.local, app_port: 5432}
@@ -237,8 +239,10 @@ pgp:
 
 The vault you enter for an environment is what kvm compares and writes to, and where pgp stores the
 connection strings. `prod: true` makes both ask for confirmation before writing. You rarely edit the
-file by hand: **⚙ Shared settings** edits products, environments and the helmfile, kvm's Settings page
-edits its production lists, kube contexts and how your secrets are named, and pgp's Settings page edits the PostgreSQL servers and
+file by hand: **⚙ Shared settings** edits products, environments and hfm's settings
+([which environments are test ones](docs/hfm.md#production-safety) among them), kvm's Settings page
+edits its production lists, kube contexts and how your secrets are named, and pgp's Settings page edits
+the PostgreSQL servers and
 the service list. All of them write the same file, keep the previous one as `palamar.yaml.bak`, and
 refuse to save if someone else changed it in the meantime. kvm and pgp pick changes up right away, hfm on
 **Reload**.

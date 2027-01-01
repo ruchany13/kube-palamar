@@ -32,9 +32,22 @@ after moving a CLI it needs.
 You need `helmfile`, `helm` and the [helm-diff](https://github.com/databus23/helm-diff) plugin,
 plus kube contexts for your clusters. [Requirements](../README.md#requirements) shows how to install them.
 
-hfm sends each release to the cluster helmfile would use: the release's `kubeContext`, or else
-`helmDefaults.kubeContext`. If neither is set, releases go to your *current* context, so with more than
-one cluster, give every release a context, usually from an environment value:
+hfm sends each release to the cluster helmfile would use, and the Helmfile has to name it. The first of these
+that is set counts:
+
+| Order | Where | Applies to |
+|-------|-------|------------|
+| 1 | `HELMFILE_KUBE_CONTEXT` in hfm's environment (helmfile's `--kube-context`) | everything, rarely what you want |
+| 2 | `kubeContext` of the release | that release |
+| 3 | `environments.<env>.kubeContext` | the releases of that environment |
+| 4 | `helmDefaults.kubeContext` | all other releases |
+
+**hfm never uses the context that kubectl has selected at the moment.** An environment with an installed release
+that has no context is an error, "kube context not found": hfm names the releases, hides the environment and
+runs nothing there, while the others keep working. If no environment has one, hfm does not start and its card in
+palamar shows the error.
+
+Often the context comes from an environment value. The value's name (`cluster` here) is up to you:
 
 ```yaml
 environments:
@@ -51,8 +64,23 @@ releases:
     kubeContext: "{{ .Values.cluster }}"
 ```
 
-`tier: test` marks an environment as a test environment (more on that under
-[Production safety](#production-safety)).
+`tier: test` marks an environment as a test environment. If your environments say it differently, such as
+`stage: nonprod`, tell hfm under [Production safety](#production-safety).
+
+### What the helmfile can look like
+
+hfm reads the environments from the helmfile, or from the files under its `bases:`. That part must not contain
+templates. A helmfile without environments has helmfile's own one, `default`, and it counts as production.
+
+Releases can be written in any indentation, and `{{ if }}` may leave some of them out of an environment. When
+hfm cannot tell which block of the file a release comes from, as with `{{ range }}`, everything works except
+**Write to Helmfile**: change those versions by hand.
+
+These are not supported:
+
+- a `helmfile.d` directory as the file, and releases of nested `helmfiles:` (they are not listed): open those
+  helmfiles one at a time,
+- `condition:`: hfm shows such a release as installed even where its condition is off. Use `installed:` instead.
 
 ## Starting hfm
 
@@ -106,7 +134,8 @@ the `installed:` expression from the file, `needs`, and each installation's stat
 
 1. Tick the releases you want to work on, or use **Diff → Apply** on an out-of-sync row.
 2. Pick the environments in the panel that opens. hfm only offers environments where the releases are
-   installed.
+   installed. Each box is a kube context, that is, one cluster, with the environments installed there. An
+   environment whose releases go to several clusters has a box that names all of them.
 3. Press **Diff**. Each installation runs `helmfile diff` with a selector that matches exactly that
    release (hfm checks the selector with `helmfile list` first). Output streams into the **Jobs** tab.
 4. When the diffs are done, hfm shows one card per installation with the number of added, changed and
@@ -124,12 +153,16 @@ A few things hfm does for you:
   repository indexes. A locally configured repository with a different URL is rejected.
 - If two environments produce *different* diffs for the same installation, you have to pick one; it
   won't apply both to the same release.
-- Diffs run up to eight at a time (`concurrency:` in the config). Applies run one at a time, in
+- Diffs run up to eight at a time (`concurrency:` in the settings). Applies run one at a time, in
   dependency order (`needs`).
 - Before a job starts, hfm asks each kube context once (`kubectl version`, 5 s timeout). Installations
   on a cluster that does not answer fail at once with "cluster unreachable" instead of waiting a minute
   for helmfile to time out; the rest of the job still runs. The cluster status shows them as
   *unreachable*.
+- At the start of a diff, and again right before each release is applied, hfm renders the environment once more.
+  If the release no longer goes to the kube context and namespace on the page, or the environment changed between
+  test and production, it does not run: press **Reload** and run the diff again. A change in the moment between
+  this check and helmfile's own start is not noticed.
 - **Stop remaining** in a running job lets the current release finish and skips the rest.
 
 ## CRDs that Helm does not own
@@ -182,7 +215,8 @@ them, set the flag for that release; otherwise find out who owns the field first
 (`kubectl get crd <name> --show-managed-fields -o yaml`). One kubectl call covers all sources of a
 release, so the flag on an `extra` set applies to the whole release.
 
-A broken `crds.yaml` fails the diff with its parse error; a missing one turns the feature off. hfm needs
+A broken `crds.yaml` fails the diff with its parse error; a missing one turns the feature off, and so does a
+`crds.yaml` that is a Kubernetes manifest instead of this list. hfm needs
 `kubectl` on the `PATH` for CRD cards. On Windows `kubectl diff` also needs a `diff` program on the `PATH`;
 Git for Windows has one in `C:\Program Files\Git\usr\bin`. [`examples/crds.yaml`](../examples/crds.yaml) has the same example.
 
@@ -208,10 +242,31 @@ you can go back to a diff while you decide. Jobs are kept in memory only; a rest
 
 ## Production safety
 
-hfm treats every environment as production unless you say otherwise. An environment is a test
-environment when its values contain `tier: test`, or when it is listed under `test_envs:` in
-`~/.config/palamar/hfm.yaml`. Applying to production needs `PROD` typed in the confirmation dialog;
-diffs never need it, because they change nothing.
+hfm treats every environment as production unless you say otherwise. Applying to production needs `PROD`
+typed in the confirmation dialog; diffs never need it, because they change nothing.
+
+Without any setting, an environment is a test environment when its values, written in the helmfile itself,
+contain `tier: test`. To mark them another way, use the **Helmfile** part of palamar's **⚙ Shared settings**
+page, or write the same keys in the file:
+
+```yaml
+# ~/.config/palamar/palamar.yaml
+helmfile:
+  test_key: stage              # the value to look at (default: tier)
+  test_values: [nonprod, dev]  # a test environment when it is one of these (default: test)
+  test_envs: [sandbox]         # test environments by name, whatever their values say
+```
+
+- `test_key` and `test_values` replace the default rule, they are not added to it. With the example above, an
+  environment that only says `tier: test` is production. `test_envs` comes on top of whichever rule applies.
+- `test_key` is a top-level value, compared exactly: `Nonprod` is not `nonprod`.
+- With `test_key` or `test_values` set, hfm looks at the value helmfile ends up with, so it may also come from
+  a values file of the environment. That holds for `test_key: tier` too.
+- The environment has to set the value itself. If your helmfile also has a top-level `values:` section, whose
+  defaults reach every environment, a value that comes only from there, or from a `.gotmpl` file, does not
+  count. List such an environment under `test_envs`.
+- An empty or misspelt setting never makes an environment a test one.
+- A change applies on **Reload**. A diff made before it asks for `PROD` if the environment is production now.
 
 ## Configuration
 
@@ -221,9 +276,18 @@ Everything is optional. `~/.config/palamar/hfm.yaml`:
 file: ~/src/infra/helmfile/helmfile.yaml.gotmpl   # so hfm can start from anywhere
 port: 8766
 concurrency: 8                                    # parallel diff runs
-test_envs: [dev, staging]                         # never ask for PROD here
+test_key: stage                                   # see "Production safety"
+test_values: [nonprod, dev]
+test_envs: [sandbox]                              # never ask for PROD here
 hosts: [hfm.mybox.internal]                       # extra host names for the UI
 ```
+
+`file`, `concurrency`, `test_key`, `test_values` and `test_envs` can also be written under `helmfile:` in the
+shared `palamar.yaml`, where the **⚙ Shared settings** page edits them. For each of them `palamar.yaml` comes
+first, then `hfm.yaml`, then the default. `test_key` and `test_values` belong together: both come from the first
+file that has either of them. `--concurrency` wins over both files. A new `concurrency` applies to the next
+diff. If you installed the hfm service with an earlier version, run `hfm service install` again: the old one
+was started with a fixed `--concurrency`.
 
 The helmfile is found in this order: `--file`, `$HFM_FILE`, `helmfile.file` in the shared
 `palamar.yaml` (when that file exists), `file:` in the config, then

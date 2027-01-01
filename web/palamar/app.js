@@ -63,7 +63,7 @@ async function pollHealth() {
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
 function emptyConfig() {
-  return { products: [], keyvault: { prod_vaults: [], non_prod_vaults: [], kube_contexts: {} }, helmfile: { file: "" }, pgp: {} };
+  return { products: [], keyvault: { prod_vaults: [], non_prod_vaults: [], kube_contexts: {} }, helmfile: { file: "", test_key: "", test_values: [], test_envs: [], concurrency: 0 }, pgp: {} };
 }
 
 function normalize(c) {
@@ -71,7 +71,8 @@ function normalize(c) {
   const e = emptyConfig();
   c.products = (c.products || []).map((p) => ({ name: p.name, environments: p.environments || [], pgp: p.pgp || null }));
   c.keyvault = { ...e.keyvault, ...(c.keyvault || {}) };
-  c.helmfile = { file: (c.helmfile && c.helmfile.file) || "" };
+  c.helmfile = { ...e.helmfile, ...(c.helmfile || {}) };
+  for (const k of ["test_values", "test_envs"]) c.helmfile[k] ||= [];
   c.pgp = c.pgp || {};
   c.tools = c.tools || [];
   return c;
@@ -160,6 +161,36 @@ function summary(c) {
     h("div", {}, pgLine, " ", h("a", { href: "/pgp/" }, T("Edit in pgp →"))));
 }
 
+function helmfileBox(f) {
+  const text = (v) => v;
+  const list = (v) => v.split(",").map((x) => x.trim()).filter(Boolean);
+  // One setting: its name, the input and what it does, below each other.
+  const field = (name, k, read, attrs, help) => h("div", { class: "field" },
+    h("label", { for: `hf-${k}` }, name),
+    h("input", { id: `hf-${k}`, value: Array.isArray(f[k]) ? f[k].join(", ") : f[k] || "", ...attrs,
+      oninput: (e) => { f[k] = read(e.target.value.trim()); S.dirty = true; } }),
+    h("p", { class: "muted small" }, help));
+  return h("div", { class: "fields" },
+    h("section", {}, h("h3", {}, T("Helmfile file")),
+      field(T("Path"), "file", text, { placeholder: "~/src/infra/helmfile.yaml.gotmpl" },
+        T("hfm loads it; empty uses hfm.yaml's file. A change is picked up by hfm's Reload."))),
+    h("section", {}, h("h3", {}, T("Test environments")),
+      h("p", { class: "small" }, T("An environment is production unless it is marked as a test one here. An apply to production asks you to type PROD.")),
+      field(T("Name of the value"), "test_key", text, { placeholder: "tier" },
+        T("A top-level value of the environment in the Helmfile. Empty: tier.")),
+      field(T("It means test when it is"), "test_values", list, { placeholder: "test" },
+        T("One or more, separated by commas. Empty: test.")),
+      h("p", { class: "small example" }, T("Example: with the name "), h("code", {}, "stage"), T(" and the values "), h("code", {}, "nonprod, dev"),
+        T(", an environment with "), h("code", {}, "stage: nonprod"), T(" is a test environment.")),
+      h("p", { class: "muted small" }, T("What you enter in these two replaces the default rule tier = test and is not added to it: environments marked only with tier = test become production.")),
+      field(T("Test environments by name"), "test_envs", list, { placeholder: "dev, staging" },
+        T("These are test environments whatever their values say. Separate several with commas."))),
+    h("section", {}, h("h3", {}, T("Performance")),
+      field(T("Parallel diffs"), "concurrency", Number, { type: "number", min: 1, max: 100, placeholder: "8" },
+        T("How many diffs run at once, 1-100. Empty: 8. Applies always run one at a time."))),
+    h("p", { class: "muted small" }, T("An empty field uses the same setting of hfm.yaml first, if there is one.")));
+}
+
 // The tools palamar shows; an empty list in the file means all of them.
 function toolsBox(c) {
   const on = (name) => !c.tools.length || c.tools.includes(name);
@@ -196,9 +227,7 @@ function drawSettings() {
     c.products.map(productBox),
     h("button", { class: "btn", onclick: () => { c.products.push({ name: "", environments: [{ name: "" }] }); S.dirty = true; drawSettings(); } }, T("+ Product")),
     h("h2", {}, "Helmfile"),
-    h("div", { class: "row" }, h("input", { value: c.helmfile.file, placeholder: "~/src/infra/helmfile.yaml.gotmpl", class: "wide",
-      oninput: (e) => { c.helmfile.file = e.target.value.trim(); S.dirty = true; } }),
-      h("span", { class: "muted small" }, T("hfm loads it; empty uses hfm.yaml's file. A change is picked up by hfm's Reload."))),
+    helmfileBox(c.helmfile),
     h("h2", {}, T("Other parts")),
     summary(c),
     h("div", { class: "actions" },

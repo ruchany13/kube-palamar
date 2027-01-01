@@ -112,13 +112,14 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 .toast.err { border-left-color: var(--danger); }
 
 /* settings */
-.set-section { margin: 0 0 16px; max-width: 900px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; }
+/* cards like the ones of the Shared settings page */
+.set-section { margin: 0 0 16px; max-width: 900px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .set-section h3 { margin: 0 0 6px; font-size: 15px; }
 .set-section h4 { margin: 20px 0 4px; font-size: 13px; }
 .set-section p { line-height: 1.5; }
 .set-toggle { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-weight: 600; }
 .set-section p { margin: 0 0 12px; }
-.set-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: var(--panel); }
+.set-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: var(--bg); }
 .set-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
 .set-row .app-in { width: 240px; font-weight: 600; }
 .set-row .env-in { width: 160px; }
@@ -127,12 +128,13 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 .set-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .set-cols textarea { width: 100%; font-family: var(--mono); font-size: 12px; }
 .danger-text { color: var(--danger); }
-.set-cols .f { display: block; margin-bottom: 4px; color: var(--muted); }
+.set-cols .f { display: block; margin-bottom: 6px; font-weight: 600; }
 
 /* ---- naming ---- */
-.set-field { display: block; margin-bottom: 14px; }
-.set-field .small { display: block; margin-top: 4px; }
-.set-field .f, #set-naming > .f { display: block; margin: 12px 0 6px; color: var(--muted); }
+.set-field { display: block; margin-bottom: 16px; }
+.set-field .small { display: block; margin-top: 6px; line-height: 1.5; }
+.set-field .f, #set-naming > .f { display: block; margin: 0 0 6px; font-weight: 600; }
+#set-naming > .f { margin-top: 20px; }
 .set-field input, #set-naming > input { width: 100%; }
 #set-naming > input { margin-top: 8px; }
 #set-naming .mono { font-family: var(--mono); font-size: 12px; }
@@ -141,8 +143,14 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 .naming-preview tr.err td { color: var(--danger); }
 
 .no-scope .scope { display: none; }
-@media (max-width: 720px) {
+@media (max-width: 760px) {
+  .topbar { height: auto; flex-wrap: wrap; }
+  .layout { flex-direction: column; height: auto; }
+  .sidebar { width: auto; max-height: 180px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .main { min-width: 0; flex: none; overflow: visible; }
+  .drawer { position: fixed; inset: 0; width: auto; z-index: 5; border-left: 0; }
+  .search { width: 100%; }
+  .grid .opt { display: none; }
   .set-cols { grid-template-columns: 1fr; }
-  .set-section { padding: 14px 12px; }
-  .set-row .app-in, .set-row .vault-in, .set-row .env-in.wide { width: 100%; flex: 1 1 180px; }
+  .set-row .app-in, .set-row .vault-in, .set-row .env-in, .set-row .env-in.wide { width: auto; min-width: 0; flex: 1 1 110px; }
 }
