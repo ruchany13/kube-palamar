@@ -17,7 +17,7 @@
 //	        prod: true
 //	    pgp: {services: [{role: orders}]}
 //	keyvault:  {prod_vaults: [], non_prod_vaults: [], kube_contexts: {}}
-//	helmfile:  {file: ~/src/infra/helmfile.yaml.gotmpl, test_key: stage, test_values: [nonprod]}
+//	helmfile:  {file: ~/src/infra/helmfile.yaml.gotmpl, environments: {test: {test: true, contexts: [shop-test]}}}
 //	pgp:       {key_vault: true, servers: {...}, server_roles: {...}, layouts: {...}} (see pgp.go)
 //
 // When the file does not exist every tool uses its own file (kvm.yaml, pgp.yaml, hfm.yaml).
@@ -166,16 +166,24 @@ type Keyvault struct {
 	KubeContexts  map[string]string `yaml:"kube_contexts,omitempty" json:"kube_contexts"`
 }
 
-// Helmfile is hfm's Helmfile and how hfm treats it. hfm.yaml has the same keys; what is set here wins.
+// Helmfile is hfm's Helmfile and how hfm treats it. hfm.yaml has the same keys.
 type Helmfile struct {
 	File string `yaml:"file,omitempty" json:"file"`
-	// An environment is a test environment when its value TestKey is one of TestValues (default: tier, test)
-	// or when TestEnvs names it. Every other one is production.
-	TestKey    string   `yaml:"test_key,omitempty" json:"test_key"`
-	TestValues []string `yaml:"test_values,omitempty,flow" json:"test_values"`
-	TestEnvs   []string `yaml:"test_envs,omitempty,flow" json:"test_envs"`
+	// Environments are the answers of hfm's Environments panel. An environment without one is production.
+	Environments map[string]HelmfileEnv `yaml:"environments,omitempty" json:"environments,omitempty"`
+	// ProdConfirmation false: an apply to production is not confirmed by typing PROD. Left out means true.
+	ProdConfirmation *bool `yaml:"prod_confirmation,omitempty" json:"prod_confirmation,omitempty"`
+	// TestEnvs is the list of earlier versions. hfm only suggests these in the panel.
+	TestEnvs []string `yaml:"test_envs,omitempty,flow" json:"test_envs,omitempty"`
 	// Concurrency is how many diffs run at once; 0 means hfm's default.
 	Concurrency int `yaml:"concurrency,omitempty" json:"concurrency"`
+}
+
+// HelmfileEnv says whether a Helmfile environment is a test one. It holds only while the environment goes to
+// these kube contexts.
+type HelmfileEnv struct {
+	Test     bool     `yaml:"test" json:"test"`
+	Contexts []string `yaml:"contexts,flow" json:"contexts"`
 }
 
 // Validate checks hfm's settings.
@@ -183,17 +191,14 @@ func (h Helmfile) Validate() error {
 	if strings.ContainsAny(h.File, "\n\r") {
 		return invalid("helmfile.file must be one line.")
 	}
-	if h.TestKey != "" && !LooseRE.MatchString(h.TestKey) {
-		return invalid("helmfile.test_key %q: use the name of a top-level environment value (letters, digits, - and _).", h.TestKey)
-	}
-	for _, v := range h.TestValues {
-		if !plainText(v) {
-			return invalid("helmfile.test_values: %q cannot be a value; write 1-100 characters without spaces around them.", v)
+	for name, e := range h.Environments {
+		if !plainText(name) {
+			return invalid("helmfile.environments: %q cannot be an environment name.", name)
 		}
-	}
-	for _, v := range h.TestEnvs {
-		if !plainText(v) {
-			return invalid("helmfile.test_envs: %q cannot be an environment name.", v)
+		for _, c := range e.Contexts {
+			if !plainText(c) {
+				return invalid("helmfile.environments: %q cannot be a kube context.", c)
+			}
 		}
 	}
 	if h.Concurrency < 0 || h.Concurrency > 100 {
@@ -202,8 +207,27 @@ func (h Helmfile) Validate() error {
 	return nil
 }
 
+// Clone deep-copies h.
+func (h Helmfile) Clone() Helmfile {
+	out := h
+	out.Environments = nil
+	for name, e := range h.Environments {
+		if out.Environments == nil {
+			out.Environments = map[string]HelmfileEnv{}
+		}
+		e.Contexts = append([]string(nil), e.Contexts...)
+		out.Environments[name] = e
+	}
+	if h.ProdConfirmation != nil {
+		on := *h.ProdConfirmation
+		out.ProdConfirmation = &on
+	}
+	out.TestEnvs = append([]string(nil), h.TestEnvs...)
+	return out
+}
+
 func plainText(s string) bool {
-	return s != "" && len(s) <= 100 && s == strings.TrimSpace(s) && !strings.ContainsAny(s, "\n\r")
+	return s != "" && len(s) <= 300 && s == strings.TrimSpace(s) && !strings.ContainsAny(s, "\n\r")
 }
 
 // Config is palamar.yaml. Port and hosts are the palamar binary's own.
@@ -354,11 +378,17 @@ func (s *Store) Get() (Config, bool) {
 	return c, ok
 }
 
+// Load is Get that returns the error of a broken file, for settings where the last good value is not safe.
+func (s *Store) Load() (Config, error) {
+	c, _, err := s.live.Get()
+	return c, err
+}
+
 // Raw returns the file and its hash ("" when missing).
 func (s *Store) Raw() ([]byte, string, error) { return config.Raw(s.live.Path) }
 
 const header = `# palamar shared settings: products, environments, vaults, kube contexts and PostgreSQL servers.
-# Written by the Settings pages of palamar, kvm and pgp (the previous file is kept as palamar.yaml.bak).
+# Written by the pages of palamar, hfm, kvm and pgp (the previous file is kept as palamar.yaml.bak).
 # Never put secret values here: only names and addresses.
 `
 
@@ -419,8 +449,7 @@ func Clone(c Config) Config {
 	for k, v := range c.Keyvault.KubeContexts {
 		out.Keyvault.KubeContexts[k] = v
 	}
-	out.Helmfile.TestValues = append([]string(nil), c.Helmfile.TestValues...)
-	out.Helmfile.TestEnvs = append([]string(nil), c.Helmfile.TestEnvs...)
+	out.Helmfile = c.Helmfile.Clone()
 	out.PGP = clonePGP(c.PGP)
 	return out
 }

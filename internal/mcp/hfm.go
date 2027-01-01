@@ -45,9 +45,15 @@ var hfmModule = module{name: "hfm", header: hfm.APIHeader, add: addHFM, routes: 
 
 type hfmState struct {
 	LoadedAt *float64 `json:"loaded_at"`
-	Envs     []hfmEnv `json:"envs"`
-	Failed   []hfmEnv `json:"failed_envs"`
-	Defs     []struct {
+	Envs     []struct {
+		hfmEnv
+		Mark struct {
+			State string `json:"state"`
+		} `json:"mark"`
+	} `json:"envs"`
+	Failed  []hfmEnv `json:"failed_envs"`
+	Confirm *bool    `json:"prod_confirmation"`
+	Defs    []struct {
 		Index         int      `json:"index"`
 		Label         string   `json:"label"`
 		Charts        []string `json:"charts"`
@@ -125,7 +131,8 @@ type hfmJob struct {
 
 type hfmEnv struct {
 	Name string `json:"name"`
-	Prod bool   `json:"prod"`
+	Prod bool   `json:"prod" jsonschema:"production; every environment the user did not mark as a test one"`
+	Why  string `json:"prod_reason,omitempty" jsonschema:"why it counts as production when the user did not choose that"`
 }
 
 type hfmStatusIn struct {
@@ -137,6 +144,7 @@ type hfmStatusIn struct {
 type hfmStatusOut struct {
 	LoadedAt     string            `json:"loaded_at" jsonschema:"when palamar last read the helmfile"`
 	Environments []hfmEnv          `json:"environments"`
+	ConfirmOff   bool              `json:"prod_confirmation_off,omitempty" jsonschema:"the user turned off typing PROD before an apply to production"`
 	FailedEnvs   []string          `json:"failed_environments,omitempty" jsonschema:"environments that could not be rendered or have no kube context; their releases are not listed"`
 	Clusters     []hfmCluster      `json:"clusters" jsonschema:"kube contexts scanned so far; none means nothing was compared with a cluster yet (hfm_scan)"`
 	Scanning     bool              `json:"scanning,omitempty" jsonschema:"a scan is running, so sync states are incomplete"`
@@ -343,10 +351,17 @@ func hfmStatus(ctx context.Context, c *client, in hfmStatusIn) (hfmStatusOut, er
 	if err := c.call(ctx, "GET", "/hfm/api/live", nil, nil, &live); err != nil {
 		return hfmStatusOut{}, err
 	}
-	out := hfmStatusOut{LoadedAt: stamp(st.LoadedAt), Environments: st.Envs, Clusters: live.clusters(),
-		Scanning: live.ScanJob != nil, Releases: []hfmInstallation{}}
+	out := hfmStatusOut{LoadedAt: stamp(st.LoadedAt), Environments: []hfmEnv{}, Clusters: live.clusters(),
+		Scanning: live.ScanJob != nil, Releases: []hfmInstallation{}, ConfirmOff: st.Confirm != nil && !*st.Confirm}
 	known := false
 	for _, e := range st.Envs {
+		switch e.Mark.State {
+		case "new":
+			e.Why = "not chosen yet"
+		case "moved":
+			e.Why = "its cluster changed since it was chosen"
+		}
+		out.Environments = append(out.Environments, e.hfmEnv)
 		known = known || e.Name == in.Env
 	}
 	for _, e := range st.Failed {

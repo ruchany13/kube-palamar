@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -108,14 +109,14 @@ type Definition struct {
 }
 
 type Snapshot struct {
-	Path     string
-	SHA256   string
-	LoadedAt float64
-	EnvNames []string
-	Envs     map[string]map[string]any
-	// Test are the environments that need no PROD confirmation; see IsProd.
-	Test         map[string]bool
-	rule         TestRule // the one Test was made with
+	Path         string
+	SHA256       string
+	LoadedAt     float64
+	EnvNames     []string
+	Envs         map[string]map[string]any
+	marks        map[string]Mark // what the user chose for each environment; see IsProd
+	choices      Choices         // the ones marks was made with
+	tier         map[string]bool // environments with tier: test, which is only a suggestion
 	Repositories map[string]string
 	Rendered     map[string][]*Rendered
 	// Blocks are the release blocks of the file, one per definition. nil: they cannot be told apart
@@ -127,8 +128,29 @@ type Snapshot struct {
 	Failed []EnvFailure
 }
 
-// IsProd: an environment is production unless it was explicitly marked as a test one.
-func (s *Snapshot) IsProd(env string) bool { return !s.Test[env] }
+// IsProd: an environment is production unless the user chose test for it.
+func (s *Snapshot) IsProd(env string) bool { return s.marks[env].State != markTest }
+
+// with is the snapshot with the user's choices as they are now.
+func (s *Snapshot) with(c Choices) *Snapshot {
+	next := *s
+	next.choices, next.marks = c, map[string]Mark{}
+	for _, env := range s.EnvNames {
+		next.marks[env] = c.mark(env, contexts(s.Rendered[env]), s.tier[env])
+	}
+	next.Definitions = make([]*Definition, len(s.Definitions))
+	for i, d := range s.Definitions {
+		def := *d
+		def.Installations = make([]*Installation, len(d.Installations))
+		for j, inst := range d.Installations {
+			in := *inst
+			in.Prod = slices.ContainsFunc(in.Envs, next.IsProd)
+			def.Installations[j] = &in
+		}
+		next.Definitions[i] = &def
+	}
+	return &next
+}
 
 // release is nil when a Reload since the caller's diff dropped the environment or the release.
 func (s *Snapshot) release(env string, index int) *Rendered {
@@ -366,7 +388,7 @@ type envBuild struct {
 	repos    map[string]string
 	releases []*Rendered
 	// resolved are the values this environment ends up with, files and defaults included. They can hold
-	// secrets: they are only looked up for the TestRule and never leave this package.
+	// secrets: they are only looked up for tier: test and never leave this package.
 	resolved map[string]any
 	defaults bool // the Helmfile has `values:` of its own, the defaults of every environment
 }
@@ -549,8 +571,8 @@ type HelmfileState struct {
 	// PathProvider, when set, is asked for the file on every Load (Reload picks up a changed config).
 	PathProvider func() string
 	Runner       run.Runner
-	// TestRule, when set, is asked on every Load which environments are test ones; nil is the default rule.
-	TestRule func() TestRule
+	// Settings has the user's choices. nil: every environment is production.
+	Settings *Settings
 	snap     *Snapshot
 }
 
@@ -629,7 +651,7 @@ func (s *Snapshot) unchanged(r *Run, b *envBuild) error {
 	rel := s.release(r.Env, r.Index)
 	same := rel != nil && rel.Name == r.Name && rel.Context == r.Context &&
 		slices.Equal(contextsOf(b.releases, rel.Name, rel.Namespace), contextsOf(s.Rendered[r.Env], rel.Name, rel.Namespace)) &&
-		s.rule.isTest(r.Env, mergeEnvValues(b.envs[r.Env]), b, filepath.Dir(s.Path)) == s.Test[r.Env]
+		(s.choices.mark(r.Env, contexts(b.releases), false).State != markTest) == s.IsProd(r.Env)
 	if !same {
 		return StateError("%s/%s: the Helmfile or its values changed since they were loaded. Press Reload, then run the diff again.", r.Env, r.Name)
 	}
@@ -668,15 +690,10 @@ func (s *HelmfileState) load() (*Snapshot, error) {
 		}(i, env)
 	}
 	wg.Wait()
-	snap := &Snapshot{Path: path, LoadedAt: now(), Envs: map[string]map[string]any{}, Test: map[string]bool{},
+	snap := &Snapshot{Path: path, LoadedAt: now(), Envs: map[string]map[string]any{}, tier: map[string]bool{},
 		Repositories: map[string]string{}, Rendered: map[string][]*Rendered{}, Blocks: blocks}
 	sum := sha256.Sum256(data)
 	snap.SHA256 = hex.EncodeToString(sum[:])
-	rule := NewTestRule()
-	if s.TestRule != nil {
-		rule = s.TestRule()
-	}
-	snap.rule = rule
 	var firstErr error
 	var missing []string
 	for i, env := range names {
@@ -705,7 +722,8 @@ func (s *HelmfileState) load() (*Snapshot, error) {
 			}
 		}
 		snap.EnvNames = append(snap.EnvNames, env)
-		snap.Test[env] = rule.isTest(env, snap.Envs[env], r.envBuild, filepath.Dir(path))
+		// The Helmfile's own `values:` are defaults of every environment, production ones too.
+		snap.tier[env] = snap.Envs[env]["tier"] == "test" || (!r.defaults && r.resolved["tier"] == "test")
 	}
 	s.mu.Lock()
 	loaded := s.snap != nil
@@ -724,6 +742,7 @@ func (s *HelmfileState) load() (*Snapshot, error) {
 		// context. The page shows the failed environments until the file is fixed.
 		snap.Definitions = []*Definition{}
 	}
+	snap = snap.with(s.Settings.choices())
 	s.mu.Lock()
 	s.snap = snap
 	s.mu.Unlock()
@@ -842,7 +861,6 @@ func (s *HelmfileState) buildDefinitions(snap *Snapshot) ([]*Definition, error) 
 				d.Installations = append(d.Installations, inst)
 			}
 			inst.Envs = append(inst.Envs, r.Env)
-			inst.Prod = inst.Prod || snap.IsProd(r.Env)
 			d.ActiveEnvs = append(d.ActiveEnvs, r.Env)
 			for _, n := range r.Needs {
 				d.Needs = appendUnique(d.Needs, n)
@@ -876,7 +894,17 @@ func (s *HelmfileState) Current() (*Snapshot, error) {
 	if snap == nil {
 		return s.Load()
 	}
-	return snap, nil
+	c := s.Settings.choices()
+	if reflect.DeepEqual(c, snap.choices) {
+		return snap, nil
+	}
+	next := snap.with(c)
+	s.mu.Lock()
+	if s.snap == snap {
+		s.snap = next
+	}
+	s.mu.Unlock()
+	return next, nil
 }
 
 // Target returns the release of one env and its selector; it must be installed there.
@@ -932,7 +960,7 @@ func (s *HelmfileState) Public() (map[string]any, error) {
 			e[k] = v
 		}
 		// An environment's own values may have these names too. The page groups by contexts.
-		e["name"], e["prod"], e["contexts"] = n, snap.IsProd(n), contexts(snap.Rendered[n])
+		e["name"], e["prod"], e["contexts"], e["mark"] = n, snap.IsProd(n), contexts(snap.Rendered[n]), snap.marks[n]
 		envs = append(envs, e)
 	}
 	failed := snap.Failed
@@ -940,7 +968,7 @@ func (s *HelmfileState) Public() (map[string]any, error) {
 		failed = []EnvFailure{}
 	}
 	return map[string]any{"file": snap.Path, "loaded_at": snap.LoadedAt, "envs": envs, "definitions": snap.Definitions,
-		"failed_envs": failed}, nil
+		"failed_envs": failed, "settings": s.Settings.public(), "prod_confirmation": s.Settings.prodConfirmation()}, nil
 }
 
 // contexts are the kube contexts the installed releases go to, sorted.
