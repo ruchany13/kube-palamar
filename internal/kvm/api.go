@@ -202,13 +202,13 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 					if err := c.confirmTest(vault, r.Header.Get("X-KVM-Confirm")); err != nil {
 						return err
 					}
-					delete(c.ProdEnvs, vault)
 				}
+				c.Marked[vault] = m
 				is := func(v string) bool { return v == vault }
 				c.ProdVaults, c.NonProdVaults = slices.DeleteFunc(c.ProdVaults, is), slices.DeleteFunc(c.NonProdVaults, is)
 				if m == markTest {
 					c.NonProdVaults = append(c.NonProdVaults, vault)
-				} else if c.ProdEnvs[vault] == "" {
+				} else {
 					c.ProdVaults = append(c.ProdVaults, vault)
 				}
 			}

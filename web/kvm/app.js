@@ -187,8 +187,7 @@ const prodNote = (env) => T`${env} is marked as production.`;
 // pgp goes by the same mark in envs ("shop/prod, crm/prod"): returns what was typed, "" when there is nothing to
 // ask, null after Cancel. The server checks it.
 const askForPGP = async (vault, envs) => (!envs ? "" : (await confirmDialog({ title: T`Mark ${vault} as test?`, prod: false, require: vault, okText: T("Mark as test"),
-  body: [h("p", {}, T`pgp uses this mark too: ${envs}. It will also count as test there, so pgp changes its databases without asking for the environment's name.`),
-    h("p", { class: "muted" }, T("If you choose Prod here again later, also tick prod in pgp's Settings. An environment called prod always stays production in pgp."))] })) && vault);
+  body: h("p", {}, T`pgp uses this mark too: ${envs}. It will also count as test there, so pgp changes its databases without asking for the environment's name. Choosing Prod again undoes this.`) })) && vault);
 
 function renderMark() {
   const m = S.data?.mark, pill = $("#vault-mark"), box = $("#vault-ask");
