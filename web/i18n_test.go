@@ -128,8 +128,8 @@ func TestEveryPageTextIsTurkish(t *testing.T) {
 }
 
 // What is the same in both languages.
-var same = regexp.MustCompile(`^(palamar|bgm|Helmfile Manager|Helmfile|Release|Chart|KV Manager|🔐 KV Manager|PG Provision Manager|🐘 PG Provision|💰 Budget Manager|Budget Manager|` +
-	`Scope|Content-Type|regex|<app>.*|infra|Provision|Admin|Key Vault|⤓ PDF|⤓ Excel|\(.*orders.*|kube context|[^A-Za-z]*)$`)
+var same = regexp.MustCompile(`^(palamar|bgm|Helmfile Manager|Helmfile|Release|Chart|KV Manager|PG Provision Manager|PG Provision|Budget Manager|` +
+	`Scope|Content-Type|regex|<app>.*|infra|Provision|Admin|Key Vault|PDF|Excel|\(.*orders.*|kube context|[^A-Za-z]*)$`)
 
 func TestEveryStaticTextIsTurkish(t *testing.T) {
 	tag := regexp.MustCompile(`(?s)<(script|style|code|pre)[ >].*?</(script|style|code|pre)>|<!--.*?-->|<[^>]*>`)
@@ -264,5 +264,5 @@ func TestQuotedValuesKeepTheirQuotes(t *testing.T) {
 }
 
 // Turkish needs no plural after a number, so the value with the "s" is dropped.
-var plural = map[string]bool{"{0} release{1} selected": true, "{0} target{1}": true, " → {0} installation{1}": true, "{0} {1} now": true,
-	"🔑 {0} generated value{1}": true, "Fill the form with the {0} unfinished step{1}": true}
+var plural = map[string]bool{"{0} generated value{1}": true, "{0} release{1} selected": true, "{0} target{1}": true, " → {0} installation{1}": true, "{0} {1} now": true,
+	"Fill the form with the {0} unfinished step{1}": true}

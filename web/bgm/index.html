@@ -10,7 +10,7 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">💰 Budget Manager</div>
+    <div class="brand" data-icon="bgm">Budget Manager</div>
     <details id="subs" class="picker"><summary aria-label="Subscriptions">Loading…</summary><div class="menu"></div></details>
     <div id="range" class="tabs" role="group" aria-label="Period">
       <button class="tab" data-months="1">1 month</button>
@@ -20,7 +20,7 @@
     <div class="spacer"></div>
     <span id="status" class="muted" role="status"></span>
     <button id="to-report" class="btn primary" title="What was spent, on what and what changed, for the chosen period and subscriptions">Report</button>
-    <button id="refresh" class="btn" title="Read the resources and the months that can still change again">↻ Refresh</button>
+    <button id="refresh" class="btn" data-icon="sync" title="Read the resources and the months that can still change again">Refresh</button>
   </header>
   <div class="layout">
     <main class="main">
@@ -29,11 +29,11 @@
       <section id="view" hidden>
       <div id="report" hidden>
         <div class="head">
-          <button id="report-back" class="btn">← All resources</button>
+          <button id="report-back" class="btn" data-icon="arrow-left">All resources</button>
           <div class="spacer"></div>
           <div class="export" role="group" aria-label="Save the report">
-            <button id="pdf" class="btn" title="Choose “Save as PDF” in the print window">⤓ PDF</button>
-            <button id="excel" class="btn" title="The report and every resource behind it, as an Excel file">⤓ Excel</button>
+            <button id="pdf" class="btn" data-icon="download" title="Choose “Save as PDF” in the print window">PDF</button>
+            <button id="excel" class="btn" data-icon="download" title="The report and every resource behind it, as an Excel file">Excel</button>
           </div>
         </div>
         <div id="report-body"></div>
@@ -41,7 +41,7 @@
       <div id="page">
         <div id="print-head"></div>
         <div id="head" class="head" hidden>
-          <button id="back" class="btn">← All resources</button>
+          <button id="back" class="btn">All resources</button>
           <h2 id="page-title"></h2>
           <span id="page-badges"></span>
           <div class="spacer"></div>
@@ -65,6 +65,7 @@
   <script src="kit/tr.js"></script>
   <script src="static/tr.js"></script>
   <script src="kit/i18n.js"></script>
+  <script src="kit/ui.js"></script>
   <script src="static/app.js"></script>
 </body>
 </html>

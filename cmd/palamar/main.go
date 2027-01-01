@@ -40,19 +40,19 @@ func main() {
 	b := bgm.Setup(store)
 	// A new tool is one more entry here: the portal, the top bar, Alt+N, setup and Settings follow.
 	tools := []palamar.Tool{
-		{Name: "hfm", Title: "Helmfile Manager", Icon: "⎈", Build: h.Build,
+		{Name: "hfm", Title: "Helmfile Manager", Build: h.Build,
 			About: "Diff and apply Helmfile releases per environment, and bump chart versions.",
 			Needs: []palamar.Need{{Cmd: "helmfile"}, {Cmd: "helm", Why: "diff needs the helm-diff plugin"},
 				{Cmd: "kubectl", Why: "deployed state and cluster reachability"}}},
-		{Name: "kvm", Title: "KV Manager", Icon: "🔐", Build: k.Build,
+		{Name: "kvm", Title: "KV Manager", Build: k.Build,
 			About: "Browse, compare and edit Azure Key Vault secrets with your az login session.",
 			Needs: []palamar.Need{{Cmd: "az", Why: "run az login once"},
 				{Cmd: "kubectl", Why: "finding and syncing ExternalSecrets", Optional: true}}},
-		{Name: "pgp", Title: "PG Provision Manager", Icon: "🐘", Build: p.Build, InUse: p.InUse,
+		{Name: "pgp", Title: "PG Provision Manager", Build: p.Build, InUse: p.InUse,
 			About: "Create PostgreSQL roles and databases per service, with or without Key Vault.",
 			For:   "Optional: for teams with many services that each get a database.",
 			Needs: []palamar.Need{{Cmd: "az", Why: "only with Key Vault turned on", Optional: true}}},
-		{Name: "bgm", Title: "Budget Manager", Icon: "💰", Build: b.Build,
+		{Name: "bgm", Title: "Budget Manager", Build: b.Build,
 			About: "See what an Azure subscription contains and what each kind of resource costs.",
 			Needs: []palamar.Need{{Cmd: "az", Why: "run az login once"},
 				{Cmd: "kubectl", Why: "naming the PVC of a disk that carries no tag", Optional: true}}},

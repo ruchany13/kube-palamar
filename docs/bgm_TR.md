@@ -11,13 +11,13 @@ bgm yalnızca okur. Azure'da ve cluster'larınızda hiçbir şeyi değiştirmez,
 Neye ne kadar harcandığını ve neyin değiştiğini tek sayfada anlatan bir [rapor](#rapor) da verir; PDF ya da Excel
 olarak kaydedilir. bgm maliyet tahmini yapmaz, neyin gereğinden büyük olduğuna dair öneriler de henüz yok.
 
-Rehber, Türkçe arayüzdeki adları kullanır. Arayüz İngilizce açılır; dili **⚙ Shared settings** sayfasındaki **Language**
+Rehber, Türkçe arayüzdeki adları kullanır. Arayüz İngilizce açılır; dili **Shared settings** sayfasındaki **Language**
 bölümünden, araç tek başına çalışıyorsa kendi üst çubuğundan değiştirebilirsiniz.
 
 ## Başlamadan önce
 
 bgm `palamar`'ın içindedir ([README](../README_TR.md)) ve http://127.0.0.1:8760/bgm/ adresinde çalışır.
-`palamar.yaml` dosyanızda `tools:` listesi varsa bgm'yi **⚙ Ortak ayarlar** sayfasındaki **Araçlar**
+`palamar.yaml` dosyanızda `tools:` listesi varsa bgm'yi **Ortak ayarlar** sayfasındaki **Araçlar**
 bölümünden açın. Tek başına çalıştırmak için (port 8768) Go 1.26 veya daha yenisiyle derleyin:
 `go install github.com/ruchany13/kube-palamar/cmd/bgm@latest`.
 
@@ -117,8 +117,8 @@ Administrator olan biri verebilir. Rol yoksa **Rezervasyon** sayfası neyin eksi
 
 İki düğme raporu kaydeder. Maliyetler okunurken ikisi de kapalıdır.
 
-- **⤓ PDF** tarayıcının yazdırma penceresini açar; orada **PDF olarak kaydet**'i seçin.
-- **⤓ Excel** aynı rakamları ve cümleleri, arkalarındaki her şeyle birlikte `.xlsx` dosyası olarak kaydeder: özet,
+- **PDF** tarayıcının yazdırma penceresini açar; orada **PDF olarak kaydet**'i seçin.
+- **Excel** aynı rakamları ve cümleleri, arkalarındaki her şeyle birlikte `.xlsx` dosyası olarak kaydeder: özet,
   değişenler, bulgular, özellikleriyle her kaynak (ücretsiz olanlar ve silinmiş her disk dahil), cluster parçaları,
   node pool'lar ve veritabanları ayrı sayfalardadır. Toplamlar Excel'deki filtrelere uyar. Okunamayan ay sıfır değil
   boştur. Grafikler yalnızca PDF'tedir.
@@ -138,7 +138,7 @@ yüzden değişebilir.
 
 Maliyetler `~/.local/state/bgm/costs` (ya da `$XDG_STATE_HOME/bgm/costs`) altında, yalnızca sizin okuyabileceğiniz
 şekilde tutulur: kaynakların ID'leri ve aylık tutarları. Biten bir ay, sonraki ayın beşinci gününden sonra son bir
-kez okunur, bir daha okunmaz. Diğer aylar günde en fazla bir kez ya da **↻ Yenile**'ye basınca okunur, ama 15 dakikadan
+kez okunur, bir daha okunmaz. Diğer aylar günde en fazla bir kez ya da **Yenile**'ye basınca okunur, ama 15 dakikadan
 sık okunmaz. Baştan başlamak için klasörü silin.
 
 ## Bir şey eksikse
@@ -146,5 +146,5 @@ sık okunmaz. Baştan başlamak için klasörü silin.
 - **Maliyet yok … Cost Management Reader**: abonelikte bu rolü isteyin. Enterprise Agreement'ta bir yöneticinin
   abonelik sahiplerinin ücretleri görmesine izin vermesi de gerekebilir.
 - **Azure, maliyetlerin ne sıklıkta okunabileceğini … sınırlar**: sınır tenant'taki herkesle paylaşılır. Okunan aylar saklanır;
-  kalanlar için daha sonra **↻ Yenile**'ye basın.
+  kalanlar için daha sonra **Yenile**'ye basın.
 - **… cluster'ı okunamadı**: PVC adları disk etiketlerinden gelir. Diğer her şey çalışır.
