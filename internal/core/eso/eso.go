@@ -4,8 +4,8 @@
 //	<app>-<env>--<service>--<config-path>
 //	platform--<component>--<secret-path>
 //
-// This is the default. The layout of the first two, the shared scope (`common`), the groups (`platform`) and
-// the Kubernetes secret names are settings: Naming, the `naming:` section. Naming.Resolve gives the
+// This is the default. The layout of the first two, the shared scope (`common`) and the groups
+// (`platform`) are settings: Naming, the `naming:` section. Naming.Resolve gives the
 // Convention that reads (Parse) and builds (AppSecret, GroupSecret) names.
 package eso
 
@@ -40,7 +40,6 @@ type Name struct {
 	Scope     *string `json:"scope"`
 	Path      *string `json:"path"`
 	DotnetKey *string `json:"dotnet_key"`
-	K8sSecret *string `json:"k8s_secret"`
 }
 
 func sp(s string) *string { return &s }

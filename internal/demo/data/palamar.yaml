@@ -16,4 +16,4 @@ products:
         namespace: shop-prod
         prod: true
 keyvault:
-  non_prod_vaults: [kv-demo-stage-01] # its name alone counts as production
+  use_naming: false # kvm as it starts for a new user

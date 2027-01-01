@@ -16,12 +16,13 @@
       <select id="sub-select"><option>Loading…</option></select>
     </label>
     <button id="btn-compare" class="btn" hidden title="Compare the secret names of an app across test/stage/prod">⇄ Compare envs</button>
-    <button id="btn-settings" class="btn" title="Filters, Kubernetes, name layout and production vaults">⚙ Settings</button>
-    <div id="prod-banner" class="prod-banner" hidden>PROD VAULT — writes are confirmed with the vault name</div>
+    <button id="btn-settings" class="btn" title="Vaults, filters, apps and environments, Kubernetes">⚙ Settings</button>
+    <div id="prod-banner" class="prod-banner" hidden>PROD VAULT</div>
     <div class="spacer"></div>
     <div id="busy" class="busy" hidden>⏳</div>
   </header>
 
+  <div class="unprotected" id="unprotected" role="alert" hidden></div>
   <div class="layout">
     <aside class="sidebar">
       <div class="side-title">Vaults</div>
@@ -64,7 +65,7 @@
       <section id="vault-view" hidden>
         <div class="vault-head">
           <div class="vault-id">
-            <h2 id="vault-title"></h2>
+            <div class="vault-name"><h2 id="vault-title"></h2><button id="vault-mark" class="mark" title="Test or production?"></button></div>
             <div id="vault-meta" class="muted"></div>
           </div>
           <div class="spacer"></div>
@@ -76,8 +77,10 @@
           <button id="btn-new" class="btn primary">+ New secret</button>
         </div>
 
+        <section id="vault-ask" class="ask" hidden></section>
         <div class="filters">
           <div id="presets" class="presets"></div>
+          <button id="hide-filters" class="link">Hide filters</button>
         </div>
         <div class="filters">
           <input id="search" class="search" type="search" placeholder="Search secrets… (name contains, or abc-def*)" autocomplete="off" spellcheck="false">
@@ -89,6 +92,7 @@
             <option value="disabled">Disabled</option>
           </select>
           <span id="count" class="muted"></span>
+          <button id="show-filters" class="link" hidden>Show filters</button>
         </div>
 
         <div id="bulk-bar" class="bulk-bar" hidden>

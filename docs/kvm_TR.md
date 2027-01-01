@@ -2,15 +2,8 @@
 
 Türkçe | [English](kvm.md)
 
-kvm, Azure Key Vault'u daha rahat kullanmanızı sağlayan bir arayüzdür. `az login` oturumunuzla çalışır; portalda
-hangi abonelikleri ve vault'ları görüyorsanız burada da onları görürsünüz. Ne kadarını kullanacağınızı siz seçersiniz:
-
-1. **Vault'larınız**: içinde arama yapabildiğiniz bir liste; her değer bir tık uzakta. Yeni kurulum böyle başlar.
-2. **Kendi filtreleriniz**: `abc-def*` gibi desenler, listenin üstünde düğme olarak görünür.
-3. **Ad düzeni**: secret adlarınız hangi uygulamaya, ortama ve servise ait olduğunu söylüyorsa.
-
-Bunlardan ayrı olarak, [External Secrets Operator](https://external-secrets.io) kullanıyorsanız kvm bir secret'ı
-okuyan ExternalSecret'ları sync edebilir.
+kvm, Azure Key Vault'u daha rahat kullanmanızı sağlayan bir arayüzdür. `az login` çalıştırın, kvm'yi açın, bir vault
+seçin: secret'larınızı arayabilir, okuyabilir ve düzenleyebilirsiniz. Önceden bir şey ayarlamanız gerekmez.
 
 Rehber, Türkçe arayüzdeki adları kullanır. Arayüz İngilizce açılır; dili **⚙ Shared settings** sayfasındaki **Language**
 bölümünden, araç tek başına çalışıyorsa kendi üst çubuğundan değiştirebilirsiniz.
@@ -60,7 +53,7 @@ listeler; bir değer ancak siz istediğinizde okunur.
 
 - Arama kutusu adın bir kısmıyla eşleşir. İçinde `*` varsa adın tamamına bakar: `abc-def*`, `abc-def` ile başlayan
   adları bulur. Düzenli ifade için **regex**'i işaretleyin.
-- Listenin üstündeki düğmeler [filtrelerinizdir](#filtreler).
+- Listenin üstündeki düğmeler [filtrelerdir](#filtre-düğmeleri).
 - Durum filtresi açık ya da kapalı secret'ları gösterir.
 - kvm listeyi bellekte tutar. Başka yerden (portal, CLI) yapılan değişiklikler **↻ Yenile**'den sonra
   görünür.
@@ -68,21 +61,28 @@ listeler; bir değer ancak siz istediğinizde okunur.
 Bir secret'a tıklayınca ayrıntıları açılır: sürümleri, tag'leri ve content type'ı. **👁 Değeri göster** güncel değeri okur ve 30
 saniye sonra yeniden gizler.
 
-## Filtreler
+## Test mi, prod mu?
 
-Filtre, listenin üstünde duran ve kaç secret bulduğunu gösteren bir düğmedir. Arama kutusuna `abc-def*` gibi bir desen
-yazıp **☆ Filtre olarak kaydet**'e basın ya da Ayarlar'daki **Filtreler** bölümünden ekleyin. `*` herhangi bir metnin
-yerine geçer; büyük ve küçük harf fark etmez.
+Bir vault'u ilk açtığınızda kvm, test için mi prod mu olduğunu sorar. Bir cevap önerir; **Kaydet**'e basın. Kaydedene
+kadar vault prod sayılır. Emin değilseniz prod'da bırakın.
 
-Filtreye bir ad verebilirsiniz: `platform--*` deseni *Infra* olarak görünebilir. Bu ad yalnızca düğmenin adıdır;
-vault'taki secret'ların adı değişmez. Bir vault'ta hiçbir şey bulmayan filtre orada görünmez.
+Prod bir vault'ta kvm, bir şeyi değiştirmeden önce vault'un adını yazmanızı ister. Cevabınızı vault adının yanındaki
+**Test** ya da **Prod** yazısına tıklayarak ya da Ayarlar'daki vault listesinden değiştirebilirsiniz. palamar'ın
+**⚙ Ortak ayarlar** sayfasında ortamı `prod` olarak işaretli bir vault burada her zaman prod'dur.
 
-```yaml
-keyvault:
-  filters:
-    - {match: "platform--*", label: Infra}
-    - {match: "abc-def*"}
-```
+Bu soruyu Ayarlar'daki **Vault'larınız** bölümünden kapatabilirsiniz. Yeniden açana kadar kvm kırmızı bir şerit gösterir ve
+bir secret'ı kalıcı olarak silmeden önce yine sorar. Yalnızca kvm etkilenir.
+
+## Filtre düğmeleri
+
+kvm, secret adlarınızın ortak başlangıçlarına bakıp her biri için bir düğme çıkarır; örneğin `mail-host` ve `mail-port`
+için **mail**. Düğmedeki ✎ ile ona başka bir ad verebilir ya da onu gizleyebilirsiniz. Vault'taki secret'ların adı
+değişmez.
+
+Kendi düğmeniz için arama kutusuna `abc-def*` gibi bir desen yazıp **☆ Filtre olarak kaydet**'e basın. `*` herhangi bir
+metnin yerine geçer.
+
+Düğmelerin yanındaki **Filtreleri gizle** hepsini kapatır; **Filtreleri göster** onları verdiğiniz adlarla geri getirir.
 
 ## Secret oluşturmak ve güncellemek
 
@@ -100,53 +100,31 @@ tanesini kapatın, açın ya da silin. Sonuç hangilerinin başarılı olduğunu
 Silinen secret'lar **Silinenler** sekmesine düşer. Oradan **Geri yükle** ile geri alabilir ya da vault'ta purge
 koruması yoksa **Kalıcı sil** ile kalıcı olarak silebilirsiniz. Purge geri alınamaz.
 
-## ExternalSecret'lar ve force-sync
+## Kubernetes
 
-kvm bir secret'ın ayrıntılarından, cluster'larınızda onu okuyan ExternalSecret'ları durumları ve son
-senkronizasyon zamanlarıyla gösterebilir. Bir değeri değiştirdikten sonra **force-sync**, bu
-ExternalSecret'lardan yenileme aralıklarını beklemeden hemen tazelenmelerini ister; böylece pod'lar yeni
-değere daha erken kavuşur. Uygulamanızın değeri yine de yeniden okuması gerekir, genelde bir restart ile.
+Cluster'ınız secret'ları [External Secrets Operator](https://external-secrets.io) ile Key Vault'tan okuyorsa bir secret'ı
+açıp **Kümede bul**'a basın. kvm onu okuyan ExternalSecret'ları, yazdıkları Kubernetes secret'ını ve durumlarını gösterir.
+**Force-sync** yenileme aralığını beklemeden hemen sync eder; uygulamanızın yine de yeniden başlaması gerekebilir.
 
-kubectl kurulu değilse ya da Ayarlar'dan kapattıysanız bu bölüm görünmez. Vault'u okuyan bir cluster yoksa kvm bunu bir
-kez söyler, sonra **↻ Yenile**'ye basana kadar o vault için bölümü gizler.
+kvm bir cluster'a yalnızca düğmeye bastığınızda bağlanır. Vault'u birden fazla cluster okuyorsa hangisine bakacağını bir
+kez sorar; **Başka bir cluster'a bak** bunu değiştirir. kubectl yoksa bu bölüm görünmez.
 
-## Ad düzeni
+## Uygulamalar ve ortamlar
 
-Birçok ekip secret'larına, hangi uygulamaya, ortama ve servise ait olduğunu söyleyen adlar verir. Ayarlar'da **Secret
-adlarım bir düzen izliyor**'u işaretlerseniz kvm bu adları okur. Her uygulama ve ortam için bir filtre ve bir scope
-sütunu gösterir, adları parçalarından kurar, ortamları karşılaştırır ve hangi değerin hangisinin yerine geçtiğini söyler.
-
-Kapattığınızda bunların hepsi gizlenir, yazdıklarınız saklanır. Yalnızca kvm'nin görünümü değişir: production koruması ve
-pgp'nin yazdığı adlar aynı kalır. Ayarın dosyadaki adı `use_naming`'dir. Bu ayarın yazılmadığı bir dosyada düzen,
-eskiden olduğu gibi açıktır; hiç dosyası olmayan bir kurulumda kapalı başlar.
-
-kvm secret adlarından anlam çıkarır. [Kendi kuralınızı](#kendi-adlarınız) yazmadıysanız bir ad `--` ile ayrılmış
-üç parçadan oluşur:
+Secret adlarınız `shop-test--api--ConnectionStrings--Default` gibiyse Ayarlar'dan **Uygulamalar ve ortamlar**'ı açın. kvm
+adları şöyle okur:
 
 ```text
-<app>-<env>--common--<config-path>      uygulamanın bütün servisleri için ortak
-<app>-<env>--<service>--<config-path>   tek bir servis; ortak değeri ezer
-platform--<component>--<secret-path>    altyapı, bir uygulamaya bağlı değil
+<app>-<env>--common--<key>      uygulamanın bütün servisleri için ortak
+<app>-<env>--<service>--<key>   tek bir servis; ortak değerin yerine geçer
+platform--<component>--<key>    altyapı, bir uygulamaya bağlı değil
 ```
 
-Örneğin `shop-prod--common--ConnectionStrings--Default`, *prod*'daki *shop*'un bütün servisleri için
-`ConnectionStrings:Default` ayarıdır; `shop-prod--api--ConnectionStrings--Default` ise bunu yalnızca *api*
-servisi için ezer. Uygulama ve ortam adlarında yalnızca küçük harf ve rakam bulunur.
+Her uygulama ve ortam için bir düğme, servis için bir sütun ve hangi değerin hangisinin yerine geçtiği bilgisi gelir.
+**+ Yeni secret** adı parçalarından kurar ve onu birkaç ortamda aynı anda, her birinde ayrı değerle oluşturabilir. Geri
+okuyamayacağı bir adı kabul etmez. Başka adlar için **Tam adı kendim yazayım** bağlantısı vardır.
 
-Kurala uymayan adlar da çalışır; kvm onları yalnızca "Kural dışı" olarak gösterir.
-
-### Adları parçalarından kurmak
-
-Düzen açıkken **+ Yeni secret** adı sizin için kuran bir form açar: app-env'i, bir scope'u (`common`, mevcut bir servis
-ya da yenisi) ve config anahtarını seçin. Anahtarı uygulamanızın okuduğu şekilde yazabilirsiniz,
-`ConnectionStrings:Default` ya da `ConnectionStrings__Default`; kvm onu `ConnectionStrings--Default`'a
-çevirir. Önizleme son adı gösterir; aynı adda bir secret, silinmiş bir secret'ın adı ya da başında/sonunda
-boşluk olan bir değer için uyarır. Kural dışındaki adlar için **Tam adı kendim yazacağım**'ı geçin.
-kvm ürettiği her adı yazmadan önce geri okur: aynı uygulama, ortam, scope ve key'i vermeyen bir ad, örneğin
-`Api_v2` scope'uyla kurulan bir ad, kabul edilmez.
-
-**Birden fazla ortama aynı anda:** uygulama Ayarlar'da tanımlıysa (aşağıya bakın) form uygulamanın
-bütün ortamlarını listeler. İstediklerinizi işaretleyip her birine ayrı değer verin ya da **Seçili bütün ortamlarda aynı değer**'i işaretleyin. kvm her ortam için, kendi vault'unda bir secret oluşturur.
+Birden fazla ortam ve karşılaştırma için her ortamın hangi vault'u kullandığını aynı sayfada belirtin.
 
 ### Ortamları karşılaştırmak
 
@@ -164,8 +142,8 @@ Karşılaştırmanın her ortamın vault'unu bilmesi gerekir; Ayarlar bunun içi
 
 ### Kendi adlarınız
 
-Ekibiniz secret'ları başka türlü adlandırıyorsa bunu Ayarlar'daki **Secret adları** bölümünde ya da
-`palamar.yaml` dosyasının `naming:` bölümünde belirtin (kvm ortak dosya olmadan çalışıyorsa `kvm.yaml`'da).
+Ekibiniz secret'ları başka türlü adlandırıyorsa bunu `palamar.yaml` dosyasının
+`naming:` bölümünde belirtin (kvm ortak dosya olmadan çalışıyorsa `kvm.yaml`'da).
 Hepsi isteğe bağlıdır; yazmadığınız her alan buradaki değerini korur:
 
 ```yaml
@@ -175,9 +153,6 @@ naming:
   shared_scope: common
   groups:
     - {prefix: platform, label: Infra}
-  k8s_secrets:
-    shared: shared-secrets
-    service: "{scope}-secrets"
 ```
 
 - **`template`** bir uygulamanın secret adlarının düzenidir. Yeni adlar her zaman buradan üretilir. `{app}`,
@@ -191,61 +166,38 @@ naming:
 - **`shared_scope`** değerleri uygulamanın bütün servislerine giden scope'tur.
 - **`groups`** bir uygulamaya ait olmayan secret'ların ön ekleridir: her düzende `<ön ek>--<bileşen>--<yol>`.
   `groups: []` hiç grubunuz olmadığı anlamına gelir. Etiket, filtrede görünen addır.
-- **`k8s_secrets`** ExternalSecret'larınızın yazdığı Kubernetes secret'larıdır. kvm bu adları yalnızca gösterir;
-  `{app}`, `{env}` ve `{scope}` kullanabilirsiniz.
 
 Kaydederken hepsi denetlenir: geri okunamayan bir şablon, uygulamalarınız ve ortamlarınız için şablonla
 uyuşmayan bir regex, Key Vault'un 127 karakter sınırını aşan bir ad, iki kez yazılmış bir grup ya da bir
-uygulamanın ön ekine benzeyen `shop-test` gibi bir grup kabul edilmez. Dosya elle yanlış düzenlenirse kvm
-secret'lar yerine nedenini gösterir ve *Hiçbir zaman production değil* listesinde olmayan her vault'u
-production sayar.
+uygulamanın ön ekine benzeyen `shop-test` gibi bir grup kabul edilmez. Bölüm hatalıysa kvm
+secret'lar yerine nedenini gösterir.
 
 `template` ya da `regex` ayarlıyken pgp henüz Key Vault'a yazamaz; başka adlar kullanmak yerine bunu söyler.
 
-## Ayarlar
+## Ayar dosyası
 
-**⚙ Ayarlar**, `~/.config/palamar/kvm.yaml`'ı, ortak `palamar.yaml` varsa da onun kvm'ye ait kısmını
-düzenler (sayfa hangisi olduğunu söyler). Kaydederken önceki dosya `.bak` olarak saklanır ve kvm
-değişikliği hemen görür. Ortak dosyada bir uygulamanın ortamları ve vault'ları, palamar'ın **⚙ Ortak ayarlar** sayfasının ve pgp'nin de gördüğü ürün ve ortamlardır; `prod: true` bir ortamın vault'u prod
-sayılır.
-
-**Filtreler.** [Filtrelerinizin](#filtreler) desenleri ve görünen adları.
-
-**Kubernetes.** ExternalSecret'ları ve force-sync'i açar ya da kapatır (`external_secrets`). Bir vault'u okuyan
-ExternalSecret'ları bulmak için kvm'nin cluster'ı bilmesi gerekir. *Kube context'leri* altında kayıt yoksa context'leriniz
-arasında vault'u gösteren bir ClusterSecretStore arar; bir kayıt bu aramayı atlar.
-
-**Ad düzeni.** [Ad düzenini](#ad-düzeni) açar ya da kapatır. Uygulamalar ve [secret adları](#kendi-adlarınız) yalnızca
-düzen açıkken görünür.
-
-**Uygulamalar.** Her uygulama için bir kart: adı (secret öneki) ve vault'larıyla birlikte ortamları,
-karşılaştırma sütunlarında görmek istediğiniz sırayla. İki ortam aynı vault'u paylaşabilir, örneğin test
-ve stage. Vault alanları mevcut subscription'daki vault'ları önerir, ama herhangi bir ad yazabilirsiniz.
+Seçimleriniz `~/.config/palamar/palamar.yaml` varsa ona, yoksa yanındaki `kvm.yaml`'a kaydedilir. Dosyayı elle
+düzenlemeniz gerekmez. Önceki sürüm `.bak` olarak saklanır.
 
 ```yaml
-apps:
-  shop:
-    test: kv-shop-test-01
-    stage: kv-shop-test-01
-    prod: kv-shop-prod-01
+keyvault:                        # kvm.yaml'da bu anahtarlar en üst düzeydedir
+  prod_vaults: [kv-shop-prod-01]
+  non_prod_vaults: [kv-shop-test-01]
+  prod_confirmation: true        # false: prod'daki değişiklikten önce sorulmaz
+  show_filters: true
+  filters:
+    - {match: "mail-*", label: Mail sunucusu}
+    - {match: "tmp-*", hidden: true}
+  use_naming: false              # uygulamalar ve ortamlar
+  external_secrets: true         # Kümede bul
+  kube_contexts: {kv-shop-prod-01: shop-prod}   # bakılacak cluster
 ```
 
-**Production koruması.** Prod bir vault'a yazmak (oluşturma, güncelleme, açma, kapatma, silme, geri alma,
-purge) vault'un adını yazmanızı ister. kvm bir vault'un prod olup olmadığını tahmin eder: adında `prod`
-geçiyorsa, içinde `<app>-prod--` secret'ları varsa ya da adında `dev`, `test` veya `tst` yoksa. Kendi şablonunuz ya
-da regex'iniz varsa ortamı `prd` olan ya da `prod` ile başlayan secret'lar da sayılır. Sayfadaki
-iki liste şüpheyi ortadan kaldırır: *Her zaman production* ve *Hiçbir zaman production değil*.
+Dosya okunamıyorsa her vault prod sayılır ve soru açıktır. `use_naming` ayarından önce yazılmış bir dosyada uygulamalar ve
+ortamlar açıktır.
 
-```yaml
-keyvault:                   # kvm.yaml'da bu anahtarlar en üst düzeydedir
-  use_naming: true
-  external_secrets: true
-```
-
-**Eski ayarları içe aktarmak.** Eski Python araçlarından (ops-portal / opskit) kalan
-`~/.config/ops/config.yaml` varsa sayfa onu içe aktarmayı önerir: product'lar uygulama olur, `prod: true`
-ortamların vault'ları prod vault olur, tek bir context'ten okunan vault o context'i alır. Sonucu gözden
-geçirip **Kaydet**'e basana kadar hiçbir şey yazılmaz.
+Önceki Python araçlarından kalan `~/.config/ops/config.yaml` varsa ve henüz bir ayar dosyası yoksa Ayarlar onu içe
+aktarmayı önerir.
 
 ## Güvenlik
 
@@ -260,7 +212,7 @@ geçirip **Kaydet**'e basana kadar hiçbir şey yazılmaz.
 - **"Azure CLI (az) not found" ya da subscription yok:** Azure CLI'ı kurup `az login` çalıştırın. Servis
   olarak çalışırken kvm, `kvm service install` çalıştırdığınız andaki `PATH`'i kullanır; `az`'ı başka yere
   taşıdıysanız servisi yeniden kurun.
-- **Ortamları karşılaştır düğmesi ve scope'lar yok:** Ayarlar'dan [ad düzenini](#ad-düzeni) açın.
+- **Ortamları karşılaştır düğmesi yok:** Ayarlar'dan [Uygulamalar ve ortamlar](#uygulamalar-ve-ortamlar)'ı açın.
 - **Ortamları karşılaştır "Henüz uygulama tanımlanmadı" diyor:** uygulamayı Ayarlar'a ekleyin.
 - **Oluşturma formu diğer ortamları sunmuyor:** seçtiğiniz app-env, Ayarlar'daki hiçbir uygulamanın
   eşlemesinde yok.

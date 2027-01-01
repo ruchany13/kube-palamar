@@ -2,16 +2,12 @@ package eso
 
 import (
 	"fmt"
-	"regexp"
-	"slices"
 	"strings"
 )
 
 // What a name means when the `naming:` section does not say otherwise.
 const (
-	DefaultSharedScope   = "common"
-	DefaultSharedSecret  = "shared-secrets"
-	DefaultServiceSecret = "{scope}-secrets"
+	DefaultSharedScope = "common"
 )
 
 var defaultGroups = []Group{{Prefix: "platform", Label: "Infra"}}
@@ -22,12 +18,6 @@ type Group struct {
 	Label  string `yaml:"label,omitempty" json:"label"` // what the pages call it; the prefix when empty
 }
 
-// K8sSecrets names the Kubernetes secrets an app's Key Vault secrets end up in, with {app}, {env} and {scope}.
-type K8sSecrets struct {
-	Shared  string `yaml:"shared,omitempty" json:"shared"`   // the shared scope
-	Service string `yaml:"service,omitempty" json:"service"` // every other scope
-}
-
 // Naming is the `naming:` section as written:
 //
 //	naming:
@@ -36,22 +26,20 @@ type K8sSecrets struct {
 //	  shared_scope: common
 //	  groups:
 //	    - {prefix: platform, label: Infra}
-//	  k8s_secrets: {shared: shared-secrets, service: "{scope}-secrets"}
 //
 // What is left out keeps the value above. Names are always built from the template; the regex, with groups
 // called app, env, scope and key, only changes how they are read. `groups: []` means no groups. Use Resolve
 // to work with names.
 type Naming struct {
-	Template    string     `yaml:"template,omitempty" json:"template"`
-	Regex       string     `yaml:"regex,omitempty" json:"regex"`
-	SharedScope string     `yaml:"shared_scope,omitempty" json:"shared_scope"`
-	Groups      []Group    `yaml:"groups,omitempty" json:"groups"` // nil: the default group
-	K8sSecrets  K8sSecrets `yaml:"k8s_secrets,omitempty" json:"k8s_secrets"`
+	Template    string  `yaml:"template,omitempty" json:"template"`
+	Regex       string  `yaml:"regex,omitempty" json:"regex"`
+	SharedScope string  `yaml:"shared_scope,omitempty" json:"shared_scope"`
+	Groups      []Group `yaml:"groups,omitempty" json:"groups"` // nil: the default group
 }
 
 // IsZero: nothing is set, so the section is left out of the file. An empty list of groups is a setting.
 func (n Naming) IsZero() bool {
-	return n.Template == "" && n.Regex == "" && n.SharedScope == "" && n.Groups == nil && n.K8sSecrets == K8sSecrets{}
+	return n.Template == "" && n.Regex == "" && n.SharedScope == "" && n.Groups == nil
 }
 
 // MarshalYAML keeps `groups: []`, which omitempty would drop.
@@ -61,12 +49,11 @@ func (n Naming) MarshalYAML() (any, error) {
 		return plain(n), nil
 	}
 	return struct {
-		Template    string     `yaml:"template,omitempty"`
-		Regex       string     `yaml:"regex,omitempty"`
-		SharedScope string     `yaml:"shared_scope,omitempty"`
-		Groups      []Group    `yaml:"groups"`
-		K8sSecrets  K8sSecrets `yaml:"k8s_secrets,omitempty"`
-	}{n.Template, n.Regex, n.SharedScope, n.Groups, n.K8sSecrets}, nil
+		Template    string  `yaml:"template,omitempty"`
+		Regex       string  `yaml:"regex,omitempty"`
+		SharedScope string  `yaml:"shared_scope,omitempty"`
+		Groups      []Group `yaml:"groups"`
+	}{n.Template, n.Regex, n.SharedScope, n.Groups}, nil
 }
 
 // Clone copies n; nil stays nil.
@@ -80,11 +67,6 @@ func (n *Naming) Clone() *Naming {
 	}
 	return &out
 }
-
-var (
-	k8sNameRE    = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`)
-	placeholders = []string{"{app}", "{env}", "{scope}"}
-)
 
 // AppEnv is an environment of an app in the settings.
 type AppEnv struct {
@@ -127,16 +109,6 @@ func (c Convention) validate() error {
 		}
 		seen[g.Prefix] = true
 	}
-	for _, f := range []struct{ key, tmpl string }{{"shared", c.K8sSecrets.Shared}, {"service", c.K8sSecrets.Service}} {
-		for _, p := range braceRE.FindAllString(f.tmpl, -1) {
-			if !slices.Contains(placeholders, p) {
-				return fmt.Errorf("naming: k8s_secrets.%s: %s is not a placeholder here; use {app}, {env} or {scope}.", f.key, p)
-			}
-		}
-		if s := fillSecret(f.tmpl, "a", "e", "s"); !k8sNameRE.MatchString(s) || len(f.tmpl) > 253 {
-			return fmt.Errorf("naming: k8s_secrets.%s %q is not a Kubernetes secret name: lowercase letters, digits, '-' and '.', with {app}, {env} and {scope}.", f.key, f.tmpl)
-		}
-	}
 	return nil
 }
 
@@ -155,18 +127,13 @@ func (l *layout) takesPrefix(prefix string) bool {
 	return false
 }
 
-func fillSecret(tmpl, app, env, scope string) string {
-	return strings.NewReplacer("{app}", app, "{env}", env, "{scope}", scope).Replace(tmpl)
-}
-
 // Convention is Naming with every default filled in: it reads and builds secret names. Get one from
 // Naming.Resolve or Default.
 type Convention struct {
-	Template    string     `json:"template"`
-	Regex       string     `json:"regex"`
-	SharedScope string     `json:"shared_scope"`
-	Groups      []Group    `json:"groups"`
-	K8sSecrets  K8sSecrets `json:"k8s_secrets"`
+	Template    string  `json:"template"`
+	Regex       string  `json:"regex"`
+	SharedScope string  `json:"shared_scope"`
+	Groups      []Group `json:"groups"`
 	layout      *layout
 }
 
@@ -194,8 +161,7 @@ func (n *Naming) Resolve() (Convention, error) {
 		groups = defaultGroups
 	}
 	c := Convention{Template: or(n.Template, DefaultTemplate), Regex: n.Regex, SharedScope: or(n.SharedScope, DefaultSharedScope),
-		Groups:     append([]Group{}, groups...),
-		K8sSecrets: K8sSecrets{Shared: or(n.K8sSecrets.Shared, DefaultSharedSecret), Service: or(n.K8sSecrets.Service, DefaultServiceSecret)}}
+		Groups: append([]Group{}, groups...)}
 	for i := range c.Groups {
 		c.Groups[i].Label = or(c.Groups[i].Label, c.Groups[i].Prefix)
 	}
@@ -231,15 +197,6 @@ func (c Convention) GroupOf(name string) (Group, bool) {
 	return Group{}, false
 }
 
-// K8sSecret is the Kubernetes secret that holds the secrets of an app's scope.
-func (c Convention) K8sSecret(app, env, scope string) string {
-	tmpl := c.K8sSecrets.Service
-	if scope == c.SharedScope {
-		tmpl = c.K8sSecrets.Shared
-	}
-	return fillSecret(tmpl, app, env, scope)
-}
-
 // Parse classifies a Key Vault secret name. A group comes before an app.
 func (c Convention) Parse(name string) Name {
 	if g, ok := c.GroupOf(name); ok {
@@ -250,7 +207,7 @@ func (c Convention) Parse(name string) Name {
 	}
 	if p, ok := match(c.layout.read, name); ok {
 		return Name{Kind: KindApp, Prefix: sp(c.layout.label(p.app, p.env)), App: p.app, Env: p.env, Scope: sp(p.scope), Path: sp(p.key),
-			DotnetKey: sp(strings.ReplaceAll(p.key, "--", "__")), K8sSecret: sp(c.K8sSecret(p.app, p.env, p.scope))}
+			DotnetKey: sp(strings.ReplaceAll(p.key, "--", "__"))}
 	}
 	return Name{Kind: KindOther}
 }

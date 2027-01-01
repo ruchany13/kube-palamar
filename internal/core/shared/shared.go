@@ -379,6 +379,12 @@ func (s *Store) Get() (Config, bool) {
 	return c, ok
 }
 
+// Load is Get that returns the error of a broken file, for settings where the last good value is not safe.
+func (s *Store) Load() (Config, error) {
+	c, _, err := s.live.Get()
+	return c, err
+}
+
 // Raw returns the file and its hash ("" when missing).
 func (s *Store) Raw() ([]byte, string, error) { return config.Raw(s.live.Path) }
 

@@ -41,17 +41,16 @@ products:
 #   shared_scope: common                      # the scope every service of an app gets
 #   groups:                                   # <prefix>--<component>--<path>, secrets of no app
 #     - {prefix: platform, label: Infra}
-#   k8s_secrets: {shared: shared-secrets, service: "{scope}-secrets"}   # shown in kvm; {app}, {env}, {scope}
 
-# What kvm shows, and what the environments above do not already say (all optional).
+# kvm writes these itself when you answer its questions (all optional, docs/kvm.md).
 # keyvault:
-#   use_naming: true          # read secret names by the layout above; false is a plain list (docs/kvm.md)
-#   external_secrets: true    # find and sync ExternalSecrets with kubectl
-#   filters:                  # buttons above the list; * stands for any text
-#     - {match: "platform--*", label: Infra}
-#     - {match: "abc-def*"}
-#   prod_vaults: [kv-platform-prod-01]
-#   non_prod_vaults: [kv-shop-sandbox-01]
+#   prod_vaults: [kv-platform-prod-01]      # besides the environments with prod: true
+#   non_prod_vaults: [kv-shop-sandbox-01]   # every vault in neither list counts as production
+#   use_naming: true          # apps and environments; off in a new installation
+#   show_filters: true
+#   filters:                  # names for the filter buttons, and buttons of your own
+#     - {match: "abc-def*", label: My secrets}
+#   external_secrets: true    # Find in cluster
 #   kube_contexts: {kv-platform-prod-01: platform-prod}
 
 # hfm's Helmfile and how hfm treats it. Every key here wins over the same key in hfm.yaml.

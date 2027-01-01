@@ -126,8 +126,6 @@
   "naming: group prefix %q looks like the start of an app's secret name (%s), so the two could not be told apart. Use another prefix, e.g. one without a dash.": "naming: grup ön eki \"{0}\", bir uygulamanın secret adının başına ({1}) benziyor; ikisi ayırt edilemez. Başka bir ön ek kullanın, ör. tiresiz bir ad.",
   "naming: group prefix %q is listed twice.": "naming: grup ön eki \"{0}\" iki kez yazılmış.",
   "naming: the label of group %q must be one line of at most 40 characters.": "naming: \"{0}\" grubunun etiketi tek satır ve en fazla 40 karakter olmalı.",
-  "naming: k8s_secrets.%s: %s is not a placeholder here; use {app}, {env} or {scope}.": "naming: k8s_secrets.{0}: {1} burada kullanılamaz; {app}, {env} ya da {scope} kullanın.",
-  "naming: k8s_secrets.%s %q is not a Kubernetes secret name: lowercase letters, digits, '-' and '.', with {app}, {env} and {scope}.": "naming: k8s_secrets.{0} \"{1}\" bir Kubernetes secret adı değil: küçük harf, rakam, '-' ve '.', ayrıca {app}, {env} ve {scope} kullanılabilir.",
   "%s %q does not fit the naming template %s: lowercase letters and digits, and single dashes where the template allows them, at most 40 characters.": "{0} \"{1}\", {2} şablonuna uymuyor: küçük harf ve rakam, şablonun izin verdiği yerde tek tire, en fazla 40 karakter.",
   "%q is not a group of the naming settings.": "\"{0}\", naming ayarlarındaki gruplardan biri değil.",
   "The key must not be empty.": "Key boş olamaz.",

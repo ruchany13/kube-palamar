@@ -25,7 +25,10 @@ func hostOf(u string) string {
 // Kube is what the API needs from Kubernetes; tests use a fake.
 type Kube interface {
 	Available() bool
+	// ContextsFor are the contexts to look in: the one chosen for the vault, else its Readers.
 	ContextsFor(vaultURI, vault string, refresh bool) ([]string, error)
+	// Readers are the contexts whose ClusterSecretStores read the vault.
+	Readers(vaultURI string, refresh bool) ([]string, error)
 	Find(context, secret string) ([]map[string]any, error)
 	ForceSync(context, namespace, name string) (map[string]any, error)
 }
@@ -191,6 +194,10 @@ func (k *Kubectl) ContextsFor(vaultURI, vault string, refresh bool) ([]string, e
 			return []string{c}, nil
 		}
 	}
+	return k.Readers(vaultURI, refresh)
+}
+
+func (k *Kubectl) Readers(vaultURI string, refresh bool) ([]string, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.mapping == nil || refresh {

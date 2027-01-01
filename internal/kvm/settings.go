@@ -215,6 +215,12 @@ func fileConfig(c Config) map[string]any {
 	if len(c.Filters) > 0 {
 		out["filters"] = c.Filters
 	}
+	if c.ShowFilters != nil {
+		out["show_filters"] = *c.ShowFilters
+	}
+	if c.ProdConfirmation != nil {
+		out["prod_confirmation"] = *c.ProdConfirmation
+	}
 	if c.Naming != nil && !c.Naming.IsZero() {
 		out["naming"] = c.Naming
 	}
@@ -378,6 +384,9 @@ type SettingsStore interface {
 	Get() Config
 	Raw() ([]byte, string, error)
 	Save(c Config, base string) error
+	// Patch changes single settings; Problem is why the file cannot be read.
+	Patch(f func(*Config) error) error
+	Problem() error
 }
 
 func fileOf(store SettingsStore) string {
@@ -399,6 +408,9 @@ func settingsState(store SettingsStore, legacy string) (any, error) {
 	}
 	_, legacyErr := os.Stat(legacy)
 	return map[string]any{"file": fileOf(store), "sha": sha, "exists": sha != "", "config": toSettingsJSON(store.Get()),
-		"shared": usesShared(store), "naming_default": eso.Default(),
+		"shared": usesShared(store), "prod_envs": store.Get().ProdEnvs,
 		"legacy": map[string]any{"path": legacy, "found": legacyErr == nil}}, nil
 }
+
+// Patch is Source.Patch for kvm.yaml alone.
+func (l *LiveConfig) Patch(f func(*Config) error) error { return (&Source{Own: l}).Patch(f) }

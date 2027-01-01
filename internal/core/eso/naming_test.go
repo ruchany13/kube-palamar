@@ -37,12 +37,8 @@ var (
 // before is Parse as it was when the convention was fixed in the code.
 func before(name string) Name {
 	if m := beforeApp.FindStringSubmatch(name); m != nil && !strings.HasPrefix(name, "platform--") {
-		k8s := m[3] + "-secrets"
-		if m[3] == "common" {
-			k8s = "shared-secrets"
-		}
 		return Name{Kind: "app", Prefix: sp(m[1] + "-" + m[2]), App: m[1], Env: m[2], Scope: sp(m[3]), Path: sp(m[4]),
-			DotnetKey: sp(strings.ReplaceAll(m[4], "--", "__")), K8sSecret: sp(k8s)}
+			DotnetKey: sp(strings.ReplaceAll(m[4], "--", "__"))}
 	}
 	if m := beforePlatform.FindStringSubmatch(name); m != nil {
 		return Name{Kind: "platform", Prefix: sp("platform"), Scope: sp(m[1]), Path: sp(m[2])}
@@ -68,8 +64,7 @@ func TestWithoutNamingNothingChanges(t *testing.T) {
 		"defaults written out": parse(t, `naming:
   template: "{app}-{env}--{scope}--{key}"
   shared_scope: common
-  groups: [{prefix: platform, label: Infra}]
-  k8s_secrets: {shared: shared-secrets, service: "{scope}-secrets"}`)} {
+  groups: [{prefix: platform, label: Infra}]`)} {
 		c, err := n.Resolve()
 		if err != nil {
 			t.Fatal(err)
@@ -89,15 +84,12 @@ func TestWithoutNamingNothingChanges(t *testing.T) {
 	}
 }
 
-func TestSharedScopeGroupsAndKubernetesSecrets(t *testing.T) {
+func TestSharedScopeAndGroups(t *testing.T) {
 	c := resolve(t, `naming:
   shared_scope: shared
-  groups: [{prefix: infra, label: Infrastructure}, {prefix: data-team-x}]
-  k8s_secrets: {shared: "{app}-env", service: "{app}-{scope}-{env}"}`)
-	for name, k8s := range map[string]string{"shop-test--shared--Key": "shop-env", "shop-test--common--Key": "shop-common-test"} {
-		if n := c.Parse(name); n.Kind != KindApp || *n.K8sSecret != k8s {
-			t.Errorf("%s: %+v", name, n)
-		}
+  groups: [{prefix: infra, label: Infrastructure}, {prefix: data-team-x}]`)
+	if c.SharedScope != "shared" {
+		t.Errorf("shared scope: %s", c.SharedScope)
 	}
 	if n := c.Parse("data-team-x--Kafka--admin"); n.Kind != KindGroup || *n.Prefix != "data-team-x" || *n.Scope != "Kafka" || *n.Path != "admin" {
 		t.Errorf("group: %+v", n)
@@ -201,9 +193,6 @@ func TestNamingIsChecked(t *testing.T) {
 		`{groups: [{prefix: shop-test}]}`:              "could not be told apart",
 		`{template: "{env}-{app}--{scope}--{key}", groups: [{prefix: test-shop}]}`: "could not be told apart",
 		`{groups: [{prefix: infra, label: "a\nb"}]}`:                               "one line",
-		`{k8s_secrets: {service: "{name}-secrets"}}`:                               "{name} is not a placeholder",
-		`{k8s_secrets: {service: "{scope}_secrets"}}`:                              "not a Kubernetes secret name",
-		`{k8s_secrets: {shared: "{scope"}}`:                                        "not a Kubernetes secret name",
 		`{template: "{app}-{env}--{key}"}`:                                         "no {scope}",
 		`{template: "{app}-{env}--{scope}--{key}--{app}"}`:                         "twice",
 		`{template: "{app}-{env}--{service}--{key}"}`:                              "{service} is not a placeholder",
@@ -232,7 +221,7 @@ func TestNamingIsWrittenBack(t *testing.T) {
 		Naming *Naming `yaml:"naming,omitempty"`
 	}
 	for _, doc := range []string{"naming:\n    groups: []\n", "naming:\n    regex: x\n    groups: []\n",
-		"naming:\n    template: t\n    groups:\n        - prefix: infra\n    k8s_secrets:\n        shared: env\n"} {
+		"naming:\n    template: t\n    groups:\n        - prefix: infra\n"} {
 		out, err := yaml.Marshal(file{parse(t, doc)})
 		if err != nil || string(out) != doc {
 			t.Errorf("got %q %v, want %q", out, err, doc)

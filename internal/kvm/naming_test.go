@@ -22,43 +22,21 @@ func conv(t *testing.T, n eso.Naming) eso.Convention {
 }
 
 var (
-	envFirst  = eso.Naming{Template: "{env}-{app}--{scope}--{key}", SharedScope: "shared", Groups: []eso.Group{{Prefix: "infra", Label: "Infra"}, {Prefix: "data"}}}
-	withRegex = eso.Naming{Template: "{app}-{env}-{scope}--{key}", Regex: `(?P<app>shop|my-blog)-(?P<env>test|production)-(?P<scope>.+?)--(?P<key>.+)`, SharedScope: "all"}
+	withNothing = eso.Naming{}
+	envFirst    = eso.Naming{Template: "{env}-{app}--{scope}--{key}", SharedScope: "shared", Groups: []eso.Group{{Prefix: "infra", Label: "Infra"}, {Prefix: "data"}}}
+	withRegex   = eso.Naming{Template: "{app}-{env}-{scope}--{key}", Regex: `(?P<app>shop|my-blog)-(?P<env>test|production)-(?P<scope>.+?)--(?P<key>.+)`, SharedScope: "all"}
 )
 
 func TestPresetsOfOtherLayouts(t *testing.T) {
 	get := func(n eso.Naming, names ...string) []Preset { return DiscoverPresets(conv(t, n), names) }
 	regex := "^data--"
 	eq(t, get(envFirst, "test-shop--api--A", "data--x--y", "data--odd", "test-shop--shared--A", "platform--a--b"), []Preset{
-		{Kind: "platform", ID: "data", Label: "data", Regex: &regex, Count: 2},
-		{Kind: "app", ID: "test-shop", Label: "test-shop", App: "shop", Env: "test", Count: 2},
-		{Kind: "other", ID: "other", Label: "Non-standard", Count: 1}}, "env first")
+		{Kind: "platform", ID: "data", Label: "data", Regex: &regex, Count: 2, Match: "data--*", Found: true},
+		{Kind: "app", ID: "test-shop", Label: "test-shop", App: "shop", Env: "test", Count: 2, Found: true},
+		{Kind: "other", ID: "other", Label: "Other names", Count: 1, Found: true}}, "env first")
 	eq(t, get(withRegex, "my-blog-test-web-ui--A", "shop-stage-api--A"), []Preset{
-		{Kind: "app", ID: "my-blog-test", Label: "my-blog-test", App: "my-blog", Env: "test", Count: 1},
-		{Kind: "other", ID: "other", Label: "Non-standard", Count: 1}}, "regex")
-}
-
-func TestProdIsFoundInEveryLayout(t *testing.T) {
-	for _, n := range []eso.Naming{{}, envFirst, withRegex} {
-		c := conv(t, n)
-		for _, vault := range []string{"kv-unknown-01", "kv-prod-01"} {
-			if !IsProdVault(c, vault, nil) {
-				t.Errorf("%s must be production in %s", vault, c.Template)
-			}
-		}
-		if !IsProdVault(c, "kv-x-test-01", []string{"shop-prod--common--A"}) {
-			t.Errorf("the default layout's prod names count in %s too", c.Template)
-		}
-		if IsProdVault(c, "kv-x-test-01", []string{"shop-test--api--A", "test-shop--api--A", "shop-test-api--A"}) {
-			t.Errorf("a test vault in %s", c.Template)
-		}
-	}
-	if !IsProdVault(conv(t, envFirst), "kv-x-test-01", []string{"prod-shop--api--A"}) {
-		t.Error("prod env first")
-	}
-	if !IsProdVault(conv(t, withRegex), "kv-x-test-01", []string{"shop-production-api--A"}) {
-		t.Error("production by regex")
-	}
+		{Kind: "app", ID: "my-blog-test", Label: "my-blog-test", App: "my-blog", Env: "test", Count: 1, Found: true},
+		{Kind: "other", ID: "other", Label: "Other names", Count: 1, Found: true}}, "regex")
 }
 
 func TestRelatedAndCompareInOtherLayouts(t *testing.T) {
@@ -82,29 +60,6 @@ func TestNamesAreBuiltFromTheSettings(t *testing.T) {
 		"targets": []map[string]string{{"app": "my-blog", "env": "test"}, {"app": "shop", "env": "stage"}}}, hd).json(t, &got)
 	if got.Names[0].Name != "my-blog-test-web-ui--A--B" || got.Names[1].Name != "" || got.Names[1].Error == "" {
 		t.Fatalf("%+v", got.Names)
-	}
-}
-
-func TestNamingPreview(t *testing.T) {
-	c := newClient(t, newFake(), nil, Config{})
-	var got struct {
-		Error string
-		Names []builtName
-		Read  *ESOName
-	}
-	apps := []map[string]string{{"app": "shop", "env": "test"}, {"app": "shop", "env": "prod"}}
-	c.req("POST", "/api/naming/preview", map[string]any{"naming": envFirst, "apps": apps, "name": "prod-shop--api--A--B"}, hd).json(t, &got)
-	if got.Error != "" || got.Names[0].Name != "test-shop--shared--ConnectionStrings--Default" || len(got.Names) != 5 || got.Read.Env != "prod" || *got.Read.Path != "A--B" {
-		t.Fatalf("%+v", got)
-	}
-	c.req("POST", "/api/naming/preview", map[string]any{"naming": map[string]any{"template": "{app}"}, "apps": apps}, hd).json(t, &got)
-	if !strings.Contains(got.Error, "{env}") || len(got.Names) != 0 {
-		t.Fatalf("%+v", got)
-	}
-	// The template and the regex do not agree on the configured apps.
-	c.req("POST", "/api/naming/preview", map[string]any{"naming": map[string]any{"regex": withRegex.Regex}, "apps": apps}, hd).json(t, &got)
-	if got.Error == "" || got.Names[0].Error == "" {
-		t.Fatalf("%+v", got)
 	}
 }
 

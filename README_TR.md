@@ -17,10 +17,10 @@ görün. `diff` ve `apply`'ı tek bir release için ya da birden fazlası için 
 canlı izleyin. Cluster'da gerçekte kurulu olanı helmfile'ın istediğiyle yan yana gösterir, böylece drift
 hemen göze çarpar. Yeni chart versiyonlarını bulur ve onay verdiğinizde helmfile'ınıza yazar.
 
-**kvm (Key Vault Manager).** Azure Key Vault için daha rahat bir arayüz. Secret'ları tek tek ya da toplu olarak arar,
-ekler, günceller, devre dışı bırakır, siler, geri yükler; kendi filtrelerinizi kaydedebilirsiniz. Secret adlarınız belli
-bir düzen izliyorsa kvm bunu okur, hangi secret'ın test, stage ve prod'da olduğunu karşılaştırır. External Secrets
-Operator kullanıyorsanız bir secret'ı okuyan ExternalSecret'ları bulup hemen sync eder.
+**kvm (Key Vault Manager).** Azure Key Vault için daha rahat bir arayüz: açın, bir vault seçin, secret'larınızı tek tek ya
+da toplu olarak arayın, okuyun, düzenleyin. Secret adlarınızdan filtreler çıkarır, prod bir vault'u değiştirmeden önce sorar
+ve ortamları karşılaştırabilir. External Secrets Operator kullanıyorsanız bir secret'ı okuyan ExternalSecret'ları bulup
+hemen sync eder.
 
 **pgp (PG Provision Manager).** Birden çok ürün ve sunucu üzerinde her servisin (hücre ya da
 tenant'lara bölünmüş servislerde her instance'ın) PostgreSQL rolünü ve veritabanını, sunucu başına izleme
@@ -245,7 +245,7 @@ Bir ortam için girdiğiniz vault, kvm'nin karşılaştırıp yazdığı ve pgp'
 sakladığı yerdir. `prod: true` ikisinin de yazmadan önce onay istemesini sağlar. Dosyayı elle
 düzenlemeniz nadiren gerekir: **⚙ Shared settings** ürünleri, ortamları ve hfm'nin ayarlarını
 ([hangi ortamların test ortamı olduğu](docs/hfm_TR.md#prod-güvenliği) dahil); kvm'nin Settings
-sayfası prod listelerini, kube context'leri ve secret'ların nasıl adlandırıldığını; pgp'nin Settings
+sayfası hangi vault'ların prod olduğunu ve filtreleri; pgp'nin Settings
 sayfası PostgreSQL sunucularını ve servis
 listesini düzenler. Hepsi aynı dosyaya yazar, öncekini `palamar.yaml.bak` olarak saklar ve arada başka
 biri dosyayı değiştirdiyse kaydetmeyi reddeder. kvm ve pgp değişikliği hemen görür, hfm ise **Reload**

@@ -12,11 +12,10 @@ const namingYAML = `naming:
   template: "{env}-{app}--{scope}--{key}"
   shared_scope: shared
   groups: [{prefix: infra, label: Infra}, {prefix: data}]
-  k8s_secrets: {service: "{app}-{scope}"}
 `
 
 var wantNaming = &eso.Naming{Template: "{env}-{app}--{scope}--{key}", SharedScope: "shared",
-	Groups: []eso.Group{{Prefix: "infra", Label: "Infra"}, {Prefix: "data"}}, K8sSecrets: eso.K8sSecrets{Service: "{app}-{scope}"}}
+	Groups: []eso.Group{{Prefix: "infra", Label: "Infra"}, {Prefix: "data"}}}
 
 func TestEveryWayOfSavingKeepsNaming(t *testing.T) {
 	for what, save := range map[string]func(*Store, string) error{

@@ -64,6 +64,7 @@ func (set Settings) routes(mux *http.ServeMux, known []string) {
 		if err := checkTools(body.Config.Tools, known); err != nil {
 			return nil, err
 		}
+		body.Config.Keyvault.ProdConfirmation = nil // kvm's own page asks for this, with its warning; the file's stays
 		if err := set.Store.Save(body.Config, body.SHA); err != nil {
 			var inv *shared.Invalid
 			if errors.As(err, &inv) {

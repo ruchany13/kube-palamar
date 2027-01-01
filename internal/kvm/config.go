@@ -66,7 +66,9 @@ type Config struct {
 	KubeContexts    map[string]string `yaml:"kube_contexts"`   // vault -> context; skips ClusterSecretStore discovery
 	Apps            Apps              `yaml:"apps"`            // env comparison: app -> env -> vault
 	shared.Features `yaml:",inline"`  // what kvm shows
-	Naming          *eso.Naming       `yaml:"naming"` // how secret names are read; nil: the defaults
+	// ProdEnvs names the production environment of a vault, from the shared file.
+	ProdEnvs map[string]string `yaml:"-"`
+	Naming   *eso.Naming       `yaml:"naming"` // how secret names are read; nil: the defaults
 }
 
 func contains(list []string, s string) bool {
@@ -85,6 +87,7 @@ type LiveConfig struct {
 	mod  time.Time
 	size int64
 	cfg  Config
+	err  error
 }
 
 func NewLiveConfig(path string) *LiveConfig { return &LiveConfig{Path: path} }
@@ -95,7 +98,7 @@ func (l *LiveConfig) Get() Config {
 	defer l.mu.Unlock()
 	info, err := os.Stat(l.Path)
 	if err != nil {
-		l.cfg, l.mod, l.size = Config{Features: shared.Simple()}, time.Time{}, 0
+		l.cfg, l.mod, l.size, l.err = Config{Features: shared.Simple()}, time.Time{}, 0, nil
 		return l.cfg
 	}
 	if info.ModTime().Equal(l.mod) && info.Size() == l.size {
@@ -104,8 +107,17 @@ func (l *LiveConfig) Get() Config {
 	var c Config
 	if _, err := config.LoadFile(l.Path, &c); err != nil {
 		fmt.Fprintln(os.Stderr, "warning:", err)
+		l.err = err
 		return l.cfg
 	}
-	l.cfg, l.mod, l.size = c, info.ModTime(), info.Size()
+	l.cfg, l.mod, l.size, l.err = c, info.ModTime(), info.Size(), nil
 	return c
+}
+
+// Problem is why the file cannot be read now; Get then returns what it said before.
+func (l *LiveConfig) Problem() error {
+	l.Get()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.err
 }
