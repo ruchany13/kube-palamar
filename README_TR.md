@@ -234,6 +234,8 @@ products:
         prod: true
 helmfile:
   file: ~/src/infra/helmfile/helmfile.yaml.gotmpl
+  test_key: stage             # yalnızca test ortamlarınız `tier: test` ile işaretli değilse
+  test_values: [nonprod]
 pgp:
   servers:
     shop-test: {admin_host: pg-shop-test.example.internal, app_host: shop-test-pooler.db.svc.cluster.local, app_port: 5432}
@@ -241,8 +243,10 @@ pgp:
 
 Bir ortam için girdiğiniz vault, kvm'nin karşılaştırıp yazdığı ve pgp'nin bağlantı cümlelerini
 sakladığı yerdir. `prod: true` ikisinin de yazmadan önce onay istemesini sağlar. Dosyayı elle
-düzenlemeniz nadiren gerekir: **⚙ Shared settings** ürünleri, ortamları ve helmfile'ı; kvm'nin Settings
-sayfası prod listelerini, kube context'leri ve secret'ların nasıl adlandırıldığını; pgp'nin Settings sayfası PostgreSQL sunucularını ve servis
+düzenlemeniz nadiren gerekir: **⚙ Shared settings** ürünleri, ortamları ve hfm'nin ayarlarını
+([hangi ortamların test ortamı olduğu](docs/hfm_TR.md#prod-güvenliği) dahil); kvm'nin Settings
+sayfası prod listelerini, kube context'leri ve secret'ların nasıl adlandırıldığını; pgp'nin Settings
+sayfası PostgreSQL sunucularını ve servis
 listesini düzenler. Hepsi aynı dosyaya yazar, öncekini `palamar.yaml.bak` olarak saklar ve arada başka
 biri dosyayı değiştirdiyse kaydetmeyi reddeder. kvm ve pgp değişikliği hemen görür, hfm ise **Reload**
 ile.

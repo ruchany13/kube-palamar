@@ -199,7 +199,7 @@ func TestScanAndMissingFileAddNoCRDRuns(t *testing.T) {
 	eq(t, len(maps(job["runs"])), 1, "no crds.yaml: no CRD run")
 
 	writeCRDs(t, e, testCRDs)
-	jm := NewJobManager(e.state, e.cli, 1)
+	jm := NewJobManager(e.state, e.cli, func() int { return 1 })
 	scan, err := jm.StartDiff([]Target{{3, "a-tst"}}, "scan")
 	if err != nil {
 		t.Fatal(err)

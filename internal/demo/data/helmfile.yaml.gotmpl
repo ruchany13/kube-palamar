@@ -8,6 +8,10 @@ environments:
     values:
       - cluster: demo-test
         tier: test
+  pilot: # the applications on the test cluster, their metrics on the production one
+    values:
+      - cluster: demo-test
+        tier: prod
   prod:
     values:
       - cluster: demo-prod
@@ -50,6 +54,7 @@ releases:
 
   - name: metrics
     namespace: metrics-{{ .Environment.Name }}
+    kubeContext: {{ if eq .Environment.Name "pilot" }}demo-prod{{ else }}{{ .Environment.Values.cluster }}{{ end }}
     chart: demo/metrics
     version: 5.1.0
     values:
@@ -62,7 +67,7 @@ releases:
       - gateway-{{ .Environment.Name }}/gateway
     values:
       - values/shop-api.yaml
-      - values/{{ if eq .Environment.Name "dr" }}prod{{ else }}{{ .Environment.Name }}{{ end }}/shop-api.yaml
+      - values/{{ if or (eq .Environment.Name "dr") (eq .Environment.Name "pilot") }}prod{{ else }}{{ .Environment.Name }}{{ end }}/shop-api.yaml
 
   - name: redis-ui
     namespace: tools-{{ .Environment.Name }}

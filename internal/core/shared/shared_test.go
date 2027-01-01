@@ -417,3 +417,81 @@ func TestTools(t *testing.T) {
 		t.Fatal("Clone shares tools")
 	}
 }
+
+const helmfileSettings = "helmfile: {file: ~/infra/helmfile.yaml, test_key: stage, test_values: [nonprod, dev], test_envs: [sandbox], concurrency: 4}\n"
+
+var wantHelmfile = Helmfile{File: "~/infra/helmfile.yaml", TestKey: "stage", TestValues: []string{"nonprod", "dev"}, TestEnvs: []string{"sandbox"}, Concurrency: 4}
+
+// Every page saves the whole file, so each has to carry hfm's settings along.
+func TestEverySaveKeepsHelmfileSettings(t *testing.T) {
+	legacy := "products: {shop: {environments: {test: {vault: kv-shop-test-01, postgres: {admin_host: a.example.internal, app_host: b.example.internal, app_port: 5432}}}}}\n"
+	for what, c := range map[string]struct {
+		file string
+		edit func(*Config) error
+	}{
+		"nothing": {sample, func(*Config) error { return nil }},
+		"kvm": {sample, func(c *Config) error {
+			v := c.KVM()
+			v.ProdVaults = append(v.ProdVaults, "kv-other-prod-01")
+			c.ApplyKVM(v)
+			return nil
+		}},
+		"pgp": {sample, func(c *Config) error {
+			v := Clone(*c).PGPView()
+			v.Servers[0].AppPort = 6432
+			return c.ApplyPGP(v)
+		}},
+		"an old palamar.yaml": {legacy, func(*Config) error { return nil }},
+	} {
+		s, _ := load(t, c.file+helmfileSettings)
+		_, sha, _ := s.Raw()
+		if err := s.Update(sha, c.edit); err != nil {
+			t.Fatal(what, err)
+		}
+		got, _ := NewStore(s.File()).Get()
+		if !reflect.DeepEqual(got.Helmfile, wantHelmfile) {
+			t.Errorf("%s: %+v", what, got.Helmfile)
+		}
+	}
+}
+
+func TestCloneCopiesHelmfileLists(t *testing.T) {
+	c := Config{Helmfile: Helmfile{TestValues: []string{"a"}, TestEnvs: []string{"b"}}}
+	got := Clone(c)
+	got.Helmfile.TestValues[0], got.Helmfile.TestEnvs[0] = "x", "x"
+	if c.Helmfile.TestValues[0] != "a" || c.Helmfile.TestEnvs[0] != "b" {
+		t.Fatal("Clone shares the lists")
+	}
+}
+
+func TestHelmfileSettingsLeftOutAreNotWritten(t *testing.T) {
+	s, _ := load(t, "helmfile: {file: ~/infra/helmfile.yaml}\n")
+	_, sha, _ := s.Raw()
+	if err := s.Update(sha, func(*Config) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	raw, _, _ := s.Raw()
+	if !strings.HasSuffix(string(raw), "helmfile:\n  file: ~/infra/helmfile.yaml\n") {
+		t.Fatalf("file: %s", raw)
+	}
+}
+
+func TestValidateHelmfile(t *testing.T) {
+	if err := wantHelmfile.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for what, h := range map[string]Helmfile{
+		"key":          {TestKey: "a b"},
+		"nested key":   {TestKey: "global.stage"},
+		"empty value":  {TestValues: []string{"dev", ""}},
+		"spaces":       {TestValues: []string{" dev"}},
+		"empty env":    {TestEnvs: []string{""}},
+		"two lines":    {TestEnvs: []string{"a\nb"}},
+		"negative":     {Concurrency: -1},
+		"far too many": {Concurrency: 101},
+	} {
+		if h.Validate() == nil {
+			t.Errorf("%s passed", what)
+		}
+	}
+}

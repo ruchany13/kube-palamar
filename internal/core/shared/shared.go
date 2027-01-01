@@ -18,7 +18,7 @@
 //	    pgp: {services: [{role: orders}]}
 //	naming:    {template: "{app}-{env}--{scope}--{key}", shared_scope: common, ...} (see eso.Naming)
 //	keyvault:  {prod_vaults: [], non_prod_vaults: [], kube_contexts: {}}
-//	helmfile:  {file: ~/src/infra/helmfile.yaml.gotmpl}
+//	helmfile:  {file: ~/src/infra/helmfile.yaml.gotmpl, test_key: stage, test_values: [nonprod]}
 //	pgp:       {key_vault: true, servers: {...}, server_roles: {...}, layouts: {...}} (see pgp.go)
 //
 // When the file does not exist every tool uses its own file (kvm.yaml, pgp.yaml, hfm.yaml).
@@ -167,9 +167,44 @@ type Keyvault struct {
 	KubeContexts  map[string]string `yaml:"kube_contexts,omitempty" json:"kube_contexts"`
 }
 
-// Helmfile is hfm's Helmfile.
+// Helmfile is hfm's Helmfile and how hfm treats it. hfm.yaml has the same keys; what is set here wins.
 type Helmfile struct {
 	File string `yaml:"file,omitempty" json:"file"`
+	// An environment is a test environment when its value TestKey is one of TestValues (default: tier, test)
+	// or when TestEnvs names it. Every other one is production.
+	TestKey    string   `yaml:"test_key,omitempty" json:"test_key"`
+	TestValues []string `yaml:"test_values,omitempty,flow" json:"test_values"`
+	TestEnvs   []string `yaml:"test_envs,omitempty,flow" json:"test_envs"`
+	// Concurrency is how many diffs run at once; 0 means hfm's default.
+	Concurrency int `yaml:"concurrency,omitempty" json:"concurrency"`
+}
+
+// Validate checks hfm's settings.
+func (h Helmfile) Validate() error {
+	if strings.ContainsAny(h.File, "\n\r") {
+		return invalid("helmfile.file must be one line.")
+	}
+	if h.TestKey != "" && !LooseRE.MatchString(h.TestKey) {
+		return invalid("helmfile.test_key %q: use the name of a top-level environment value (letters, digits, - and _).", h.TestKey)
+	}
+	for _, v := range h.TestValues {
+		if !plainText(v) {
+			return invalid("helmfile.test_values: %q cannot be a value; write 1-100 characters without spaces around them.", v)
+		}
+	}
+	for _, v := range h.TestEnvs {
+		if !plainText(v) {
+			return invalid("helmfile.test_envs: %q cannot be an environment name.", v)
+		}
+	}
+	if h.Concurrency < 0 || h.Concurrency > 100 {
+		return invalid("helmfile.concurrency must be 1-100.")
+	}
+	return nil
+}
+
+func plainText(s string) bool {
+	return s != "" && len(s) <= 100 && s == strings.TrimSpace(s) && !strings.ContainsAny(s, "\n\r")
 }
 
 // Config is palamar.yaml. Port and hosts are the palamar binary's own.
@@ -299,8 +334,8 @@ func (c Config) Validate() error {
 			return invalid("Kube contexts: %q -> %q is not a vault -> kube context pair.", v, ctx)
 		}
 	}
-	if strings.ContainsAny(c.Helmfile.File, "\n\r") {
-		return invalid("helmfile.file must be one line.")
+	if err := c.Helmfile.Validate(); err != nil {
+		return err
 	}
 	if err := c.Naming.Check(targets); err != nil {
 		return invalid("%v", err)
@@ -410,6 +445,8 @@ func Clone(c Config) Config {
 	for k, v := range c.Keyvault.KubeContexts {
 		out.Keyvault.KubeContexts[k] = v
 	}
+	out.Helmfile.TestValues = append([]string(nil), c.Helmfile.TestValues...)
+	out.Helmfile.TestEnvs = append([]string(nil), c.Helmfile.TestEnvs...)
 	out.PGP = clonePGP(c.PGP)
 	return out
 }
