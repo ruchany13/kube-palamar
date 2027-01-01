@@ -1,0 +1,154 @@
+package web_test
+
+import (
+	"fmt"
+	"io/fs"
+	"math"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/ruchany13/kube-palamar/web"
+)
+
+// The rules of DESIGN.md that a machine can check: the tools take their colors, text sizes, corners and distances from
+// kit/base.css, leave its parts alone, and text on a colored surface can be read.
+
+// The exceptions. Keep this list short, and say why.
+var (
+	// From this line on bgm's style.css is the PDF export: paper is white, its text small, and @page knows no variables.
+	paper = map[string]string{"bgm/style.css": "\n@page"}
+	// How far a row is indented below its parent says something; it is no distance between parts.
+	indent = regexp.MustCompile(`padding-left: [^;}]*`)
+)
+
+const minContrast = 4.5 // WCAG AA for normal text
+
+var textPairs = [][2]string{ // text, surface
+	{"text", "bg"}, {"text", "panel"}, {"text", "panel2"}, {"text", "accent-soft"}, {"bg", "text"}, {"bg", "warn"},
+	{"muted", "bg"}, {"muted", "panel"}, {"muted", "panel2"}, {"muted", "accent-soft"},
+	{"on-fill", "accent-fill"}, {"on-fill", "danger-fill"}, {"on-fill", "test-fill"},
+	{"accent", "bg"}, {"accent", "panel"}, {"danger", "bg"}, {"danger", "panel"}, {"danger", "accent-soft"}, {"warn", "bg"}, {"warn", "panel"},
+	{"accent-text", "panel"}, {"warn-text", "warn-soft"}, {"danger-text", "danger-soft"}, {"danger-text", "panel"}, {"ok-text", "panel"},
+	{"test-text", "panel"}, {"kind-1", "panel"}, {"kind-2", "panel"}, {"kind-3", "panel"},
+}
+
+var (
+	comment  = regexp.MustCompile(`(?s)/\*.*?\*/`)
+	variable = regexp.MustCompile(`(--[\w-]+):\s*([^;]+);`)
+	use      = regexp.MustCompile(`var\((--[\w-]+)`)
+	color    = regexp.MustCompile(`(?i)#[0-9a-f]{3,8}\b|\b(rgb|hsl|oklch|lab)a?\(|[:\s](white|black|red|green|blue|gr[ae]y|orange|yellow|purple)\b[^-:]`)
+	size     = regexp.MustCompile(`\bfont(-size)?:[^;}]*\d(px|pt|em|rem|%)`)
+	corner   = regexp.MustCompile(`border(-\w+)*-radius:[^;}]*[1-9]\d*(px|%)`)
+	distance = regexp.MustCompile(`\b(margin|padding|gap)(-\w+)?:[^;}]*[^\w.](4|5|6|7|8|9|1\d|2[0-4])px`)
+	part     = regexp.MustCompile(`(?m)(^|[,}]\s*)\.(btn|chip|tab|tabs|seg|badge|prod-banner|unprotected|note|toast|field|box)\s*[,{]`)
+	jsColor  = regexp.MustCompile("(?i)[\"'`: ]#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})[\"'`; ]|\\b(rgb|hsl)a?\\(|fontSize|font-size")
+)
+
+func read(t *testing.T, name string) string {
+	t.Helper()
+	dir, file, _ := strings.Cut(name, "/")
+	b, err := fs.ReadFile(web.Sub(dir), file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The same number of lines, so that a message can name one.
+	return comment.ReplaceAllStringFunc(string(b), func(c string) string { return strings.Repeat("\n", strings.Count(c, "\n")) })
+}
+
+func values(t *testing.T) (all map[string]string, parts string) {
+	t.Helper()
+	css := read(t, "kit/base.css")
+	root, parts, ok := strings.Cut(css, "\n}\n")
+	if !ok || !strings.Contains(root, ":root {") {
+		t.Fatal("kit/base.css does not start with :root { … }")
+	}
+	all = map[string]string{}
+	for _, m := range variable.FindAllStringSubmatch(root, -1) {
+		all[m[1]] = m[2]
+	}
+	return all, parts
+}
+
+func TestStylesUseTheSharedValues(t *testing.T) {
+	vars, parts := values(t)
+	check := func(name, css string, own bool) {
+		for i, line := range strings.Split(css, "\n") {
+			fail := func(found, why string) {
+				if found != "" {
+					t.Errorf("%s:%d: %q: %s (see DESIGN.md)", name, i+1, strings.TrimSpace(found), why)
+				}
+			}
+			for _, m := range use.FindAllStringSubmatch(line, -1) {
+				if vars[m[1]] == "" && m[1] != "--c" { // --c is the color of a badge
+					fail(m[1], "kit/base.css has no such value")
+				}
+			}
+			fail(color.FindString(line), "a color of its own")
+			fail(size.FindString(line), "a text size of its own; use --fs-…")
+			fail(corner.FindString(line), "a corner of its own; use --r…")
+			if own {
+				fail(distance.FindString(indent.ReplaceAllString(line, "")), "a distance of its own; use --s1 to --s6")
+				fail(part.FindString(line), "a shared part is changed here; change it in kit/base.css or add a class")
+			}
+		}
+	}
+	check("kit/base.css, after :root", parts, false)
+	for _, name := range []string{"palamar/bar.css", "palamar/style.css", "hfm/style.css", "kvm/style.css", "pgp/style.css", "bgm/style.css"} {
+		css := read(t, name)
+		if from := paper[name]; from != "" {
+			css = css[:strings.Index(css, from)]
+		}
+		check(name, css, true)
+	}
+}
+
+func TestScriptsHaveNoColors(t *testing.T) {
+	for _, dir := range append([]string{"kit"}, tools...) {
+		files, err := fs.Glob(web.Sub(dir), "*.js")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range files {
+			for i, line := range strings.Split(read(t, dir+"/"+f), "\n") {
+				if m := jsColor.FindString(line); m != "" {
+					t.Errorf("%s/%s:%d: %q: set a class instead (see DESIGN.md)", dir, f, i+1, m)
+				}
+			}
+		}
+	}
+}
+
+func TestTextCanBeRead(t *testing.T) {
+	vars, _ := values(t)
+	for _, p := range textPairs {
+		a, err1 := luminance(vars["--"+p[0]])
+		b, err2 := luminance(vars["--"+p[1]])
+		if err1 != nil || err2 != nil {
+			t.Errorf("--%s on --%s: %v %v", p[0], p[1], err1, err2)
+			continue
+		}
+		if c := (math.Max(a, b) + .05) / (math.Min(a, b) + .05); c < minContrast {
+			t.Errorf("--%s on --%s has a contrast of %.2f, less than %v", p[0], p[1], c, minContrast)
+		}
+	}
+}
+
+func luminance(hex string) (float64, error) {
+	if len(hex) == 4 {
+		hex = "#" + strings.Repeat(hex[1:2], 2) + strings.Repeat(hex[2:3], 2) + strings.Repeat(hex[3:4], 2)
+	}
+	n, err := strconv.ParseUint(strings.TrimPrefix(hex, "#"), 16, 32)
+	if err != nil || len(hex) != 7 {
+		return 0, fmt.Errorf("%q is not a #rrggbb color", hex)
+	}
+	part := func(v uint64) float64 {
+		c := float64(v&255) / 255
+		if c <= .04045 {
+			return c / 12.92
+		}
+		return math.Pow((c+.055)/1.055, 2.4)
+	}
+	return .2126*part(n>>16) + .7152*part(n>>8) + .0722*part(n), nil
+}

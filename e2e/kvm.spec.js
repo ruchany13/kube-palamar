@@ -78,6 +78,23 @@ test("a vault is production until it is marked as a test one", async ({ page }) 
   await expect(row("kv-demo-stage-01")).toContainText("not chosen yet, counts as production");
 });
 
+test("the list works from the keyboard, with a ring around what has the focus", async ({ page }) => {
+  await openVault(page, "kv-demo-test-01");
+  await page.locator("#select-all").focus();
+  await page.keyboard.press("Tab"); // the header that sorts by name
+  await expect(page.locator("#secret-table th").nth(1)).toHaveCSS("outline-style", "solid");
+  const first = await rows(page).first().innerText();
+  await page.keyboard.press("Enter");
+  await expect(rows(page).first()).not.toHaveText(first);
+  await rows(page).first().focus();
+  await page.keyboard.press("Tab"); // its checkbox
+  await page.keyboard.press("Tab"); // the next row
+  await expect(rows(page).nth(1)).toBeFocused();
+  await expect(rows(page).nth(1)).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#drawer h3")).toHaveText(await rows(page).nth(1).locator(".name").innerText());
+});
+
 test("create, read, delete, recover and purge a secret", async ({ page }) => {
   await openVault(page, "kv-demo-test-01");
   const modal = page.locator("#modal-root .modal");

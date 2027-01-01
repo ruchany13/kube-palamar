@@ -4,17 +4,6 @@ const S = { all: [], subs: [], months: Number(localStorage.getItem("bgm-months")
 
 // ---- helpers --------------------------------------------------------------
 const $ = (sel) => document.querySelector(sel);
-function h(tag, attrs = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v === null || v === undefined || v === false) continue;
-    if (k === "class") el.className = v;
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else el.setAttribute(k, v === true ? "" : v);
-  }
-  el.append(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
-  return el;
-}
 async function api(path) {
   const r = await fetch(path, { headers: { "X-BGM": "1" } });
   const data = r.headers.get("content-type")?.includes("json") ? await r.json() : null;
@@ -591,7 +580,7 @@ function renderReport() {
   const costs = (x) => [...c.range, c.cur].some((m) => Math.abs(x.cost[m]) >= 0.005);
   const free = kinds.filter((k) => !costs(k));
   const clusters = r.items.filter((i) => i.pools?.length), servers = r.items.filter((i) => i.usage && !i.pools);
-  box.replaceChildren(
+  fill(box,
     h("header", {}, h("h1", {}, T("Azure cost report")),
       h("p", {}, h("b", {}, period), " · ", r.subscriptions.map((x) => x.name).join(", ")),
       h("p", { class: "muted" }, T`Written ${date(r.generated)} · ${$("#status").textContent} · Actual cost before tax`)),

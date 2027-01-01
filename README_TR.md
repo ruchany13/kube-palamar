@@ -331,6 +331,8 @@ Yeni bir araç `internal/core/cli`'ı kullanarak `serve`, `start`, `service` ve 
 kazanır. palamar'a eklemek için `cmd/palamar/main.go` içindeki araç listesine adı, başlığı, tek satırlık
 açıklaması ve ihtiyaç duyduğu komutlarla bir kayıt eklemek yeterli. Giriş sayfası, üst çubuk, Alt+N,
 kurulum ekranı ve Tools listesi bu listeden oluşur.
+Sayfaların görünümü ve dili [DESIGN.md](DESIGN.md) dosyasında anlatılır; `go test ./web` buna uyulduğunu
+denetler.
 
 Çalışmalar feature branch'lerinde yapılıp `dev`'e merge edilir; release için `dev` `main`'e merge edilir.
 Commit mesajları [Conventional Commits](https://www.conventionalcommits.org/) kuralına uyar (`feat:`,

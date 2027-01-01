@@ -13,25 +13,6 @@ const S = {
 };
 
 // ---- helpers ---------------------------------------------------------------
-function h(tag, attrs, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v === null || v === undefined || v === false) continue;
-    if (k === "class") el.className = v;
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k === "checked" || k === "disabled" || k === "value") el[k] = v;
-    else el.setAttribute(k, v === true ? "" : v);
-  }
-  for (const kid of kids.flat()) {
-    if (kid === null || kid === undefined || kid === false) continue;
-    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
-  }
-  return el;
-}
-
-// replaceChildren with the null / false entries of conditional children left out.
-const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
-
 async function api(path, opts = {}) {
   const headers = { "X-PGP": "1" };
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
@@ -44,12 +25,6 @@ async function api(path, opts = {}) {
     throw new Error(typeof d === "string" ? M(d) : d ? JSON.stringify(d) : `HTTP ${res.status}`);
   }
   return data;
-}
-
-function toast(msg, err = false) {
-  const t = h("div", { class: "toast" + (err ? " err" : "") }, msg);
-  $("toasts").append(t);
-  setTimeout(() => t.remove(), err ? 9000 : 4000);
 }
 
 function modal(build, cls = "") {
@@ -178,7 +153,7 @@ function chip(r) {
   const sym = { present: "✓", disabled: "⊘", missing: "✗", unknown: "·" }[r.state];
   const m = r.kind.match(/^(.*) \((.*)\)$/);
   const label = r.server_role ? T("password") : m ? "+" + m[2] : r.kind.replace(/^CellMigrations$/, "Migrations");
-  return h("span", { class: "k " + r.state, title: `${r.name}\n${r.vault || ""}\n${M(r.state)}` }, `${sym} ${label}`);
+  return h("span", { class: "badge mono " + r.state, title: `${r.name}\n${r.vault || ""}\n${M(r.state)}` }, `${sym} ${label}`);
 }
 
 // dbOf returns what Check database found for a role on the row's server.
@@ -236,7 +211,7 @@ function renderStatus() {
       h("td", { class: "cb" }, cbox),
       h("td", {}, h("span", { class: "name" }, g.role), " ",
         g.isRole ? h("span", { class: "badge" }, T`server role · ${g.rows[0].db}`) : null,
-        s && s.layout !== "single" ? h("span", { class: "badge cell" }, s.layout) : null, " ",
+        s && s.layout !== "single" ? h("span", { class: "badge k2" }, s.layout) : null, " ",
         s && s.kv_scope !== s.role.replaceAll("_", "-") ? h("span", { class: "muted small mono" }, s.kv_scope) : null,
         multi || g.isRole ? h("span", { class: "muted small mono" }, ` ${g.server}`) : null,
         missing ? h("span", { class: "badge err" }, T` ${missing} missing`) : null),
@@ -465,7 +440,7 @@ function renderForm() {
         onchange: (e) => { e.target.checked ? f.services.add(s.role) : f.services.delete(s.role); renderForm(); } }),
       h("span", { class: "name" }, s.role),
       s.kv_scope !== s.role.replaceAll("_", "-") ? h("span", { class: "scope" }, s.kv_scope) : null,
-      s.layout !== "single" ? h("span", { class: "badge cell" }, `${s.layout} · ${(layoutOf(s).instances || []).length}`) : null,
+      s.layout !== "single" ? h("span", { class: "badge k2" }, `${s.layout} · ${(layoutOf(s).instances || []).length}`) : null,
       s.extra_scopes.length ? h("span", { class: "scope" }, "+" + s.extra_scopes.join(", ")) : null)));
   if (!list.length) $("f-services").replaceChildren(h("div", { class: "muted small" }, T`No services of ${S.product} on this server: add them in Settings.`));
   $("f-svc-count").textContent = f.services.size ? T`${f.services.size} picked` : "";
@@ -618,12 +593,13 @@ async function loadJobs() {
 }
 
 const STATUS_TEXT = { running: T("running"), ok: T("done"), failed: T("failed"), stopped: T("stopped") };
+const STEP_CLS = { ok: "ok", error: "err", running: "run", stopped: "warn", not_run: "warn" };
 const STATUS_CLS = { running: "", ok: "ok", failed: "err", stopped: "warn" };
 
 function renderJobList() {
   if (!S.jobs.length) { $("job-list").replaceChildren(h("div", { class: "placeholder" }, T("No runs yet."))); return; }
   $("job-list").replaceChildren(...S.jobs.map((j) => h("div", {
-    class: "job-item" + (j.id === S.jobId ? " active" : "") + (j.prod ? " prod" : ""), onclick: () => openJob(j.id) },
+    class: (j.id === S.jobId ? "active" : "") + (j.prod ? " prod" : ""), onclick: () => openJob(j.id) },
     h("div", {}, h("strong", {}, `${j.product}/${j.env}`), j.server && j.server !== "default" ? h("span", { class: "muted small" }, ` · ${j.server}`) : null,
       " ", h("span", { class: "badge " + STATUS_CLS[j.status] }, STATUS_TEXT[j.status] || j.status),
       j.credentials ? h("span", { class: "badge warn" }, ` 🔑 ${j.credentials}`) : null),
@@ -672,7 +648,7 @@ function stepTarget(j, st) {
 function credentialsBox(j) {
   if (!j.credentials && !j.credentials_cleared) return null;
   if (j.credentials_cleared && !j.credentials) return h("div", { class: "note info" }, T("The generated credentials of this run were cleared."));
-  const box = h("div", { class: "creds" });
+  const box = h("div", { class: "note creds" });
   const show = async () => {
     try { S.creds = (await api(`/api/jobs/${j.id}/credentials`)).credentials; } catch (e) { toast(e.message, true); return; }
     renderCreds();
@@ -690,7 +666,7 @@ function credentialsBox(j) {
         h("button", { class: "btn sm danger", onclick: clear }, T("Clear"))),
       ...(S.creds || []).map((c) => h("div", { class: "cred" },
         h("span", { class: "name", title: c.role }, c.name),
-        h("span", { class: "v" }, c.value),
+        h("span", { class: "box v" }, c.value),
         h("button", { class: "btn sm", onclick: () => navigator.clipboard.writeText(c.value).then(() => toast(T("Copied.")), () => toast(T("Copy failed."), true)) }, T("Copy")))));
   };
   renderCreds();
@@ -708,7 +684,7 @@ function renderJob(newLines) {
       h("div", { id: "jd-creds" }),
       h("div", { class: "steps", id: "jd-steps" }),
       h("div", { class: "errors", id: "jd-errors" }),
-      h("pre", { class: "log", id: "jd-log" }));
+      h("pre", { class: "box log", id: "jd-log" }));
     $("jd-log").replaceChildren(...colorize(S.lines));
   } else if (newLines.length) {
     const log = $("jd-log");
@@ -730,10 +706,10 @@ function renderJob(newLines) {
       T`Fill the form with the ${remaining.length} unfinished step${remaining.length === 1 ? "" : "s"}`) : null,
     j.status !== "running" ? h("button", { class: "btn", onclick: () => fillForm(j.params) }, T("Fill the form with this selection")) : null);
   if (j.status !== "running" || !$("jd-creds").childElementCount) $("jd-creds").replaceChildren(credentialsBox(j) || "");
-  $("jd-steps").replaceChildren(...j.steps.map((s) => h("span", { class: "step " + s.status, title: M(s.error) || STATUS_TEXT[s.status] || s.status }, s.name)));
+  $("jd-steps").replaceChildren(...j.steps.map((s) => h("span", { class: "badge mono " + (STEP_CLS[s.status] || ""), title: M(s.error) || STATUS_TEXT[s.status] || s.status }, s.name)));
   $("jd-errors").replaceChildren(...j.steps.filter((s) => s.status === "error").map((s) => {
     const t = stepTarget(j, s);
-    return h("div", { class: "error-row" },
+    return h("div", { class: "note err error-row" },
       h("span", { class: "name" }, s.name), h("span", { class: "msg" }, M(s.error)),
       s.rotate && j.status !== "running" ? h("button", { class: "btn sm", title: T`Rotate ${s.rotate}: a new password is set in the database and stored; clients using the old one must be restarted`,
         onclick: () => fillForm({ ...j.params, ...t, rotate: [s.rotate] }) },
@@ -850,7 +826,7 @@ function renderSettings() {
     h("label", {}, T("Databases (default: the role's)"), h("input", { type: "text", class: "wide", value: r.dbText, placeholder: T("*, or service roles"),
       oninput: (e) => { r.dbText = e.target.value; changed(); } })),
     remove(srv.roles, i));
-  const serverCard = (srv, i) => h("div", { class: "set-card" },
+  const serverCard = (srv, i) => h("div", { class: "card set-card" },
     h("div", { class: "set-row" },
       h("label", {}, T("Server"), text(srv, "name", "shop-test")),
       h("label", {}, T("Vault (admin and server-role passwords; default: the env's)"), text(srv, "vault", "kv-platform-test-01", "wide")),
@@ -862,7 +838,7 @@ function renderSettings() {
 
   // ---- server roles
   const settingsText = (r) => Object.entries(r.settings).map(([k, v]) => `${k}=${v}`).join("\n");
-  const roleCard = (r, i) => h("div", { class: "set-card" },
+  const roleCard = (r, i) => h("div", { class: "card set-card" },
     h("div", { class: "set-row" },
       h("label", {}, T("Name"), text(r, "name", "monitoring")),
       h("label", {}, T("PostgreSQL role"), text(r, "role", "otel_reader")),
@@ -889,7 +865,7 @@ function renderSettings() {
     h("td", {}, h("input", { type: "radio", name: `primary-${l.name}-${d.layouts.indexOf(l)}`, checked: s.primary,
       onchange: () => { l.secrets.forEach((x) => { x.primary = x === s; }); changed(); } })),
     h("td", {}, h("button", { class: "btn ghost sm", onclick: () => { l.secrets.splice(i, 1); rerender(); } }, "✕")));
-  const layoutCard = (l, i) => h("div", { class: "set-card" },
+  const layoutCard = (l, i) => h("div", { class: "card set-card" },
     h("div", { class: "set-row" },
       h("label", {}, "Layout", text(l, "name", "cells")),
       h("label", {}, T("Database ({role}, {instance}, {instance:nodash})"), text(l, "db", "{role}_{instance:nodash}", "wide")),
@@ -923,7 +899,7 @@ function renderSettings() {
     h("td", {}, text(s, "server", "default", "short")),
     h("td", {}, list(s, "extra_scopes", "other-scope", "")),
     h("td", {}, h("button", { class: "btn ghost sm", onclick: () => { p.pgp.services.splice(i, 1); rerender(); } }, "✕")));
-  const productCard = (p) => h("div", { class: "set-card" },
+  const productCard = (p) => h("div", { class: "card set-card" },
     h("div", { class: "set-row" },
       h("h4", {}, p.name || h("span", { class: "muted" }, T("new product"))),
       !p.name ? h("label", {}, T("Product"), text(p, "name", "shop")) : null,
