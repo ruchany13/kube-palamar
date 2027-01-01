@@ -115,6 +115,7 @@ type Snapshot struct {
 	Envs     map[string]map[string]any
 	// Test are the environments that need no PROD confirmation; see IsProd.
 	Test         map[string]bool
+	rule         TestRule // the one Test was made with
 	Repositories map[string]string
 	Rendered     map[string][]*Rendered
 	// Blocks are the release blocks of the file, one per definition. nil: they cannot be told apart
@@ -599,6 +600,42 @@ func (s *HelmfileState) Load() (*Snapshot, error) {
 	return s.load()
 }
 
+// build renders one environment as the files are now.
+func (s *HelmfileState) build(env string) (*envBuild, error) {
+	res := s.Runner.Run(s.Helmfile(env, "build"), s.Cwd(), 120*time.Second)
+	if res.Code != 0 {
+		return nil, StateError("%s: helmfile build failed:\n%s", env, tailStr(strings.TrimSpace(res.Output()), 4000))
+	}
+	return ParseBuild(env, res.Stdout)
+}
+
+// contextsOf are the kube contexts of the installed releases with this name and namespace, sorted. Helmfile
+// allows the same release on several clusters.
+func contextsOf(releases []*Rendered, name, namespace string) []string {
+	out := []string{}
+	for _, r := range releases {
+		if r.Installed && r.Name == name && r.Namespace == namespace {
+			out = append(out, r.Context)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// unchanged is an error when a run would not do what the page shows, because the Helmfile, a values file or
+// a variable changed since it was loaded: b (the environment as it is now) has the release on another kube
+// context or on none, no longer has it, or is production now and was not. Versions and values may differ.
+func (s *Snapshot) unchanged(r *Run, b *envBuild) error {
+	rel := s.release(r.Env, r.Index)
+	same := rel != nil && rel.Name == r.Name && rel.Context == r.Context &&
+		slices.Equal(contextsOf(b.releases, rel.Name, rel.Namespace), contextsOf(s.Rendered[r.Env], rel.Name, rel.Namespace)) &&
+		s.rule.isTest(r.Env, mergeEnvValues(b.envs[r.Env]), b, filepath.Dir(s.Path)) == s.Test[r.Env]
+	if !same {
+		return StateError("%s/%s: the Helmfile or its values changed since they were loaded. Press Reload, then run the diff again.", r.Env, r.Name)
+	}
+	return nil
+}
+
 func (s *HelmfileState) load() (*Snapshot, error) {
 	path := s.Path()
 	data, err := os.ReadFile(path)
@@ -627,12 +664,7 @@ func (s *HelmfileState) load() (*Snapshot, error) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			res := s.Runner.Run(s.Helmfile(env, "build"), filepath.Dir(path), 120*time.Second)
-			if res.Code != 0 {
-				results[i].err = StateError("%s: helmfile build failed:\n%s", env, tailStr(strings.TrimSpace(res.Output()), 4000))
-				return
-			}
-			results[i].envBuild, results[i].err = ParseBuild(env, res.Stdout)
+			results[i].envBuild, results[i].err = s.build(env)
 		}(i, env)
 	}
 	wg.Wait()
@@ -644,6 +676,7 @@ func (s *HelmfileState) load() (*Snapshot, error) {
 	if s.TestRule != nil {
 		rule = s.TestRule()
 	}
+	snap.rule = rule
 	var firstErr error
 	var missing []string
 	for i, env := range names {

@@ -110,6 +110,7 @@ type fakeCli struct {
 	chartValues map[chartRef]string
 	chartDeps   map[chartRef][]map[string]string
 	contextMap  map[string]string   // rewrites kubeContext values in build output (moves releases)
+	replace     map[string]string   // edits the build output, as a changed file would
 	buildFail   map[string]bool     // environments whose helmfile build fails
 	down        map[string]bool     // kube contexts whose API server does not answer
 	crdDiff     map[string][]string // kubectl diff output per kube context; nil: crdDiffChanged
@@ -205,6 +206,9 @@ func (f *fakeCli) run(cmd []string) (int, string) {
 		out := buildOutput(argAfter(cmd, "-e"))
 		for from, to := range f.contextMap {
 			out = strings.ReplaceAll(out, "kubeContext: "+from+"\n", "kubeContext: "+to+"\n")
+		}
+		for from, to := range f.replace {
+			out = strings.ReplaceAll(out, from, to)
 		}
 		return 0, out
 	case cmd[0] == "helmfile" && has(cmd, "list"):

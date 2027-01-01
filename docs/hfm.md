@@ -159,6 +159,10 @@ A few things hfm does for you:
   on a cluster that does not answer fail at once with "cluster unreachable" instead of waiting a minute
   for helmfile to time out; the rest of the job still runs. The cluster status shows them as
   *unreachable*.
+- At the start of a diff, and again right before each release is applied, hfm renders the environment once more.
+  If the release no longer goes to the kube context and namespace on the page, or the environment changed between
+  test and production, it does not run: press **Reload** and run the diff again. A change in the moment between
+  this check and helmfile's own start is not noticed.
 - **Stop remaining** in a running job lets the current release finish and skips the rest.
 
 ## CRDs that Helm does not own

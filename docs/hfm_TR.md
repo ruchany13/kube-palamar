@@ -165,6 +165,10 @@ hfm'in sizin yerinize yaptığı birkaç şey:
   Cevap vermeyen bir cluster'daki kurulumlar, helmfile'ın bir dakikalık zaman aşımını beklemeden
   "cluster unreachable" hatasıyla hemen düşer; job'ın geri kalanı yine çalışır. Cluster durumu bunları
   *unreachable* olarak gösterir.
+- hfm, diff'in başında ve her release'in apply'ından hemen önce ortamı bir kez daha render eder. Release artık
+  sayfada görünen kube context'e ve namespace'e gitmiyorsa ya da ortam test'ken prod (veya tersi) olmuşsa komutu
+  çalıştırmaz: **Yeniden yükle**'ye basıp diff'i yeniden alın. Bu kontrol ile helmfile'ın başlaması arasındaki
+  kısa anda yapılan bir değişiklik fark edilmez.
 - Çalışan bir job'da **Kalanları durdur**, o anki release'in bitmesini bekler ve kalanları atlar.
 
 ## Helm'e ait olmayan CRD'ler
