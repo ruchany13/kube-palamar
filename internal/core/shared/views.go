@@ -4,6 +4,7 @@ import (
 	"os"
 
 	"github.com/ruchany13/kube-palamar/internal/core/config"
+	"github.com/ruchany13/kube-palamar/internal/core/eso"
 )
 
 // Each tool sees its part of the shared file as a view, and its Settings page writes the view back.
@@ -20,12 +21,16 @@ type KVMApp struct {
 	Envs []AppVault
 }
 
-// KVMView is kvm's part: apps (product -> env -> vault), production guards and kube contexts.
+// KVMView is kvm's part: apps (product -> env -> vault), production guards, kube contexts and the naming.
 type KVMView struct {
 	Apps          []KVMApp
 	ProdVaults    []string
 	NonProdVaults []string
 	KubeContexts  map[string]string
+	Naming        *eso.Naming // nil: no section; ApplyKVM then leaves the file's alone
+	Features      Features    // the same for what is nil in it
+	// ProdEnvs names the production environment of a vault (shop/prod). kvm only reads it: pgp uses the flag too.
+	ProdEnvs map[string]string
 }
 
 // envContexts maps a vault to the kube context of its environments when they agree on exactly one.
@@ -52,22 +57,24 @@ func (c Config) envContexts() map[string]string {
 	return out
 }
 
-func (c Config) prodEnvVaults() []string {
-	var out []string
+// prodEnvs maps the vaults of production environments to the first such environment; vaults is in file order.
+func (c Config) prodEnvs() (vaults []string, envs map[string]string) {
+	envs = map[string]string{}
 	for _, p := range c.Products {
 		for _, e := range p.Envs {
-			if e.Prod && e.Vault != "" && !contains(out, e.Vault) {
-				out = append(out, e.Vault)
+			if e.Prod && e.Vault != "" && envs[e.Vault] == "" {
+				vaults, envs[e.Vault] = append(vaults, e.Vault), p.Name+"/"+e.Name
 			}
 		}
 	}
-	return out
+	return vaults, envs
 }
 
 // KVM derives kvm's settings: vaults of prod environments are production vaults, and a vault whose
 // environments name one kube context gets it (a vault read from several is left to kvm's discovery).
 func (c Config) KVM() KVMView {
-	v := KVMView{ProdVaults: append([]string{}, c.Keyvault.ProdVaults...), KubeContexts: c.envContexts()}
+	v := KVMView{ProdVaults: append([]string{}, c.Keyvault.ProdVaults...), KubeContexts: c.envContexts(),
+		Naming: c.Naming.Clone(), Features: c.Keyvault.Features.Clone()}
 	for _, p := range c.Products {
 		app := KVMApp{Name: p.Name}
 		for _, e := range p.Envs {
@@ -79,7 +86,9 @@ func (c Config) KVM() KVMView {
 			v.Apps = append(v.Apps, app)
 		}
 	}
-	for _, vault := range c.prodEnvVaults() {
+	vaults, envs := c.prodEnvs()
+	v.ProdEnvs = envs
+	for _, vault := range vaults {
 		if !contains(v.ProdVaults, vault) {
 			v.ProdVaults = append(v.ProdVaults, vault)
 		}
@@ -95,10 +104,14 @@ func (c Config) KVM() KVMView {
 	return v
 }
 
-// ApplyKVM writes kvm's settings back: env vaults are set or cleared, prod flags and kube contexts that
-// kvm's page removed are cleared on the environments, and only what the environments do not already
+// ApplyKVM writes kvm's settings back: env vaults are set or cleared, kube contexts that kvm's page removed are
+// cleared on the environments (their prod flags never are), and only what the environments do not already
 // say is kept in the keyvault section. Other fields (namespace, postgres) are left alone.
 func (c *Config) ApplyKVM(v KVMView) {
+	if v.Naming != nil {
+		c.Naming = v.Naming.Clone()
+	}
+	c.Keyvault.Features = v.Features.Or(c.Keyvault.Features)
 	want := map[string]map[string]string{}
 	for _, a := range v.Apps {
 		want[a.Name] = map[string]string{}
@@ -144,9 +157,6 @@ func (c *Config) ApplyKVM(v KVMView) {
 	for i := range c.Products {
 		for j := range c.Products[i].Envs {
 			e := &c.Products[i].Envs[j]
-			if e.Prod && e.Vault != "" && !contains(v.ProdVaults, e.Vault) {
-				e.Prod = false
-			}
 			if ctx, ok := derivedCtx[e.Vault]; ok && e.KubeContext == ctx {
 				if _, kept := v.KubeContexts[e.Vault]; !kept {
 					e.KubeContext = ""
@@ -154,7 +164,7 @@ func (c *Config) ApplyKVM(v KVMView) {
 			}
 		}
 	}
-	envProd := c.prodEnvVaults()
+	envProd, _ := c.prodEnvs()
 	c.Keyvault.ProdVaults = nil
 	for _, vault := range v.ProdVaults {
 		if !contains(envProd, vault) {
@@ -177,12 +187,14 @@ func (c *Config) ApplyKVM(v KVMView) {
 type PGPView struct {
 	PGP
 	Products Products `json:"products"`
+	// Naming is how the secret names are read and built; pgp does not edit it, so ApplyPGP leaves the file's.
+	Naming *eso.Naming `json:"-"`
 }
 
 // PGPView returns pgp's part of the file.
 func (c Config) PGPView() PGPView {
 	cc := Clone(c)
-	v := PGPView{PGP: cc.PGP, Products: Products{}}
+	v := PGPView{PGP: cc.PGP, Products: Products{}, Naming: cc.Naming}
 	for _, p := range cc.Products {
 		np := Product{Name: p.Name, PGP: p.PGP, Envs: Envs{}}
 		for _, e := range p.Envs {
@@ -194,7 +206,7 @@ func (c Config) PGPView() PGPView {
 }
 
 // Config is the view as a file of its own (pgp.yaml without the shared file).
-func (v PGPView) Config() Config { return Config{PGP: v.PGP, Products: v.Products} }
+func (v PGPView) Config() Config { return Config{PGP: v.PGP, Products: v.Products, Naming: v.Naming} }
 
 // ApplyPGP writes pgp's part back. Vault and prod of the listed environments are set (they are shared
 // with kvm); environments and products left out lose only their PostgreSQL servers and services.
@@ -249,5 +261,6 @@ func ImportLegacy(path string) (Config, bool, error) {
 		return Config{}, true, invalid("%v", err)
 	}
 	c.Port, c.Hosts = 0, nil
+	c.Keyvault.Features = c.Keyvault.Features.Or(Features{UseNaming: Bool(true)}) // those tools had nothing else
 	return c, found, nil
 }

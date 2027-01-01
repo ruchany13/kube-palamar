@@ -9,6 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/ruchany13/kube-palamar/internal/core/config"
+	"github.com/ruchany13/kube-palamar/internal/core/eso"
 )
 
 // Files written before pgp had servers kept a PostgreSQL server inside each environment and one product's
@@ -122,17 +123,19 @@ func isLegacy(n *yaml.Node) bool {
 // UnmarshalYAML reads palamar.yaml, upgrading the old layout.
 func (c *Config) UnmarshalYAML(n *yaml.Node) error {
 	type plain Config
+	defer func() { c.Naming = EarlierNaming(c.Naming, c.Keyvault.Features) }()
 	if !isLegacy(n) {
 		return n.Decode((*plain)(c))
 	}
 	var old struct {
-		Port     int       `yaml:"port"`
-		Hosts    []string  `yaml:"hosts"`
-		Tools    []string  `yaml:"tools"`
-		Products yaml.Node `yaml:"products"`
-		Keyvault Keyvault  `yaml:"keyvault"`
-		Helmfile Helmfile  `yaml:"helmfile"`
-		PGP      legacyPGP `yaml:"pgp"`
+		Port     int         `yaml:"port"`
+		Hosts    []string    `yaml:"hosts"`
+		Tools    []string    `yaml:"tools"`
+		Products yaml.Node   `yaml:"products"`
+		Naming   *eso.Naming `yaml:"naming"`
+		Keyvault Keyvault    `yaml:"keyvault"`
+		Helmfile Helmfile    `yaml:"helmfile"`
+		PGP      legacyPGP   `yaml:"pgp"`
 	}
 	if err := n.Decode(&old); err != nil {
 		return err
@@ -149,6 +152,7 @@ func (c *Config) UnmarshalYAML(n *yaml.Node) error {
 		return err
 	}
 	up.Port, up.Hosts, up.Tools, up.Keyvault, up.Helmfile = old.Port, old.Hosts, old.Tools, old.Keyvault, old.Helmfile
+	up.Naming = old.Naming
 	*c = up
 	return nil
 }

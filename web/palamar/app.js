@@ -91,7 +91,10 @@ async function loadSettings() {
 }
 
 function setDraft(c, why) {
-  S.draft = normalize(c);
+  // An import keeps the naming settings in use.
+  const kv = S.set?.exists ? S.draft?.keyvault || {} : {}; // and what kvm shows
+  const keep = Object.fromEntries(["use_naming", "external_secrets", "show_filters", "filters"].filter((k) => kv[k] != null).map((k) => [k, kv[k]]));
+  S.draft = normalize({ ...c, naming: (S.set?.exists && S.draft?.naming) || c.naming, keyvault: { ...(c.keyvault || {}), ...keep } });
   S.dirty = true;
   drawSettings();
   if (why) toast(why);
@@ -144,6 +147,9 @@ function summary(c) {
   if ((kv.non_prod_vaults || []).length) extra.push(T`non-production vaults: ${kv.non_prod_vaults.join(", ")}`);
   const ctx = Object.keys(kv.kube_contexts || {});
   if (ctx.length) extra.push(T`kube context overrides: ${ctx.length}`);
+  if ((kv.filters || []).length) extra.push(T`filters: ${kv.filters.length}`);
+  if (kv.use_naming === false) extra.push(T("apps and environments are off"));
+  if (c.naming?.template || c.naming?.regex || c.naming?.shared_scope) extra.push(T("secret names of your own (naming)"));
   const pg = c.pgp || {};
   const services = c.products.reduce((n, p) => n + ((p.pgp && p.pgp.services) || []).length, 0);
   const pgLine = (pg.servers || []).length || services
@@ -259,6 +265,8 @@ function seedSummary(c) {
   const out = [];
   const products = c.products || [];
   if (products.length) out.push(T`${products.length} product(s): ` + products.map((p) => `${p.name} (${(p.environments || []).map((e) => e.name).join(", ")})`).join("; "));
+  const kv = c.keyvault || {}, marked = [...(kv.prod_vaults || []), ...(kv.non_prod_vaults || [])].length;
+  if (marked) out.push(T`kvm: ${marked} vaults marked as test or production`);
   if (c.helmfile && c.helmfile.file) out.push("Helmfile: " + c.helmfile.file);
   if (c.pgp && c.pgp.product) out.push(T`pgp: product ${c.pgp.product}, Key Vault ${c.pgp.key_vault ? "on" : "off"}`);
   return out;

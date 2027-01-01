@@ -64,6 +64,7 @@ func (set Settings) routes(mux *http.ServeMux, known []string) {
 		if err := checkTools(body.Config.Tools, known); err != nil {
 			return nil, err
 		}
+		body.Config.Keyvault.ProdConfirmation = nil // kvm's own page asks for this, with its warning; the file's stays
 		// hfm's own page asks for these, with its warnings; here they stay as the file has them.
 		cur, _ := set.Store.Get()
 		h := cur.Helmfile.Clone()

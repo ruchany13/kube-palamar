@@ -17,10 +17,10 @@ görün. `diff` ve `apply`'ı tek bir release için ya da birden fazlası için 
 canlı izleyin. Cluster'da gerçekte kurulu olanı helmfile'ın istediğiyle yan yana gösterir, böylece drift
 hemen göze çarpar. Yeni chart versiyonlarını bulur ve onay verdiğinizde helmfile'ınıza yazar.
 
-**kvm (Key Vault Manager).** External Secrets Operator isim kuralına uyan Azure Key Vault secret'ları için
-daha rahat bir pencere. Arama, ekleme, güncelleme, disable, silme, geri alma ve purge; tek tek ya da toplu.
-Hangi secret'ın test, stage ve prod'da olduğunu karşılaştırır, bir secret'ı okuyan ExternalSecret'ları
-bulup hemen senkronize olmaya zorlar.
+**kvm (Key Vault Manager).** Azure Key Vault için daha rahat bir arayüz: açın, bir vault seçin, secret'larınızı tek tek ya
+da toplu olarak arayın, okuyun, düzenleyin. Secret adlarınızdan filtreler çıkarır, prod bir vault'u değiştirmeden önce sorar
+ve ortamları karşılaştırabilir. External Secrets Operator kullanıyorsanız bir secret'ı okuyan ExternalSecret'ları bulup
+hemen sync eder.
 
 **pgp (PG Provision Manager)** (isteğe bağlı, çok servisli ekipler için). Birden çok ürün ve sunucu üzerinde her servisin (hücre ya da
 tenant'lara bölünmüş servislerde her instance'ın) PostgreSQL rolünü ve veritabanını, sunucu başına izleme
@@ -242,7 +242,7 @@ pgp:
 Bir ortam için girdiğiniz vault, kvm'nin karşılaştırıp yazdığı ve pgp'nin bağlantı cümlelerini
 sakladığı yerdir. `prod: true` ikisinin de yazmadan önce onay istemesini sağlar. Dosyayı elle
 düzenlemeniz nadiren gerekir: **⚙ Shared settings** ürünleri, ortamları ve hfm'nin helmfile'ını; kvm'nin Settings
-sayfası prod listelerini ve kube context'leri; pgp'nin Settings sayfası PostgreSQL sunucularını ve servis
+sayfası hangi vault'ların prod olduğunu ve filtreleri; pgp'nin Settings sayfası PostgreSQL sunucularını ve servis
 listesini düzenler. Hepsi aynı dosyaya yazar, öncekini `palamar.yaml.bak` olarak saklar ve arada başka
 biri dosyayı değiştirdiyse kaydetmeyi reddeder. kvm ve pgp değişikliği hemen görür, hfm ise **Reload**
 ile.
@@ -251,6 +251,10 @@ Arayüz İngilizce ve Türkçedir. İngilizce açılır; **⚙ Shared settings**
 seçebilirsiniz. Seçim bütün araçlara birden uygulanır ve tarayıcıda hatırlanır. Loglar, komut satırı ve Azure, Helm ya
 da kubectl'in kendi mesajları İngilizce kalır. Tek başına çalışan bir araçta seçim, aracın üst çubuğundadır. Bu
 sayfadaki düğme adları İngilizce arayüzdekilerdir; araçların Türkçe rehberleri Türkçe adları kullanır.
+
+`naming:` Key Vault secret'larının adı `<app>-<env>--<scope>--<key>` biçiminde olmayan ekipler içindir: adların
+şablonunu, ortak scope'u ve altyapı secret'larının ön eklerini belirler. Yazılmazsa hiçbir şey değişmez;
+[kvm rehberine](docs/kvm_TR.md#kendi-adlarınız) bakın.
 
 `tools:` palamar'ın gösterdiği araçları listeler; yoksa hepsi açıktır. Yalnızca pgp, ayarı
 varsa açık gelir; **⚙ Shared settings** sayfasındaki **Tools** bölümünden açabilirsiniz. Kapalı bir araç başlatılmaz,
