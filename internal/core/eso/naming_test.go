@@ -63,7 +63,7 @@ func TestWithoutNamingNothingChanges(t *testing.T) {
 		}
 		all, names = append(all, next...), next
 	}
-	all = append(all, "shop-test--api---x", "shop-test--api--x-", "platform-test--api--Key", "shop-test--billing-api--A--B--C", "platform--otel--postgres--test--password", "platform---x--y", "shop_test--api--Key", "shop-test--api--A.B")
+	all = append(all, "shop-test--api---x", "shop-test--api--x-", "platform-test--api--Key", "shop-test--billing-api--A--B--C", "platform--otel--A--B--C", "platform---x--y", "shop_test--api--Key", "shop-test--api--A.B")
 	for doc, n := range map[string]*Naming{"no section": nil, "empty section": parse(t, "naming: {}"), "empty value": parse(t, "naming:"),
 		"defaults written out": parse(t, `naming:
   template: "{app}-{env}--{scope}--{key}"
