@@ -35,32 +35,43 @@ test("the language is changed in the settings, for every tool", async ({ page })
   await expect(page.locator("#to-report")).toHaveText("Report");
 });
 
+// Saves the rule on the Shared settings page and loads it in hfm; envs are the test environments it gives.
+async function saveTestRule(page, { key = "", values = "", names = "" }, envs) {
+  const fields = [[page.getByLabel("Test environments: value"), key], [page.getByLabel("is one of"), values],
+    [page.getByLabel("or the environment is"), names]];
+  await page.goto("/#settings");
+  for (const [field, text] of fields) await field.fill(text);
+  await page.getByRole("button", { name: /^(Save|Create palamar.yaml)$/ }).click();
+  await expect(page.locator("#toasts")).toContainText("Saved");
+  await page.reload();
+  for (const [field, text] of fields) await expect(field).toHaveValue(text);
+  await page.goto("/hfm/");
+  await page.getByRole("button", { name: "Reload" }).click();
+  await expect.poll(async () => (await (await page.request.get("/hfm/api/state", { headers: { "X-HFM": "1" } })).json())
+    .envs.filter((e) => !e.prod).map((e) => e.name)).toEqual(envs);
+}
+
 test("the settings say which environments are test ones", async ({ page }) => {
-  const open = async () => {
+  await saveTestRule(page, { key: "cluster", values: "demo-dr, demo-none", names: "stage" }, ["stage", "dr"]);
+  await saveTestRule(page, {}, ["test", "stage"]);
+});
+
+test("a cluster with test and production environments marks each environment", async ({ page }) => {
+  const card = (cluster) => page.locator("#action-panel .env-card", { hasText: cluster });
+  const row = (cluster, env) => card(cluster).locator(".env-opt", { has: page.getByText(env, { exact: true }) });
+  const select = async () => {
     await page.goto("/hfm/");
-    await page.getByRole("button", { name: "Reload" }).click();
-    await expect.poll(async () => (await (await page.request.get("/hfm/api/state", { headers: { "X-HFM": "1" } })).json())
-      .envs.filter((e) => !e.prod).map((e) => e.name)).toEqual(expected);
+    await page.locator("#rows tr", { has: page.getByText("shop-api", { exact: true }) }).locator("input[type=checkbox]").check();
   };
-  const fields = { key: page.getByLabel("Test environments: value"), values: page.getByLabel("is one of"), envs: page.getByLabel("or the environment is") };
-  const save = async (key, values, envs) => {
-    await page.goto("/#settings");
-    await fields.key.fill(key);
-    await fields.values.fill(values);
-    await fields.envs.fill(envs);
-    await page.getByRole("button", { name: /^(Save|Create palamar.yaml)$/ }).click();
-    await expect(page.locator("#toasts")).toContainText("Saved");
-    await page.reload();
-    await expect(fields.key).toHaveValue(key);
-    await expect(fields.values).toHaveValue(values);
-    await expect(fields.envs).toHaveValue(envs);
-  };
-  let expected = ["test", "stage"];
-  await open();
-  await save("cluster", "demo-dr, demo-none", "stage");
-  expected = ["stage", "dr"];
-  await open();
-  await save("", "", "");
-  expected = ["test", "stage"];
-  await open();
+  await saveTestRule(page, { key: "cluster", values: "demo-dr", names: "stage" }, ["stage", "dr"]);
+  await select();
+  await expect(card("demo-test").locator(".env-card-head")).not.toContainText("PROD");
+  await expect(row("demo-test", "test")).toContainText("PROD");
+  await expect(row("demo-test", "stage")).not.toContainText("PROD");
+  await expect(card("demo-prod").locator(".env-card-head")).toContainText("PROD");
+  await expect(row("demo-prod", "prod")).not.toContainText("PROD");
+
+  await saveTestRule(page, {}, ["test", "stage"]);
+  await select();
+  await expect(card("demo-test")).not.toContainText("PROD");
 });

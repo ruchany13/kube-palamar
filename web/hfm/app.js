@@ -306,15 +306,17 @@ function renderActionPanel() {
       h("span", { class: "muted" }, T("· choose target environments")), h("div", { class: "spacer" }),
       h("button", { class: "btn ghost sm", onclick: () => { S.sel.clear(); renderReleases(); } }, T("Clear selection"))),
     h("div", { class: "env-picker" }, Object.entries(byCluster).map(([cluster, envs]) => {
-      const isProd = envs.some((e) => e.prod);
+      // A cluster can have both kinds: then each production environment carries the mark, not the card.
+      const isProd = envs.every((e) => e.prod);
       return h("div", { class: "env-card" + (isProd ? " prod" : "") },
         h("div", { class: "env-card-head" }, h("span", {}, cluster), isProd ? badge("PROD", "prod") : null),
         envs.map((e) => {
           const n = defs.filter((d) => d.targets[e.name]?.installed).length;
-          return h("label", { class: "env-opt" + (S.envs.has(e.name) ? " on" : "") },
+          return h("label", { class: "env-opt" + (e.prod ? " prod" : "") + (S.envs.has(e.name) ? " on" : "") },
             h("input", { type: "checkbox", checked: S.envs.has(e.name),
               onchange: (ev) => { ev.target.checked ? S.envs.add(e.name) : S.envs.delete(e.name); renderActionPanel(); } }),
             h("span", { class: "mono" }, e.name),
+            e.prod && !isProd ? badge("PROD", "prod") : null,
             stale.has(e.name) ? h("span", { class: "warn-text", title: T("Has out-of-sync installations") }, "⚠") : null,
             defs.length > 1 ? h("span", { class: "muted small" }, `${n}/${defs.length}`) : null);
         }));
