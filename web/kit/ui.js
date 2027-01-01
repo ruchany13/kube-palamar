@@ -21,6 +21,9 @@ const present = (kids) => kids.flat(Infinity).filter((k) => k !== null && k !== 
 /** replaceChildren that leaves out the null and false of conditional children. */
 const fill = (el, ...kids) => el.replaceChildren(...present(kids));
 
+/** The one mark of production, next to the name it is about. */
+const prodBadge = () => h("span", { class: "badge prod" }, T("Prod"));
+
 /** Gives an element that only listens to clicks a place in the tab order, and Enter and Space. */
 function pressable(el) {
   el.tabIndex = 0;

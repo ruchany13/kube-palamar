@@ -8,7 +8,8 @@ How palamar's pages look and speak. Every tool follows it, and so does every new
 
 - **Nothing to learn.** Someone who has never read the guides can use a page. It finds out what it can, asks one plain
   question where the answer is needed, and starts with the safe choice.
-- **Production stands out.** Red is for production and for errors. What was not chosen counts as production.
+- **Production is marked, quietly.** One small badge next to the name, never shouted. What was not chosen counts as
+  production.
 - **Quiet otherwise.** Dark, dense, thin lines, one accent color. No shadows except under a menu, no decoration.
 
 ## Values
@@ -20,7 +21,7 @@ Use the variables, never a number or a color of your own.
 | Surfaces | `--bg`, on it `--panel`, on that `--panel2`; `--bg-deep` for the top bar and logs; `--line`, `--line-soft` between rows |
 | Text | `--text`, `--muted` for what explains |
 | Accent | `--accent` for links, borders and the focus ring; `--accent-fill` under white text; `--accent-soft` for what is selected |
-| Meaning | `--danger`, `--warn`, `--ok`, each with `-text`; `-soft` is the surface of a message; `--danger-fill` and `--test-fill` go under white text |
+| Meaning | `--danger`, `--warn`, `--ok`, each with `-text`; `-soft` is the surface of a message; `--danger-fill` goes under white text |
 | Kinds | `--kind-1` to `--kind-3` for things that are neither good nor bad |
 | Charts | `--chart`, `--chart-more`, `--chart-less` |
 | Text size | `--fs-xs` 11 in badges, `--fs-sm` 12 for explanations and code, `--fs-md` 13 for everything, `--fs-lg` 15 for a section, `--fs-xl` 17 for a page, `--fs-2xl` 22 for a big number or the title of a report |
@@ -42,9 +43,9 @@ contrast of 4.5.
 | Picking one of a few values | `seg`; Test or Prod is a `seg` with `test` and `prod` |
 | Narrowing a list | `chip`; `check` for yes or no |
 | A setting | `field`: label, input, one sentence that explains |
-| A state | `badge` with `ok`, `warn`, `err` or `run`; `k1` to `k3` for kinds; `test` and `prod` for an environment |
-| "This changes production" | `prod-banner` in red, in the bar, the dialog or the row it is about |
-| The protection of production is off | `unprotected`, across the page, on every view, with the button that turns it on |
+| A state | `badge` with `ok`, `warn`, `err` or `run`; `k1` to `k3` for kinds; a name of an environment in `test` or `prod` |
+| Production | `prodBadge()`, next to the name of the vault, cluster, environment or diff it is about, in dialogs too |
+| The protection of production is off | `unprotected`, one thin line on every view, with the button that turns it on |
 | Things that belong together | `card`; a card in a card is darker; `card ask` is a question to the user |
 | A row that opens | `<details class="card">` |
 | Many of the same | `grid`; a picked row is `sel`, the open one `open`, less important columns are `opt` |
@@ -84,6 +85,9 @@ on the shared settings page and is shown only while those tools are on.
 
 - add a color, a text size, a corner or a second accent color;
 - use red for anything but production, errors and deleting;
+- fill a surface with red, except the button that deletes or changes production in the last step;
+- write a label in capitals, except a word the user has to type;
+- say the same thing twice on one screen: not in the bar and in the title, not with a badge and in a sentence;
 - treat what is unknown or not chosen as a test environment;
 - say something with color alone: a badge has a word in it;
 - load fonts, scripts or styles from elsewhere, add a framework or a build step, or loosen the Content-Security-Policy.

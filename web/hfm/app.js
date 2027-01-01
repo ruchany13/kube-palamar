@@ -31,7 +31,7 @@ function modal(build, cls = "") {
   return new Promise((resolve) => {
     $("modal").className = "modal" + (cls ? " " + cls : "");
     const close = (v) => { $("modal-bg").hidden = true; $("modal").replaceChildren(); $("modal").className = "modal"; resolve(v); };
-    $("modal").replaceChildren(...build(close).filter((x) => x !== null && x !== undefined && x !== false));
+    fill($("modal"), build(close));
     $("modal-bg").hidden = false;
   });
 }
@@ -144,7 +144,7 @@ function renderProtection() {
   const box = $("unprotected");
   box.hidden = S.state.prod_confirmation;
   box.replaceChildren(...(box.hidden ? [] : [
-    h("span", {}, h("strong", {}, T("⚠ Production is not protected.")), " ", T("An apply changes production without asking for PROD.")),
+    h("span", {}, T("⚠ Production is not protected.")),
     h("button", { class: "btn sm", onclick: () => setProtection(true) }, T("Turn protection on"))]));
 }
 
@@ -154,7 +154,7 @@ async function setProtection(on) {
     if (on) S.state = await api("/api/state");
     S.state = await api("/api/prod-confirmation", { method: "PUT", body: { sha: S.state.settings.sha, on }, headers: on ? {} : { "X-HFM-Confirm": "OFF" } });
     renderState();
-    toast(on ? T("Protection is on: a production apply asks for PROD.") : T("Protection is off."));
+    if (on) toast(T("Protection is on: a production apply asks for PROD.")); // off: the bar says so
   } catch (e) { toast(e.message, true); loadState(); }
 }
 
@@ -387,19 +387,19 @@ function renderActionPanel() {
       h("b", {}, T`${S.sel.size} release${S.sel.size > 1 ? "s" : ""} selected`),
       h("span", { class: "muted" }, T("· choose target environments")), h("div", { class: "spacer" }),
       h("button", { class: "btn ghost sm", onclick: () => { S.sel.clear(); renderReleases(); } }, T("Clear selection"))),
-    h("p", { class: "muted small env-help" }, T("Each box is a kube context from your kubeconfig, that is, one Kubernetes cluster. The rows in it are the Helmfile environments installed on that cluster; an environment that uses several has a box naming all of them. PROD marks production: an apply there asks you to type PROD.")),
+    h("p", { class: "muted small env-help" }, T("Each box is a kube context from your kubeconfig, that is, one Kubernetes cluster. The rows in it are the Helmfile environments installed on that cluster; an environment that uses several has a box naming all of them. Before an apply to production hfm asks you to type PROD.")),
     h("div", { class: "env-picker" }, byContexts(avail).map((envs) => {
       // A cluster can have both kinds: then each production environment carries the mark, not the card.
       const isProd = envs.every((e) => e.prod);
-      return h("div", { class: "card env-card" + (isProd ? " prod" : "") },
-        h("div", { class: "env-card-head" }, contextHead(envs[0].contexts), isProd ? badge("PROD", "prod") : null),
+      return h("div", { class: "card env-card" },
+        h("div", { class: "env-card-head" }, contextHead(envs[0].contexts), isProd ? prodBadge() : null),
         envs.map((e) => {
           const n = defs.filter((d) => d.targets[e.name]?.installed).length;
-          return h("label", { class: "env-opt" + (e.prod ? " prod" : "") + (S.envs.has(e.name) ? " on" : "") },
+          return h("label", { class: "env-opt" + (S.envs.has(e.name) ? " on" : "") },
             h("input", { type: "checkbox", checked: S.envs.has(e.name),
               onchange: (ev) => { ev.target.checked ? S.envs.add(e.name) : S.envs.delete(e.name); renderActionPanel(); } }),
             h("span", { class: "mono" }, e.name),
-            e.prod && !isProd ? badge("PROD", "prod") : null,
+            e.prod && !isProd ? prodBadge() : null,
             stale.has(e.name) ? h("span", { class: "warn-text", title: T("Has out-of-sync installations") }, "⚠") : null,
             defs.length > 1 ? h("span", { class: "muted small" }, `${n}/${defs.length}`) : null);
         }));
@@ -415,7 +415,7 @@ function renderActionPanel() {
       t.list.length ? h("span", {}, h("b", {}, T`${t.list.length} target${t.list.length > 1 ? "s" : ""}`),
         h("span", { class: "muted" }, T` → ${t.installs} installation${t.installs > 1 ? "s" : ""}`))
         : h("span", { class: "muted" }, T("No environment selected")),
-      prod ? h("span", { class: "prod-banner sm" }, "PROD") : null,
+      prod ? prodBadge() : null,
       h("button", { class: "btn", disabled: !t.list.length, onclick: () => startDiff("diff") }, T("Diff")),
       h("button", { class: "btn primary", disabled: !t.list.length, onclick: () => startDiff("apply") }, T("Diff → Apply"))));
 }
@@ -665,7 +665,7 @@ function renderDiffJob(job, running) {
           onclick: (ev) => { ev.stopPropagation(); toggleGroup(job, g, ev.target.checked); } }),
         h("span", { class: "caret" }, open ? "▾" : "▸"), h("b", { class: "name" }, g.label), statusBadge(g.status),
         g.kind === "crds" ? h("span", { title: T("kubectl --server-side, from crds.yaml; applied before the releases") }, badge("CRD · kubectl")) : null,
-        groupProd(g) ? h("span", { class: "prod-banner sm" }, "PROD") : null,
+        groupProd(g) ? prodBadge() : null,
         conflict ? badge(T("installation has differing diffs"), "warn") : null,
         h("span", { class: "mono small" }, summaryText(g.summary)), h("div", { class: "spacer" }),
         g.envs.map(envChip), g.envs.length > 1 ? h("span", { class: "muted small" }, T("same diff")) : null),
@@ -696,9 +696,8 @@ async function confirmApply(job, selected) {
     return [h("h3", {}, T("Confirm apply")),
       h("p", { class: "muted" }, T`${count} installation(s) will be applied sequentially (envs sharing the same diff run once per installation). On error, the rest are skipped; installations on an unreachable cluster fail first and the others still run.`),
       h("div", { class: "box" }, selected.map((g) => h("div", {}, `${g.label} [${g.envs.join(", ")}] ${summaryText(g.summary)} → ${g.targets.join(" · ")}`,
-        groupProd(g) ? " · PROD" : ""))),
-      prod ? h("div", { class: "note err" }, ask ? T("Includes PROD installations. Type PROD to confirm.") : T("This changes production. Protection is off, so nothing else is asked.")) : null,
-      ask ? input : null,
+        groupProd(g) ? [" ", prodBadge()] : null))),
+      ask ? [h("label", { class: "f" }, T("To change production, type "), h("b", { class: "mono" }, "PROD")), input] : null,
       h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(false) }, T("Cancel")), go)];
   });
   if (!ok) return;

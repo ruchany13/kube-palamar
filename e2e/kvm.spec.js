@@ -50,11 +50,9 @@ test("a vault is production until it is marked as a test one", async ({ page }) 
   await expect(ask(page)).toContainText("Until you save, it counts as production.");
   await expect(ask(page).getByRole("radio", { name: "Test" })).toBeChecked(); // from the vault's name
   await expect(page.locator("#vault-mark")).toHaveText("Prod");
-  await expect(page.locator("#prod-banner")).toBeVisible();
   await ask(page).getByRole("button", { name: "Save" }).click();
   await expect(ask(page)).toBeHidden();
   await expect(page.locator("#vault-mark")).toHaveText("Test");
-  await expect(page.locator("#prod-banner")).toBeHidden();
   await openVault(page, "kv-demo-test-01");
   await expect(ask(page)).toBeHidden();
 
@@ -67,7 +65,7 @@ test("a vault is production until it is marked as a test one", async ({ page }) 
   // An environment that is production in palamar.yaml is not asked about.
   await page.locator("#sub-select").selectOption({ label: "demo-prod" });
   await page.locator("#vault-list li", { hasText: "kv-demo-prod-01" }).click();
-  await expect(page.locator("#prod-banner")).toBeVisible();
+  await expect(page.locator("#vault-mark")).toHaveText("Prod");
   await expect(ask(page)).toBeHidden();
 
   await openSettings(page);
@@ -144,12 +142,13 @@ test("a production vault asks for its name", async ({ page }) => {
   await page.goto("/kvm/");
   await page.locator("#sub-select").selectOption({ label: "demo-prod" });
   await page.locator("#vault-list li", { hasText: "kv-demo-prod-01" }).click();
-  await expect(page.locator("#prod-banner")).toBeVisible();
+  await expect(page.locator("#vault-mark")).toHaveText("Prod");
   await openSecret(page, "worker--Queue");
   await page.locator("#drawer").getByRole("button", { name: "Disable" }).click();
   const modal = page.locator("#modal-root .modal");
   const ok = modal.locator(".actions button").last();
   await expect(ok).toBeDisabled();
+  await expect(modal.locator(".target")).toHaveText("kv-demo-prod-01Prod");
   await modal.locator("input").fill("kv-demo-prod-01");
   await ok.click();
   await expect(page.locator("#secret-table tbody tr")).toContainText("disabled");
@@ -172,7 +171,7 @@ test("the protection of production is turned off and on", async ({ page }) => {
   await expect(bar).toBeVisible();
   await openSecret(page, "worker--Queue");
   await page.locator("#drawer").getByRole("button", { name: /^(Enable|Disable)$/ }).click();
-  await expect(modal(page)).toContainText("Protection is off");
+  await expect(modal(page)).toContainText("kv-demo-prod-01Prod");
   await expect(modal(page).locator("input")).toHaveCount(0);
   await modal(page).getByRole("button", { name: "Cancel" }).click();
 

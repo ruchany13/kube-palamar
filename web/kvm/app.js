@@ -65,6 +65,9 @@ function modal(build) {
   });
 }
 
+/** The vault a dialog is about, under its title. */
+const target = (vault = S.vault.name, prod = isProd()) => h("div", { class: "row target" }, h("span", { class: "mono muted" }, vault), prod ? prodBadge() : null);
+
 /** Confirmation dialog. On prod vaults the vault name must be typed, unless the protection is off; always: even then. */
 function confirmDialog({ title, body, names = null, require = null, danger = false, okText = T("Confirm"), vaultName = null, prod = null, always = false }) {
   const prodVault = (prod === null ? isProd() : prod) && (always || S.state.prod_confirmation);
@@ -79,8 +82,7 @@ function confirmDialog({ title, body, names = null, require = null, danger = fal
     }
     add(box, 
       h("h3", {}, title),
-      prod !== false && isProd() ? h("div", { class: "note err" }, T`PROD vault: ${S.vault.name}`,
-        prodVault ? null : [" ", T("Protection is off, so nothing else is asked.")]) : null,
+      prod !== false ? target(vaultName || S.vault.name, prod ?? isProd()) : null,
       body ? h("div", {}, body) : null,
       names ? h("div", { class: "box" }, names.map((n) => h("div", {}, n))) : null,
       need ? h("label", { class: "f" }, T`Type to confirm: `, h("b", { class: "mono" }, need)) : null,
@@ -160,7 +162,6 @@ function showVault() {
   $("#btn-settings").classList.toggle("primary", S.settings);
   $("#empty-vault").hidden = !!S.vault || other;
   $("#vault-view").hidden = !S.vault || other;
-  $("#prod-banner").hidden = !isProd() || other;
   if (other) return;
   if (!S.vault) return;
   $("#vault-title").textContent = S.vault.name;
@@ -188,7 +189,7 @@ function renderMark() {
   pill.hidden = !m;
   box.hidden = !m || !(m.state === "new" || S.ask);
   if (!m) return;
-  pill.className = "mark " + (m.state === "test" ? "test" : "prod");
+  pill.className = "badge mark " + (m.state === "test" ? "test" : "prod");
   pill.textContent = m.state === "test" ? T("Test") : T("Prod");
   if (box.hidden) { box.replaceChildren(); return; }
   const value = S.markPick ?? (m.state === "new" ? m.suggest : m.state);
@@ -220,7 +221,7 @@ function renderProtection() {
   const box = $("#unprotected");
   box.hidden = S.state.prod_confirmation;
   box.replaceChildren();
-  if (!box.hidden) add(box, h("span", {}, h("strong", {}, T("⚠ Production is not protected.")), " ", T("kvm changes production vaults without asking for their name.")),
+  if (!box.hidden) add(box, h("span", {}, T("⚠ Production is not protected.")),
     h("button", { class: "btn sm", onclick: () => setProtection(true) }, T("Turn protection on")));
 }
 
@@ -229,7 +230,7 @@ async function setProtection(on) {
     S.state = await api("PUT", "/api/prod-confirmation", { on }, on ? {} : { confirm: "OFF" });
     if (S.settings) await refreshSettingsFile();
     showVault();
-    toast(on ? T("Protection is on.") : T("Protection is off."));
+    if (on) toast(T("Protection is on.")); // off: the bar says so
   } catch (e) { toast(e.message, true); }
 }
 
@@ -410,7 +411,7 @@ const eso = (text, without) => (S.state.external_secrets ? text : without);
 
 async function bulk(action) {
   const names = [...S.selected].sort();
-  const label = { delete: "DELETE", disable: T("Disable"), enable: T("Enable") }[action];
+  const label = { delete: T("Delete"), disable: T("Disable"), enable: T("Enable") }[action];
   const r = await confirmDialog({
     title: T`${names.length} secret: ${label}`,
     body: action === "delete"
@@ -586,7 +587,7 @@ async function newVersion(p) {
   const res = await modal((box, close) => {
     const ct = h("input", { type: "text", value: p.content_type || "", placeholder: T("(empty)") });
     add(box, h("h3", {}, T("New version")), h("div", { class: "mono" }, p.name),
-      isProd() ? h("div", { class: "note err" }, T`PROD vault: ${S.vault.name}`) : null,
+      target(),
       h("label", { class: "f" }, T("New value")), ...ed.el,
       h("label", { class: "f" }, "Content-Type"), ct,
       S.state.external_secrets ? h("div", { class: "note" }, T("Pods see the new value after the ESO sync and a rollout (deployments with the Reloader annotation restart automatically).")) : null,
@@ -747,7 +748,7 @@ async function newSecret() {
     fillScopes();
 
     add(box, h("h3", {}, T("New secret")),
-      isProd() ? h("div", { class: "note err" }, T`PROD vault: ${S.vault.name}`) : null,
+      target(),
       naming ? modeTabs : null, esoFields, rawFields, preview, notes,
       commonValue,
       h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(null) }, T("Cancel")),
@@ -805,10 +806,9 @@ async function newSecret() {
   for (const status of statuses.filter((x) => x.confirm)) {
     const names = targets.filter((t) => t.vault === status.vault).map((t) => t.name);
     const prodConfirmation = await confirmDialog({
-      title: T`PROD vault: ${status.vault}`,
-      body: T("Confirm the secrets to write to this vault."),
+      title: T("Write to this vault?"),
       names,
-      okText: T("Write to PROD"),
+      okText: T("Write"),
       danger: true,
       vaultName: status.vault,
       prod: true,
@@ -933,7 +933,7 @@ async function recover(name) {
 }
 
 async function purge(name) {
-  const r = await confirmDialog({ title: T`PURGE: ${name}`, danger: true, always: true, okText: T("Purge"), require: isProd() ? null : name,
+  const r = await confirmDialog({ title: T`Purge: ${name}`, danger: true, always: true, okText: T("Purge"), require: isProd() ? null : name,
     body: T("Purge cannot be undone. All versions are deleted permanently.") });
   if (!r) return;
   try {
@@ -1278,8 +1278,7 @@ function renderSettings() {
   const protection = S.state.prod_confirmation
     ? [h("span", { class: "muted" }, T("kvm asks for the vault's name before it changes a production vault.")),
       h("button", { class: "link", onclick: turnProtectionOff }, T("Turn it off…"))]
-    : [h("strong", { class: "err-text" }, T("⚠ Production is not protected.")),
-      h("button", { class: "btn sm", onclick: () => setProtection(true) }, T("Turn protection on"))];
+    : null; // the bar on top says so, and turns it on
 
   // ---- filters
   const filters = d.filters || [];

@@ -12,7 +12,7 @@
   --danger: #f4605c; --danger-fill: #d32f2f; --danger-soft: #2c1717; --danger-text: #ff8a80;
   --warn: #f0a020; --warn-soft: #2a2416; --warn-text: #f0d58a;
   --ok: #43a047; --ok-text: #7fd483;
-  --test-fill: #2e7d6b; --test-text: #6fd3b8;
+  --test-text: #6fd3b8;
   /* kinds of things that are neither good nor bad */
   --kind-1: #6fd3b8; --kind-2: #b0a6ff; --kind-3: #d7b19e;
   --chart: var(--accent); --chart-more: var(--warn); --chart-less: var(--ok);
@@ -72,8 +72,8 @@ body:has(> .topbar) { display: flex; flex-direction: column; }
 .chip { border: 1px solid var(--line); background: var(--panel); border-radius: var(--r-full); padding: var(--s1) var(--s4); cursor: pointer; }
 .chip:hover { border-color: var(--accent); }
 .chip.active { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); }
-.chip.prod { border-color: var(--danger); }
-.chip.prod.active { background: var(--danger-fill); }
+.chip .badge { margin-left: var(--s2); }
+.chip.active .badge { --c: var(--on-fill); }
 .chip .n { opacity: .8; margin-left: var(--s1); font-size: var(--fs-xs); }
 
 /* ---- choices: tabs switch the view, .seg picks a value (buttons or labels with a radio), .lang is the language ---- */
@@ -82,8 +82,8 @@ body:has(> .topbar) { display: flex; flex-direction: column; }
 .seg label { padding: var(--s1) var(--s4); }
 .tab:hover, .seg button:hover, .lang button:hover { color: var(--text); }
 .tab.active, .seg .active, .lang [aria-pressed=true] { background: var(--accent-soft); color: var(--text); }
-.seg .test.on { background: var(--test-fill); color: var(--on-fill); }
-.seg .prod.on { background: var(--danger-fill); color: var(--on-fill); }
+.seg .test.on { background: var(--panel2); color: var(--test-text); }
+.seg .prod.on { background: var(--danger-soft); color: var(--danger-text); }
 .seg input { position: absolute; opacity: 0; pointer-events: none; }
 /* Their frame cuts off what is outside, so the ring is inside, in the color of the text. */
 .tab:focus-visible, .seg button:focus-visible, .seg label:has(:focus-visible), .lang button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
@@ -110,10 +110,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent-fill); }
 .badge.run { --c: var(--accent-text); animation: pulse 1s infinite; }
 .badge.k1 { --c: var(--kind-1); } .badge.k2 { --c: var(--kind-2); } .badge.k3 { --c: var(--kind-3); }
 .badge.test { --c: var(--test-text); }
-.badge.prod { --c: var(--danger-text); border-color: var(--danger); }
-/* PROD in full red: on a page, a dialog or a row that changes production. */
-.prod-banner { width: fit-content; background: var(--danger-fill); color: var(--on-fill); padding: var(--s1) var(--s3); border-radius: var(--r-sm); font-weight: 600; }
-.prod-banner.sm { font-size: var(--fs-xs); padding: 1px var(--s2); }
+.badge.prod { --c: var(--danger-text); }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: var(--r-full); background: var(--muted); }
 .dot.ready { background: var(--ok); } .dot.loading { background: var(--warn); } .dot.error { background: var(--danger); }
 
@@ -151,7 +148,6 @@ details.card > summary { padding: var(--s3) 0; overflow-wrap: anywhere; }
 .pick-list [tabindex]:hover { background: var(--panel2); }
 .pick-list [tabindex]:focus-visible { outline-offset: -2px; }
 .pick-list .active { background: var(--accent-soft); }
-.pick-list .prod { border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
 /* Text from a command or a file: values, diffs, logs. */
 .box { margin: var(--s2) 0 0; padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r); background: var(--bg);
   font: var(--fs-sm)/1.45 var(--mono); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -163,10 +159,8 @@ details.card > summary { padding: var(--s3) 0; overflow-wrap: anywhere; }
 .note.err { background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 45%, transparent); color: var(--danger-text); }
 .note.info { background: var(--panel); border-color: var(--line); color: var(--text); }
 /* The protection of production is off. Above everything, on every view. */
-.unprotected { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--s4); flex-wrap: wrap;
-  padding: var(--s3) var(--s5); background: var(--danger-fill); color: var(--on-fill); }
-.unprotected .btn { background: var(--text); border-color: var(--text); color: var(--bg); font-weight: 600; }
-.unprotected :focus-visible { outline-color: var(--on-fill); }
+.unprotected { display: flex; flex: none; align-items: center; gap: var(--s4); padding: var(--s1) var(--s5);
+  background: var(--danger-soft); color: var(--danger-text); font-size: var(--fs-sm); }
 /* What to do with the selected rows; stays in view. */
 .bulk-bar { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; position: sticky; top: 0; z-index: 2; margin-bottom: var(--s3);
   padding: var(--s3) var(--s4); background: var(--accent-soft); border: 1px solid var(--accent); border-radius: var(--r-lg); }
@@ -174,7 +168,6 @@ details.card > summary { padding: var(--s3) 0; overflow-wrap: anywhere; }
 .modal { width: 600px; max-width: 94vw; max-height: 90vh; overflow: auto; padding: var(--s5); background: var(--panel);
   border: 1px solid var(--line); border-radius: var(--r-lg); }
 .modal.wide { width: 1100px; }
-.modal.prod { border-color: var(--danger); }
 .modal h3 { margin: 0 0 var(--s3); }
 .modal :is(input:not([type=checkbox], [type=radio]), textarea, select) { width: 100%; }
 .modal textarea { min-height: 110px; font-family: var(--mono); resize: vertical; }
