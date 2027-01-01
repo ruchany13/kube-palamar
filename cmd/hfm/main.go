@@ -26,10 +26,13 @@ func main() {
 		Flags: func(fs *flag.FlagSet) {
 			fs.StringVar(&tool.File, "file", "", "helmfile.yaml(.gotmpl) (default: HFM_FILE, settings file, working directory)")
 			fs.StringVar(&tool.File, "f", "", "short for --file")
-			fs.IntVar(&tool.Concurrency, "concurrency", tool.Concurrency, "parallel helmfile diffs (applies run one at a time)")
+			fs.IntVar(&tool.Concurrency, "concurrency", 0, "parallel helmfile diffs, applies run one at a time (default: settings file, 8)")
 		},
 		ServeArgs: func() []string {
-			args := []string{"--concurrency", strconv.Itoa(tool.Concurrency)}
+			var args []string
+			if tool.Concurrency != 0 { // otherwise the background server follows the settings
+				args = append(args, "--concurrency", strconv.Itoa(tool.Concurrency))
+			}
 			// The background server runs in the home directory: pass a file found here as an absolute path.
 			if path, explicit, err := tool.HelmfilePath(); err == nil && explicit {
 				args = append(args, "--file", path)

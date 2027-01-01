@@ -167,16 +167,13 @@ func (j *Job) setError(msg string) { j.Error = sptr(msg) }
 type JobManager struct {
 	state       *HelmfileState
 	runner      run.Runner
-	concurrency int
+	concurrency func() int // asked when a job starts, so a changed setting applies to the next one
 	mu          sync.Mutex
 	order       []string
 	jobs        map[string]*Job
 }
 
-func NewJobManager(state *HelmfileState, r run.Runner, concurrency int) *JobManager {
-	if concurrency < 1 {
-		concurrency = 1
-	}
+func NewJobManager(state *HelmfileState, r run.Runner, concurrency func() int) *JobManager {
 	return &JobManager{state: state, runner: r, concurrency: concurrency, jobs: map[string]*Job{}}
 }
 
@@ -366,7 +363,7 @@ func (m *JobManager) StartDiff(targets []Target, intent string) (*Job, error) {
 		if err != nil {
 			return nil, err
 		}
-		runs = append(runs, newRun(rel, sel, snap.Definitions[t.Index].Label, m.state.IsProdEnv(t.Env, snap.Envs[t.Env])))
+		runs = append(runs, newRun(rel, sel, snap.Definitions[t.Index].Label, snap.IsProd(t.Env)))
 	}
 	if len(runs) == 0 {
 		return nil, badRequest("No targets selected.")
@@ -459,14 +456,27 @@ func deref(s *string) string {
 	return *s
 }
 
+// IsProdApply: the diff saw a production environment, or a Reload since then made one of it.
 func (m *JobManager) IsProdApply(diffJobID string, runIDs []string) (bool, error) {
-	plan, _, err := m.applyPlan(diffJobID, runIDs)
+	plan, source, err := m.applyPlan(diffJobID, runIDs)
+	if err != nil {
+		return false, err
+	}
+	snap, err := m.state.Current()
 	if err != nil {
 		return false, err
 	}
 	for _, r := range plan {
-		if r.Prod {
+		if r.Prod || snap.IsProd(r.Env) {
 			return true, nil
+		}
+		if r.Kind != crdKind {
+			continue
+		}
+		for _, other := range source.Runs { // CRDs are shared by every environment on the cluster
+			if other.Context == r.Context && other.Name == r.Name && snap.IsProd(other.Env) {
+				return true, nil
+			}
 		}
 	}
 	return false, nil
@@ -715,7 +725,7 @@ func (m *JobManager) diff(job *Job) {
 			r.Status = "error"
 		}
 	}
-	workers := m.concurrency
+	workers := max(m.concurrency(), 1)
 	if job.Intent == "scan" && scanConcurrency > workers {
 		workers = scanConcurrency
 	}
