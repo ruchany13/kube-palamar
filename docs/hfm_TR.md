@@ -204,7 +204,7 @@ Dosyada listelenen bir release'in diff'ini aldığınızda hfm, release kartlar�
 (*CRD · kubectl* rozeti) ekler:
 
 - CRD'ler cluster-scoped olduğu için kart ortam başına değil, kube context başına birdir: aynı
-  cluster'daki iki ortam tek kartı paylaşır. O ortamlardan biri prod ise kart PROD olarak işaretlenir.
+  cluster'daki iki ortam tek kartı paylaşır. O ortamlardan biri prod ise kart **Prod** olarak işaretlenir.
 - Kart `kubectl --context <ctx> diff --server-side -f <kaynak> …` çalıştırır, değişen ve yeni eklenen
   nesneleri gösterir. Server-side apply kullanılır, çünkü büyük CRD'ler client-side apply'ın yazdığı
   annotation'a sığmaz.

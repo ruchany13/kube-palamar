@@ -82,10 +82,10 @@ test("a cluster with test and production environments marks each environment", a
   await release(page, "shop-api").locator("input[type=checkbox]").check();
   const card = (text) => page.locator("#action-panel .env-card").filter({ hasText: text });
   const mixed = card(/^Kube contextdemo-test/), prod = card(/^Kube contextdemo-prod/);
-  await expect(mixed.locator(".env-card-head")).not.toContainText("PROD");
-  await expect(mixed.locator(".env-opt", { hasText: "test" })).toContainText("PROD");
-  await expect(mixed.locator(".env-opt", { hasText: "stage" })).not.toContainText("PROD");
-  await expect(prod.locator(".env-card-head")).toContainText("PROD");
+  await expect(mixed.locator(".env-card-head")).not.toContainText("Prod");
+  await expect(mixed.locator(".env-opt", { hasText: "test" })).toContainText("Prod");
+  await expect(mixed.locator(".env-opt", { hasText: "stage" })).not.toContainText("Prod");
+  await expect(prod.locator(".env-card-head")).toContainText("Prod");
   // pilot's releases go to two clusters: a box of its own that names both.
   await expect(card(/^Kube contextsdemo-proddemo-test/).locator(".env-opt")).toHaveText(["pilot"]);
   await expect(page.locator("#action-panel .env-card")).toHaveCount(4);
@@ -118,7 +118,7 @@ test("the protection of production is turned off and on", async ({ page }) => {
   await panel.getByText("prod", { exact: true }).click();
   await panel.getByRole("button", { name: "Diff → Apply", exact: true }).click();
   await page.locator("#job-detail").getByRole("button", { name: "Apply (1)" }).click();
-  await expect(modal).toContainText("This changes production");
+  await expect(modal).toContainText("Prod");
   await expect(modal.getByRole("button", { name: "Apply (1)" })).toBeEnabled();
   await modal.getByRole("button", { name: "Cancel" }).click();
 

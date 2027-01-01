@@ -102,10 +102,10 @@ function renderEnvs() {
   for (const e of prodObj()?.envs || []) {
     const srv = S.inv.servers.find((x) => x.name === e.servers.default);
     kids.push(h("button", {
-      class: "chip" + (e.name === S.env ? " active" : "") + (e.prod ? " prod" : ""),
+      class: "chip" + (e.name === S.env ? " active" : ""),
       title: `${e.vault || T("no vault")} · ${srv ? srv.admin_host : ""}`,
       onclick: () => pickContext(S.product, e.name),
-    }, e.name));
+    }, e.name, e.prod ? prodBadge() : null));
   }
   const env = envObj();
   if (env && Object.keys(env.servers).length > 1) {
@@ -550,14 +550,13 @@ async function runJob() {
     setTimeout(() => (input || go).focus(), 0);
     return [
       h("h3", {}, T("Run the provisioning?")),
-      e.prod ? h("div", { class: "prod-banner" }, "PRODUCTION") : null,
-      h("div", {}, T`${S.product} / ${e.name}${S.inv.key_vault ? ` · vault ${e.vault}` : ""} · server ${srvObj().name} (${srvObj().admin_host})`),
+      h("div", {}, e.prod ? [prodBadge(), " "] : null, T`${S.product} / ${e.name}${S.inv.key_vault ? ` · vault ${e.vault}` : ""} · server ${srvObj().name} (${srvObj().admin_host})`),
       h("div", { class: "muted small" }, T("Roles, databases and "), S.inv.key_vault ? T("Key Vault secrets") : T("connection strings (shown once afterwards)"),
         T(" are created or updated as the plan says. "), p.rotate.length ? T`New passwords for: ${p.rotate.join(", ")}.` : T("Existing passwords are kept.")),
       input ? h("div", {}, T`Type the environment name to confirm (${e.name}):`) : null, input,
       h("div", { class: "row" }, h("div", { class: "spacer" }), h("button", { class: "btn", onclick: () => close(null) }, T("Cancel")), go),
     ];
-  }, e.prod ? "prod" : "");
+  });
   if (confirm === null) return;
   try {
     const job = await api("/api/jobs", { body: { ...p, password }, confirm });
@@ -599,9 +598,9 @@ const STATUS_CLS = { running: "", ok: "ok", failed: "err", stopped: "warn" };
 function renderJobList() {
   if (!S.jobs.length) { $("job-list").replaceChildren(h("div", { class: "placeholder" }, T("No runs yet."))); return; }
   $("job-list").replaceChildren(...S.jobs.map((j) => h("div", {
-    class: (j.id === S.jobId ? "active" : "") + (j.prod ? " prod" : ""), onclick: () => openJob(j.id) },
+    class: j.id === S.jobId ? "active" : "", onclick: () => openJob(j.id) },
     h("div", {}, h("strong", {}, `${j.product}/${j.env}`), j.server && j.server !== "default" ? h("span", { class: "muted small" }, ` · ${j.server}`) : null,
-      " ", h("span", { class: "badge " + STATUS_CLS[j.status] }, STATUS_TEXT[j.status] || j.status),
+      " ", j.prod ? [prodBadge(), " "] : null, h("span", { class: "badge " + STATUS_CLS[j.status] }, STATUS_TEXT[j.status] || j.status),
       j.credentials ? h("span", { class: "badge warn" }, ` 🔑 ${j.credentials}`) : null),
     h("div", { class: "small" }, j.scope === "service" ? j.services.join(", ") : j.scope + (j.server_roles.length ? ` (${j.server_roles.join(",")})` : ""),
       j.instances.length ? ` · ${j.instances.join(",")}` : ""),
@@ -695,7 +694,7 @@ function renderJob(newLines) {
   const remaining = j.steps.filter((s) => s.status !== "ok");
   fill($("jd-head"), 
     h("strong", {}, `${j.env} · ${j.scope === "service" ? j.services.join(", ") : j.scope}`),
-    j.prod ? h("span", { class: "prod-banner" }, "PROD") : null,
+    j.prod ? prodBadge() : null,
     h("span", { class: "badge " + STATUS_CLS[j.status] }, STATUS_TEXT[j.status] || j.status),
     h("span", { class: "muted small" }, fmtTime(j.started), j.ended ? ` → ${fmtTime(j.ended)}` : "",
       j.exit_code !== null ? T` · exit ${j.exit_code}` : ""),
@@ -880,7 +879,7 @@ function renderSettings() {
   const envRow = (p, e) => {
     const extra = Object.entries(e.postgres_servers).map(([k, v]) => `${k}=${v}`).join(", ");
     return h("tr", {},
-      h("td", {}, h("strong", {}, e.name), e.prod ? h("span", { class: "badge err" }, " prod") : null),
+      h("td", {}, h("strong", {}, e.name)),
       h("td", {}, text(e, "vault", "kv-shop-test-01")),
       h("td", {}, h("input", { type: "checkbox", checked: e.prod, onchange: (ev) => { e.prod = ev.target.checked; changed(); } })),
       h("td", {}, select(e.postgres, serverNames, (v) => { e.postgres = v; changed(); }, T("— none —"))),

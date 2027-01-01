@@ -198,7 +198,7 @@ When you diff a release that the file lists, hfm adds a **CRDs** card (badge *CR
 release's cards:
 
 - CRDs are cluster-scoped, so there is one card per kube context, not per environment: two environments on
-  one cluster share it. The card is marked PROD when any of those environments is production.
+  one cluster share it. The card is marked **Prod** when any of those environments is production.
 - The card runs `kubectl --context <ctx> diff --server-side -f <source> …` and shows the changed and added
   objects. Server-side apply is used because large CRDs do not fit the annotation that client-side apply
   writes.

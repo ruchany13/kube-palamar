@@ -28,10 +28,10 @@ const minContrast = 4.5 // WCAG AA for normal text
 var textPairs = [][2]string{ // text, surface
 	{"text", "bg"}, {"text", "panel"}, {"text", "panel2"}, {"text", "accent-soft"}, {"bg", "text"}, {"bg", "warn"},
 	{"muted", "bg"}, {"muted", "panel"}, {"muted", "panel2"}, {"muted", "accent-soft"},
-	{"on-fill", "accent-fill"}, {"on-fill", "danger-fill"}, {"on-fill", "test-fill"},
+	{"on-fill", "accent-fill"}, {"on-fill", "danger-fill"},
 	{"accent", "bg"}, {"accent", "panel"}, {"danger", "bg"}, {"danger", "panel"}, {"danger", "accent-soft"}, {"warn", "bg"}, {"warn", "panel"},
 	{"accent-text", "panel"}, {"warn-text", "warn-soft"}, {"danger-text", "danger-soft"}, {"danger-text", "panel"}, {"ok-text", "panel"},
-	{"test-text", "panel"}, {"kind-1", "panel"}, {"kind-2", "panel"}, {"kind-3", "panel"},
+	{"test-text", "panel"}, {"test-text", "panel2"}, {"kind-1", "panel"}, {"kind-2", "panel"}, {"kind-3", "panel"},
 }
 
 var (
@@ -42,7 +42,7 @@ var (
 	size     = regexp.MustCompile(`\bfont(-size)?:[^;}]*\d(px|pt|em|rem|%)`)
 	corner   = regexp.MustCompile(`border(-\w+)*-radius:[^;}]*[1-9]\d*(px|%)`)
 	distance = regexp.MustCompile(`\b(margin|padding|gap)(-\w+)?:[^;}]*[^\w.](4|5|6|7|8|9|1\d|2[0-4])px`)
-	part     = regexp.MustCompile(`(?m)(^|[,}]\s*)\.(btn|chip|tab|tabs|seg|badge|prod-banner|unprotected|note|toast|field|box)\s*[,{]`)
+	part     = regexp.MustCompile(`(?m)(^|[,}]\s*)\.(btn|chip|tab|tabs|seg|badge|unprotected|note|toast|field|box)\s*[,{]`)
 	jsColor  = regexp.MustCompile("(?i)[\"'`: ]#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})[\"'`; ]|\\b(rgb|hsl)a?\\(|fontSize|font-size")
 )
 
