@@ -126,7 +126,7 @@
   "{0} diffs · {1} installations selected": "{0} diff · {1} kurulum seçili",
   "Re-run diff": "Diff'i yeniden al",
   "Apply ({0})": "Uygula ({0})",
-  "Diff'ler": "Diff'ler",
+  "Diffs": "Diff'ler",
   "Select for apply": "Uygulamak için seç",
   "kubectl --server-side, from crds.yaml; applied before the releases": "crds.yaml'dan, kubectl --server-side ile; release'lerden önce uygulanır",
   "installation has differing diffs": "kurulumun diff'leri farklı",
