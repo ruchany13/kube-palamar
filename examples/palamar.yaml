@@ -4,7 +4,8 @@
 # their own) and their Settings pages edit their part of it. Edits apply without a restart.
 # Never put secret values here: only names and addresses.
 
-# The tools palamar shows (the setup page writes this); leave it out to show all of them.
+# The tools palamar shows (the setup page writes this); leave it out to show all of them
+# (pgp only when it has settings).
 tools: [hfm, kvm, pgp, bgm]
 
 # palamar's port (default 8760, or $PALAMAR_PORT) and extra host names ($PALAMAR_HOSTS).

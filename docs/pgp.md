@@ -23,7 +23,8 @@ This guide walks through both.
 ## Installation
 
 pgp ships inside `palamar` (see the [README](../README.md)), where it runs under
-http://127.0.0.1:8760/pgp/ next to the other tools.
+http://127.0.0.1:8760/pgp/ next to the other tools. It is optional: on a new installation turn it on during setup or under **Tools** on the
+**⚙ Shared settings** page.
 Releases carry only palamar. To run pgp on its own, build it with Go 1.26 or newer:
 
 ```bash
