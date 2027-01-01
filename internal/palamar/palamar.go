@@ -34,6 +34,9 @@ type Tool struct {
 	Icon  string
 	About string // one line for the portal and the setup page
 	Needs []Need // the command-line tools it runs, checked on the setup page
+	For   string // who an optional tool is for, shown on the setup page
+	// InUse makes the tool optional: while palamar.yaml has no tools list, it is on only when this reports true.
+	InUse func() bool
 	// Build creates the tool's handler for the given Host allow-list. It runs in the background, so a
 	// slow tool (hfm renders every environment) does not hold up the others.
 	Build func(hosts []string) (http.Handler, error)
@@ -115,7 +118,8 @@ type Server struct {
 	hosts  []string
 }
 
-// New mounts the tools and starts building those palamar.yaml turns on (all of them when it lists none);
+// New mounts the tools and starts building those palamar.yaml turns on (when it lists none, all but the optional
+// tools that are not in use);
 // hosts is palamar's Host allow-list. A tool turned on later is built when it is first asked for.
 func New(tools []Tool, set Settings, hosts []string) *Server {
 	s := &Server{store: set.Store, hosts: hosts}
@@ -125,7 +129,7 @@ func New(tools []Tool, set Settings, hosts []string) *Server {
 	for _, t := range tools {
 		m := &mount{Tool: t, state: "off", since: time.Now()}
 		s.mounts = append(s.mounts, m)
-		if cfg.ToolOn(t.Name) {
+		if m.on(cfg) {
 			m.start(hosts)
 		}
 		prefix := "/" + t.Name
@@ -157,7 +161,7 @@ func New(tools []Tool, set Settings, hosts []string) *Server {
 	return s
 }
 
-// config is the current palamar.yaml (empty, so every tool is on, when there is none).
+// config is the current palamar.yaml (empty when there is none).
 func (s *Server) config() shared.Config {
 	if s.store == nil {
 		return shared.Config{}
@@ -175,9 +179,14 @@ func (s *Server) names() []string {
 	return out
 }
 
+// on reports whether the settings turn m on.
+func (m *mount) on(cfg shared.Config) bool {
+	return cfg.ToolOn(m.Name) && (len(cfg.Tools) > 0 || m.InUse == nil || m.InUse())
+}
+
 // on reports whether m is turned on, and builds it if it was turned on since startup.
 func (s *Server) on(m *mount, cfg shared.Config) bool {
-	if !cfg.ToolOn(m.Name) {
+	if !m.on(cfg) {
 		return false
 	}
 	m.start(s.hosts)
@@ -214,6 +223,7 @@ type ToolInfo struct {
 	Title string  `json:"title"`
 	Icon  string  `json:"icon"`
 	About string  `json:"about,omitempty"`
+	For   string  `json:"for,omitempty"`
 	On    bool    `json:"on"`
 	Needs []Check `json:"needs"`
 }
@@ -228,7 +238,7 @@ func (s *Server) toolList() []ToolInfo {
 	out := []ToolInfo{}
 	cfg := s.config()
 	for _, m := range s.mounts {
-		ti := ToolInfo{Name: m.Name, Title: m.Title, Icon: m.Icon, About: m.About, On: cfg.ToolOn(m.Name), Needs: []Check{}}
+		ti := ToolInfo{Name: m.Name, Title: m.Title, Icon: m.Icon, About: m.About, For: m.For, On: m.on(cfg), Needs: []Check{}}
 		for _, n := range m.Needs {
 			path, _ := exec.LookPath(n.Cmd)
 			ti.Needs = append(ti.Needs, Check{Need: n, Path: path})

@@ -26,7 +26,8 @@ bölümünden, araç tek başına çalışıyorsa kendi üst çubuğundan deği�
 ## Kurulum
 
 pgp, `palamar`'ın içinde gelir ([README](../README_TR.md)); orada diğer araçların yanında
-http://127.0.0.1:8760/pgp/ altında çalışır.
+http://127.0.0.1:8760/pgp/ altında çalışır. İsteğe bağlıdır: yeni kurulumda onu kurulum sırasında ya da **⚙ Ortak ayarlar** sayfasındaki
+**Araçlar** bölümünden açın.
 Release'lerde yalnızca palamar var. pgp'yi tek başına çalıştırmak için Go 1.26 veya daha yenisiyle
 derleyin:
 

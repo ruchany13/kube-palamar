@@ -346,7 +346,8 @@ func (c Config) Validate() error {
 	return c.ValidatePGP()
 }
 
-// ToolOn reports whether palamar shows the tool called name: tools lists it, or tools is empty.
+// ToolOn reports whether palamar shows the tool called name: tools lists it, or tools is empty (then an optional
+// tool must also be in use, see palamar.Tool).
 func (c Config) ToolOn(name string) bool { return len(c.Tools) == 0 || contains(c.Tools, name) }
 
 // ---- store ---------------------------------------------------------------------

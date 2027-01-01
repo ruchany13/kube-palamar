@@ -974,7 +974,7 @@ function renderSettings() {
     h("section", { class: "set-section" },
       h("h3", {}, T("Layouts")),
       h("p", { class: "muted" }, T("How a service maps to databases and secrets. The built-in single layout makes one database named after the role and one "),
-        h("code", {}, "ConnectionStrings--Default"), T(" secret. A layout with instances (cells, tenants, shards) makes one database per instance.")),
+        h("code", {}, "ConnectionStrings--DefaultConnection"), T(" secret. A layout with instances (cells, tenants, shards) makes one database per instance.")),
       d.layouts.map(layoutCard),
       h("button", { class: "btn", onclick: () => { d.layouts.push({ name: "", db: "{role}_{instance:nodash}", instances: [], secrets: [] }); rerender(); } }, "+ Layout")),
     h("section", { class: "set-section" },
