@@ -42,10 +42,7 @@ func (c Config) suggest(vault string, names []string) string {
 	if err != nil || looksProd(conv, vault, names) {
 		return markProd
 	}
-	if nonProdRE.MatchString(strings.ToLower(vault)) {
-		return markTest
-	}
-	found := false
+	found := nonProdRE.MatchString(strings.ToLower(vault))
 	for _, a := range c.Apps {
 		for _, e := range a.Envs {
 			if e.Vault == vault {

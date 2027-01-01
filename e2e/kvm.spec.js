@@ -293,3 +293,39 @@ test("apps and environments are a view that can be turned on", async ({ page }) 
   await saveSettings(page);
   await expect(page.locator("#btn-compare")).toBeHidden();
 });
+
+test("the user shows with one name how the names are built", async ({ page }) => {
+  await openVault(page, "kv-demo-test-01");
+  await openSettings(page);
+  const open = page.getByRole("button", { name: "Show kvm how your names are built…" });
+  await open.click();
+  // kvm picked a real name and knows its parts; there is no template to read or write.
+  const piece = (text) => modal(page).getByRole("combobox", { name: text, exact: true });
+  await expect(modal(page).getByLabel("Example name")).toHaveValue("shop-test--api--ConnectionStrings--Default");
+  await expect(piece("shop")).toHaveValue("app");
+  await expect(piece("test")).toHaveValue("env");
+  await expect(piece("api")).toHaveValue("scope");
+  await expect(modal(page)).toContainText("App: shop · Environment: test · Service: api");
+  await expect(modal(page)).not.toContainText("{");
+
+  // A choice that is not clear says why, and cannot be saved.
+  await piece("test").selectOption("join");
+  await expect(modal(page).getByRole("button", { name: "Save" })).toBeEnabled(); // shop-test is then the app
+  await piece("api").selectOption("app");
+  await expect(modal(page)).toContainText("Two parts have the same meaning");
+  await expect(modal(page).getByRole("button", { name: "Save" })).toBeDisabled();
+
+  // An example of one's own.
+  await modal(page).getByLabel("Example name").fill("shop-test-DbName");
+  await expect(piece("DbName")).toHaveValue("key");
+  await modal(page).getByLabel("Example name").fill("shop-test--worker--Queue--Url");
+  await expect(piece("worker")).toHaveValue("scope");
+  await modal(page).getByRole("button", { name: "Save" }).click();
+  await toast(page, "kvm now sorts your secrets by app and environment");
+  await expect(chip(page, "shop-test")).toContainText("6");
+  await expect(page.locator("#btn-compare")).toBeVisible();
+
+  await openSettings(page);
+  await page.getByLabel("Show apps and environments").uncheck();
+  await saveSettings(page);
+});

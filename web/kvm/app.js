@@ -66,6 +66,7 @@ const isProd = () => !!S.data?.prod;
 // What the secret names mean (the naming settings with their defaults), as the server read them. Without the apps and
 // environments view S.data.naming, every secret's eso and its relations are null, and the page shows none of it.
 const isShared = (e, naming = S.data.naming) => e.kind === "app" && e.scope === naming.shared_scope;
+const hasScope = (naming) => naming.template.includes("{scope}"); // a team may have names without a service
 const presetKey = (p) => `${p.kind}:${p.id}`;
 const ofApp = (app, env) => (x) => x.kind === "app" && x.app === app && x.env === env;
 
@@ -171,7 +172,7 @@ async function loadSecrets(refresh) {
 function showVault() {
   const other = S.compare || S.settings;
   $("#btn-compare").hidden = !S.state.naming;
-  $("#secret-table").classList.toggle("no-scope", !S.state.naming);
+  $("#secret-table").classList.toggle("no-scope", !S.data?.naming || !hasScope(S.data.naming));
   renderProtection();
   $("#compare-view").hidden = !S.compare;
   $("#settings-view").hidden = !S.settings;
@@ -383,6 +384,7 @@ function nameCell(s) {
   return h("span", { class: "name" }, h("span", { class: "pfx" }, pfx), s.name.slice(pfx.length));
 }
 function scopeBadge(e) {
+  if (e.kind === "app" && !e.scope) return null;
   if (e.kind === "app") return h("span", { class: "badge " + (isShared(e) ? "common" : "svc") }, e.scope);
   if (e.kind === "platform") return h("span", { class: "badge plat" }, e.scope);
   return h("span", { class: "badge other", title: T("Does not follow the ESO naming convention") }, T("non-standard"));
@@ -653,6 +655,7 @@ async function newSecret() {
     if (first) prefix.value = presetKey(first);
     const owner = () => owners.find((o) => presetKey(o) === prefix.value);
     const scope = h("select");
+    const scoped = () => owner()?.kind === "platform" || (!!naming && hasScope(naming));
     const scopeManual = h("input", { type: "text", placeholder: T("new scope (e.g. api, otel)"), hidden: true });
     const key = h("input", { type: "text", placeholder: T("ConnectionStrings:DefaultConnection  or  ConnectionStrings__DefaultConnection") });
     const raw = h("input", { type: "text", placeholder: T("full secret name") });
@@ -666,9 +669,10 @@ async function newSecret() {
     const mapHint = h("div", { class: "note small", hidden: true },
       T("To create this secret in every environment of the app at once, map the app's vaults in Settings. "),
       h("button", { class: "btn sm", type: "button", onclick: () => { close(null); openSettings(); } }, T("⚙ Settings")));
+    const scopeField = h("div", {}, h("label", { class: "f" }, "Scope"), scope, scopeManual);
     const esoFields = h("div", {},
       h("label", { class: "f" }, [T("App-env"), ...(naming?.groups || []).map((g) => g.prefix)].join(" / ")), prefix,
-      h("label", { class: "f" }, "Scope"), scope, scopeManual,
+      scopeField,
       h("label", { class: "f" }, T("Config path / key")), key,
       envFields, mapHint);
     const rawFields = h("div", { hidden: true }, h("label", { class: "f" }, T("Secret name")), raw);
@@ -720,6 +724,7 @@ async function newSecret() {
       esoFields.hidden = mode.value !== "eso"; rawFields.hidden = mode.value !== "raw";
       modeLink.textContent = mode.value === "raw" ? T("Build the name from its parts") : T("Type the full name myself");
       scopeManual.hidden = scope.value !== "__manual";
+      scopeField.hidden = !scoped();
       const mapping = mode.value === "eso" ? mappingForPrefix() : null;
       envFields.hidden = !mapping;
       mapHint.hidden = mode.value !== "eso" || owner()?.kind === "platform" || !!mapping;
@@ -731,7 +736,7 @@ async function newSecret() {
       const selected = mapping ? selectedEnvs() : [];
       const n = raw.value.trim();
       let built = mode.value === "raw" && n ? [{ name: n }] : [];
-      if (mode.value === "eso" && owner() && scopeValue() && key.value.trim() && (!mapping || selected.length)) {
+      if (mode.value === "eso" && owner() && (scopeValue() || !scoped()) && key.value.trim() && (!mapping || selected.length)) {
         try { built = await buildNames(mapping ? selected.map(({ entry }) => ({ app: mapping.app, env: entry.env })) : [ownTarget()]); }
         catch (e) { built = [{ error: e.message }]; }
         if (turn !== latest) return; // something else was typed meanwhile
@@ -773,7 +778,7 @@ async function newSecret() {
             close({ targets: [{ name: n, value: ed.value, vault: S.vault.name, env: null }], exists: existing.has(n) });
           };
           if (mode.value === "raw") return single(raw.value.trim());
-          if (!owner() || !scopeValue() || !key.value.trim()) return toast(T("Enter a scope and a config path."), true);
+          if (!owner() || (scoped() && !scopeValue()) || !key.value.trim()) return toast(T("Enter a scope and a config path."), true);
           const mapping = mappingForPrefix();
           const selected = mapping ? selectedEnvs() : [];
           if (mapping && !selected.length) return toast(T("Select at least one environment."), true);
@@ -1035,6 +1040,9 @@ function cmpView() {
 function renderCompare() {
   const r = S.cmp;
   if (!r) return;
+  const scoped = hasScope(r.naming);
+  if (!scoped) S.cmpMode = "all";
+  $('[data-cmp-mode="scope"]').hidden = !scoped;
   $("#cmp-scope").hidden = S.cmpMode !== "scope";
   document.querySelectorAll("[data-cmp-mode]").forEach((t) => t.classList.toggle("active", t.dataset.cmpMode === S.cmpMode));
   $("#cmp-scope").replaceChildren(...r.scopes.map((s) => h("option", { value: s, selected: s === S.cmpScope }, s)));
@@ -1047,11 +1055,11 @@ function renderCompare() {
         e.base ? null : h("span", { class: e.missing ? "miss" : "okc" }, e.missing ? T`${e.missing} missing` : T("none missing")),
         e.disabled ? h("span", { class: "badge off" }, T`${e.disabled} disabled`) : null))));
   const table = (rows) => h("table", { class: "grid cmp" },
-    h("thead", {}, h("tr", {}, h("th", {}, "Secret (<scope>--<config-path>)"),
+    h("thead", {}, h("tr", {}, h("th", {}, scoped ? "Secret (<scope>--<config-path>)" : "Secret"),
       v.envs.map((e) => h("th", { class: "cell" }, e.env + (e.base ? T(" (base)") : ""))))),
     h("tbody", {}, rows.map((x) => h("tr", {},
       h("td", {}, h("span", { class: "name" },
-        h("span", { class: "badge " + (x.scope === r.naming.shared_scope ? "common" : "svc"), style: "margin-right:6px" }, x.scope), x.path)),
+        x.scope && h("span", { class: "badge " + (x.scope === r.naming.shared_scope ? "common" : "svc"), style: "margin-right:6px" }, x.scope), x.path)),
       v.envs.map((e) => h("td", { class: "cell" }, CELL[x.cells[e.env]]()))))));
   $("#cmp-body").replaceChildren(
     h("div", { class: "cmp-h" }, T`Base (${r.base}) secrets — ${v.scopeLabel}: `,
@@ -1137,6 +1145,67 @@ document.addEventListener("keydown", (e) => {
 
 api("GET", "/api/state").then((s) => { if (!S.data) { S.state = s; showVault(); } }).catch((e) => toast(e.message, true));
 loadSubs();
+
+// ---- how the names are built --------------------------------------------------
+// The user explains one real name: what is the app, the environment, the service and the key. Saves in the file at once.
+async function explainNames() {
+  if (!S.vault || !S.data) return toast(T("Open a vault on the left first. kvm needs its secret names."), true);
+  if (settingsDirty()) return toast(T("Save or discard your other changes first."), true);
+  const vault = S.vault.name;
+  const ask = (body) => api("POST", "/api/layout", { vault, ...body });
+  let st;
+  try { st = await ask({}); } catch (e) { return toast(e.message, true); }
+  const ROLES = [["app", T("App")], ["env", T("Environment")], ["scope", T("Service")], ["key", T("Key")]];
+  const say = (e) => (e.kind !== "app" ? T("not an app's secret, stays as it is")
+    : [[T("App"), e.app], [T("Environment"), e.env], [T("Service"), e.scope], [T("Key"), e.path]].filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(" · "));
+  const saved = await modal((box, close) => {
+    box.classList.add("wide");
+    const name = h("input", { type: "text", class: "mono", list: "example-names", value: st.name, placeholder: "shop-test--api--Key", spellcheck: "false", "aria-label": T("Example name") });
+    const parts = h("div", { class: "pieces" }), result = h("div", { class: "naming-preview" });
+    const save = h("button", { class: "btn primary", onclick: async () => {
+      if (st.regex && !(await confirmDialog({ title: T("Replace the regex?"), prod: false, okText: T("Replace"),
+        body: T("Your settings file reads the names with a regex. Saving this removes it and uses what you chose here.") }))) return;
+      try { S.state = await api("PUT", "/api/layout", { vault, name: st.name, pieces: st.pieces, replace: st.regex }); close(true); }
+      catch (e) { toast(e.message, true); }
+    } }, T("Save"));
+    let turn = 0;
+    const load = async (body) => {
+      const mine = ++turn;
+      try { const next = await ask(body); if (mine === turn) { st = next; draw(); } } catch (e) { toast(e.message, true); }
+    };
+    const choose = (i, role) => {
+      st.pieces[i].role = role;
+      if (role === "key") st.pieces.slice(i + 1).forEach((p) => { p.role ||= "join"; });
+      load({ name: st.name, pieces: st.pieces });
+    };
+    const draw = () => {
+      parts.replaceChildren(...st.pieces.map((p, i) => h("div", { class: "piece" + (p.role === "join" ? " joined" : "") },
+        h("div", { class: "mono" }, p.dash, h("b", {}, p.text)),
+        h("select", { "aria-label": p.text, onchange: (e) => choose(i, e.target.value) },
+          h("option", { value: "", selected: !p.role }, T("choose…")),
+          ROLES.map(([v, text]) => h("option", { value: v, selected: p.role === v }, text)),
+          i ? h("option", { value: "join", selected: p.role === "join" }, T("same as before")) : null))));
+      result.replaceChildren();
+      if (st.error) add(result, h("div", { class: "note" }, M(st.error)));
+      else if (st.samples.length) add(result, h("div", { class: "f" }, T("kvm will then read names of this vault like this:")),
+        h("table", {}, st.samples.map((x) => h("tr", {}, h("td", { class: "mono" }, x.name), h("td", { class: "muted" }, say(x.eso))))));
+      save.disabled = !!st.error || !st.name;
+    };
+    let typing;
+    name.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => load({ name: name.value.trim() || " " }), 200); });
+    add(box, h("h3", {}, T("How are your secret names built?")),
+      h("p", { class: "muted" }, st.name ? T("kvm picked a name from this vault. Say what its parts are, or take another name.")
+        : T("Pick a name from this vault or type one, then say what its parts are.")),
+      name, h("datalist", { id: "example-names" }, S.data.secrets.map((s) => h("option", { value: s.name }))),
+      parts, result,
+      h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(false) }, T("Cancel")), save));
+    draw();
+  });
+  if (!saved) return;
+  S.settings = false; S.cmpApps = [];
+  await loadSecrets(false);
+  toast(T("Saved. kvm now sorts your secrets by app and environment."));
+}
 
 // ---- settings ---------------------------------------------------------------
 // Edits apps (app -> env -> vault), production guards, kube contexts and the naming in kvm.yaml.
@@ -1274,11 +1343,12 @@ function renderSettings() {
         h("button", { class: "btn sm", onclick: () => { d.filters = [...filters, { match: "", label: "" }]; rerender(); } }, T("+ Filter"))] : null),
     section("set-layout", T("Apps and environments"), T("For secret names such as shop-test--api--Key. kvm then sorts them by app, environment and service, and compares environments."),
       toggle("use_naming", T("Show apps and environments")),
+      h("div", { class: "row" }, h("button", { class: "btn sm", onclick: explainNames }, T("Show kvm how your names are built…"))),
       on("use_naming") ? [
         h("h4", {}, T("Which vault does each environment use?")),
         d.apps.map(appCard),
         h("button", { class: "btn", onclick: () => { d.apps.push({ app: "", envs: [{ env: "test", vault: "" }, { env: "prod", vault: "" }] }); rerender(); } }, T("+ App")),
-        d.naming?.template || d.naming?.regex || d.naming?.shared_scope ? h("p", { class: "muted small custom-naming" }, T("Your settings file describes your own way of naming secrets (naming:). kvm uses it.")) : null] : null),
+        d.naming?.regex || d.naming?.shared_scope ? h("p", { class: "muted small custom-naming" }, T("Your settings file describes your own way of naming secrets (naming:). kvm uses it.")) : null] : null),
     section("set-kubernetes", "Kubernetes", T("If your cluster reads secrets from Key Vault (External Secrets Operator), kvm can find where a secret is used and sync it. It goes to a cluster only when you press the button."),
       toggle("external_secrets", T("Show Find in cluster"))),
   );

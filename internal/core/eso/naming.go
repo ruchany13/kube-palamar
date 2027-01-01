@@ -70,11 +70,8 @@ func (n *Naming) Clone() *Naming {
 	return &out
 }
 
-// AppEnv is an environment of an app in the settings.
-type AppEnv struct {
-	App string `json:"app"`
-	Env string `json:"env"`
-}
+// AppEnv is an environment of an app in the settings, with its vault.
+type AppEnv struct{ App, Env, Vault string }
 
 // Check validates the section together with the apps and environments of the settings: a name built for
 // each of them must read back as the same parts.
@@ -83,7 +80,13 @@ func (n *Naming) Check(targets []AppEnv) error {
 	if err != nil {
 		return err
 	}
+	envs := map[[2]string]string{}
 	for _, t := range targets {
+		at := [2]string{t.App, t.Vault}
+		if other, ok := envs[at]; ok && t.Vault != "" && !c.Has("env") {
+			return fmt.Errorf("Your secret names do not say the environment, so %s and %s of %s cannot share the vault %s: both would use the same names.", other, t.Env, t.App, t.Vault)
+		}
+		envs[at] = t.Env
 		if _, err := c.AppSecret(t.App, t.Env, c.SharedScope, "ConnectionStrings--Default"); err != nil {
 			return err
 		}
@@ -92,7 +95,7 @@ func (n *Naming) Check(targets []AppEnv) error {
 }
 
 func (c Convention) validate() error {
-	if !c.layout.part["scope"].MatchString(c.SharedScope) || len(c.SharedScope) > maxPart {
+	if c.Has("scope") && !c.layout.part["scope"].MatchString(c.SharedScope) || len(c.SharedScope) > maxPart {
 		return fmt.Errorf("naming: shared_scope %q does not fit the template: lowercase letters and digits, and single dashes where the template allows them, at most 40 characters.", c.SharedScope)
 	}
 	seen := map[string]bool{}
@@ -137,7 +140,31 @@ type Convention struct {
 	SharedScope string  `json:"shared_scope"`
 	Groups      []Group `json:"groups"`
 	layout      *layout
+	vault       *vault
 }
+
+// vault is what the settings say about a vault: the environment each app has there.
+type vault struct {
+	envs  map[string]string // app -> env
+	known map[string]bool   // app/env of the settings
+}
+
+// In is c for the names of one vault. It fills in the environment where the names do not say it. In a layout
+// with single dashes only the apps and environments of the settings count; anything could look like one.
+func (c Convention) In(name string, targets []AppEnv) Convention {
+	v := &vault{map[string]string{}, map[string]bool{}}
+	for _, t := range targets {
+		v.known[t.App+"/"+t.Env] = true
+		if t.Vault == name {
+			v.envs[t.App] = t.Env
+		}
+	}
+	c.vault = v
+	return c
+}
+
+// Has reports whether the names say field: env or scope may be missing.
+func (c Convention) Has(field string) bool { return c.layout.has(field) }
 
 // Default is the convention without a `naming:` section.
 func Default() Convention {
@@ -178,7 +205,11 @@ func (c Convention) DefaultLayout() bool { return c.Template == DefaultTemplate 
 
 // CheckPart reports why value cannot be an app, env or scope (field) of a secret name.
 func (c Convention) CheckPart(field, value string) error {
-	if !c.layout.part[field].MatchString(value) || len(value) > maxPart {
+	part := c.layout.part[field]
+	if part == nil { // not in the names
+		part = ScopeRE
+	}
+	if !part.MatchString(value) || len(value) > maxPart {
 		return fmt.Errorf("%s %q does not fit the naming template %s: lowercase letters and digits, and single dashes where the template allows them, at most 40 characters.", field, value, c.Template)
 	}
 	return nil
@@ -204,6 +235,14 @@ func (c Convention) Parse(name string) Name {
 		return Name{Kind: KindOther}
 	}
 	if p, ok := match(c.layout.read, name); ok {
+		if c.vault != nil {
+			if c.layout.loose() && !c.vault.known[p.app+"/"+p.env] {
+				return Name{Kind: KindOther}
+			}
+			if !c.Has("env") {
+				p.env = c.vault.envs[p.app]
+			}
+		}
 		return Name{Kind: KindApp, Prefix: sp(c.layout.label(p.app, p.env)), App: p.app, Env: p.env, Scope: sp(p.scope), Path: sp(p.key),
 			DotnetKey: sp(strings.ReplaceAll(p.key, "--", "__"))}
 	}
@@ -213,10 +252,20 @@ func (c Convention) Parse(name string) Name {
 // AppSecret builds the name of an app's secret from the template. It fails when the name would not read back
 // as the same app, env, scope and key, so that nothing is written under a name that means something else.
 func (c Convention) AppSecret(app, env, scope, key string) (string, error) {
+	if !c.Has("scope") {
+		scope = ""
+	}
 	for _, p := range [][2]string{{"app", app}, {"env", env}, {"scope", scope}} {
+		if p[0] == "scope" && !c.Has("scope") {
+			continue
+		}
 		if err := c.CheckPart(p[0], p[1]); err != nil {
 			return "", err
 		}
+	}
+	c.vault = nil // read back the name alone
+	if !c.Has("env") {
+		env = ""
 	}
 	want := parts{app, env, scope, NormalizeKey(key)}
 	return c.readBack(c.layout.build(want), want.key, func(n Name) bool {

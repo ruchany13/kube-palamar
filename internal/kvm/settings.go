@@ -42,13 +42,23 @@ func (a Apps) MarshalYAML() (any, error) {
 	return n, nil
 }
 
+// targets are the environments of the apps.
+func (c Config) targets() []eso.AppEnv {
+	var out []eso.AppEnv
+	for _, a := range c.Apps {
+		for _, e := range a.Envs {
+			out = append(out, eso.AppEnv{App: a.Name, Env: e.Env, Vault: e.Vault})
+		}
+	}
+	return out
+}
+
 // Validate checks what the Settings page can write.
 func (c Config) Validate() error {
 	conv, err := c.Naming.Resolve()
 	if err != nil {
 		return invalid("%v", err)
 	}
-	var targets []eso.AppEnv
 	seenApp := map[string]bool{}
 	for _, app := range c.Apps {
 		if err := conv.CheckPart("app", app.Name); err != nil {
@@ -76,7 +86,6 @@ func (c Config) Validate() error {
 				return invalid("%s: environment %q is listed twice.", app.Name, e.Env)
 			}
 			seenEnv[e.Env] = true
-			targets = append(targets, eso.AppEnv{App: app.Name, Env: e.Env})
 			if !vaultRE.MatchString(e.Vault) {
 				return invalid("%s/%s: %q is not a Key Vault name.", app.Name, e.Env, e.Vault)
 			}
@@ -102,7 +111,7 @@ func (c Config) Validate() error {
 			return invalid("Kube contexts: %q is not a kube context name.", ctx)
 		}
 	}
-	if err := c.Naming.Check(targets); err != nil {
+	if err := c.Naming.Check(c.targets()); err != nil {
 		return invalid("%v", err)
 	}
 	if err := shared.ValidateFilters(c.Filters); err != nil {

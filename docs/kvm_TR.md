@@ -141,9 +141,14 @@ Karşılaştırmanın her ortamın vault'unu bilmesi gerekir; Ayarlar bunun içi
 
 ### Kendi adlarınız
 
-Ekibiniz secret'ları başka türlü adlandırıyorsa bunu `palamar.yaml` dosyasının
-`naming:` bölümünde belirtin (kvm ortak dosya olmadan çalışıyorsa `kvm.yaml`'da).
-Hepsi isteğe bağlıdır; yazmadığınız her alan buradaki değerini korur:
+Ekibiniz adları başka türlü kuruyorsa Ayarlar'da **Adlarınızın nasıl kurulduğunu gösterin…** düğmesine basın. kvm açık
+vault'tan bir ad alır ve her parçasının ne olduğunu sorar: uygulama, ortam, servis ya da anahtar. Başka bir ad seçebilir ya
+da yazabilirsiniz. Altında, kvm'nin o vault'taki adları nasıl okuyacağını görürsünüz.
+
+Ortam ve servis olmayabilir, `shop--Key` adındaki gibi. Adlarda ortam yoksa kvm onu vault'tan anlar; bu yüzden bir
+uygulamanın iki ortamı aynı vault'u kullanamaz. Seçim belirsizse kvm nedenini söyler ve kaydetmez.
+
+kvm cevabı `palamar.yaml` (ya da `kvm.yaml`) dosyasının `naming:` bölümünde saklar; bunu elle de yazabilirsiniz:
 
 ```yaml
 naming:
@@ -153,12 +158,12 @@ naming:
   groups: []                     # ör. [{prefix: platform, label: Infra}]
 ```
 
-- **`template`** bir uygulamanın secret adlarının düzenidir. Yeni adlar her zaman buradan üretilir. `{app}`,
-  `{env}`, `{scope}` ve `{key}` birer kez geçmeli ve aralarında en az bir tire olmalıdır, örneğin
+- **`template`** bir uygulamanın secret adlarının düzenidir. Yeni adlar her zaman buradan üretilir. `{app}` ve
+  `{key}` zorunludur, `{env}` ve `{scope}` (servis) isteğe bağlıdır; her biri bir kez geçer, aralarında en az bir tire olur, örneğin
   `{env}-{app}--{scope}--{key}`. Uygulama ya da ortam adında tek tire (`my-shop`) yalnızca yanında `--`
   dışında bir şey yoksa kullanılabilir, `{app}--{env}--{scope}--{key}` düzenindeki gibi.
-- **`regex`** şablonun tek başına okuyamadığı adlar içindir. `app`, `env`, `scope` ve `key` adlı gruplar
-  gereklidir, adın tamamıyla eşleşmelidir ve [Go'nun yazımını](https://pkg.go.dev/regexp/syntax) kullanır
+- **`regex`** şablonun tek başına okuyamadığı adlar içindir. Şablonun her parçası için aynı adlı bir grup
+  gerekir, adın tamamıyla eşleşmelidir ve [Go'nun yazımını](https://pkg.go.dev/regexp/syntax) kullanır
   (lookahead yoktur). Yalnızca adların nasıl okunduğunu değiştirir:
   `(?P<app>shop|web)-(?P<env>test|prod)--(?P<scope>.+?)--(?P<key>.+)`.
 - **`shared_scope`** değerleri uygulamanın bütün servislerine giden scope'tur.
