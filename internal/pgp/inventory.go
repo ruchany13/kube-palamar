@@ -191,6 +191,14 @@ func Resolve(v shared.PGPView, source string, isShared bool) (*Inventory, error)
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
+	// pgp builds names in the default layout only; in another one it would write them where nobody looks.
+	if conv, err := v.Naming.Resolve(); err != nil || v.KeyVault {
+		for _, p := range v.Products {
+			if err != nil || len(p.Services()) > 0 && !conv.DefaultLayout(p.Name) {
+				return nil, &shared.Invalid{Msg: fmt.Sprintf("pgp cannot write to Key Vault yet for %s: its secret names have a layout of their own.", p.Name)}
+			}
+		}
+	}
 	inv := &Inventory{Source: source, Shared: isShared, KeyVault: v.KeyVault, SSLMode: or(v.SSLMode, defaultSSLMode),
 		PoolSize: or(v.PoolSize, defaultPoolSize), Products: []Product{}, Servers: []Server{},
 		Layouts: append([]shared.Layout{shared.Single}, v.Layouts...), cfg: cfg}

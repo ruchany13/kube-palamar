@@ -2,9 +2,12 @@ package kvm
 
 import (
 	"net/http"
+	"slices"
 	"sync"
 
+	"github.com/ruchany13/kube-palamar/internal/core/eso"
 	"github.com/ruchany13/kube-palamar/internal/core/server"
+	"github.com/ruchany13/kube-palamar/internal/core/shared"
 	"github.com/ruchany13/kube-palamar/web"
 )
 
@@ -25,35 +28,74 @@ func checkName(name string) error {
 	return nil
 }
 
+// builtName is a name built from the naming settings, or why there is none.
+type builtName struct {
+	Name  string   `json:"name"`
+	ESO   *ESOName `json:"eso"`
+	Error string   `json:"error,omitempty"`
+}
+
+func built(conv eso.Convention) func(string, error) builtName {
+	return func(name string, err error) builtName {
+		if err != nil {
+			return builtName{Error: err.Error()}
+		}
+		n := conv.Parse(name)
+		return builtName{Name: name, ESO: &n}
+	}
+}
+
 // NewServer wires the kvm API and UI. kube may be nil (ESO features then report kubectl as missing).
 // store backs the Settings page; nil makes it read-only.
 func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, store SettingsStore) http.Handler {
-	isProd := func(vault string) (bool, error) {
-		c := cfg()
-		if contains(c.ProdVaults, vault) {
-			return true, nil
+	// problem: the settings cannot be read now. Then nothing is known: every vault is production and protected.
+	problem := func() error {
+		if store == nil {
+			return nil
 		}
-		if contains(c.NonProdVaults, vault) {
-			return false, nil
-		}
-		_, items, err := backend.ListSecrets(vault, false)
-		if err != nil {
-			return false, err
-		}
-		names := make([]string, len(items))
-		for i, s := range items {
-			names[i] = s.Name
-		}
-		return IsProdVault(vault, names), nil
+		return store.Problem()
 	}
-	// guard: mutations on prod vaults require the vault name echoed back in a header.
-	guard := func(r *http.Request, vault string) error {
-		prod, err := isProd(vault)
-		if err != nil {
-			return err
+	mark := func(vault string) Mark {
+		if problem() != nil {
+			return Mark{State: markNew}
 		}
-		if prod && r.Header.Get("X-KVM-Confirm") != vault {
+		return cfg().mark(vault)
+	}
+	isProd := func(vault string) bool { return mark(vault).State != markTest }
+	protected := func() bool { return problem() != nil || cfg().ProdConfirmationOn() }
+	named := func(r *http.Request, vault string) error {
+		if isProd(vault) && r.Header.Get("X-KVM-Confirm") != vault {
 			return server.Errf(http.StatusPreconditionRequired, "PROD vault: type the vault name to confirm (%s).", vault)
+		}
+		return nil
+	}
+	// guard: changes in a production vault need its name in a header, unless the protection is turned off.
+	guard := func(r *http.Request, vault string) error {
+		if !protected() {
+			return nil
+		}
+		return named(r, vault)
+	}
+
+	// A hand-written naming section that is wrong stops what depends on it, with the reason.
+	naming := func() (eso.Convention, error) {
+		if !cfg().NamingOn() {
+			return eso.Convention{}, server.Conflict("Apps and environments are turned off in kvm's settings. Turn them on there to use this.")
+		}
+		conv, err := cfg().Naming.Resolve()
+		if err != nil {
+			return conv, invalid("%v", err)
+		}
+		return conv, nil
+	}
+
+	// ExternalSecrets are an extra: without kubectl, or turned off, the page does not offer them.
+	external := func() error {
+		if !cfg().ExternalSecretsOn() {
+			return server.Conflict("Kubernetes is turned off in kvm's settings.")
+		}
+		if kube == nil || !kube.Available() {
+			return server.Errf(http.StatusServiceUnavailable, "kubectl not found.")
 		}
 		return nil
 	}
@@ -73,11 +115,16 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 	// ---- secrets ---------------------------------------------------------
 	h("GET /api/vaults/{vault}/secrets", func(r *http.Request) (any, error) {
 		vault := r.PathValue("vault")
-		at, items, err := backend.ListSecrets(vault, r.URL.Query().Get("refresh") == "true")
-		if err != nil {
-			return nil, err
+		view := cfg().NamingOn()
+		var conv eso.Convention
+		if view {
+			var err error
+			if conv, err = naming(); err != nil {
+				return nil, err
+			}
+			conv = conv.In(vault, cfg().targets())
 		}
-		prod, err := isProd(vault)
+		at, items, err := backend.ListSecrets(vault, r.URL.Query().Get("refresh") == "true")
 		if err != nil {
 			return nil, err
 		}
@@ -87,19 +134,152 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 			names[i] = s.Name
 			rows[i] = map[string]any{"name": s.Name, "version": s.Version, "enabled": s.Enabled, "created_on": s.CreatedOn,
 				"updated_on": s.UpdatedOn, "expires_on": s.ExpiresOn, "not_before": s.NotBefore, "content_type": s.ContentType,
-				"tags": s.Tags, "managed": s.Managed, "eso": ParseName(s.Name)}
+				"tags": s.Tags, "managed": s.Managed, "eso": nil}
+			if view {
+				rows[i]["eso"] = conv.Parse(s.Name)
+			}
 		}
-		return map[string]any{"vault": backend.VaultInfo(vault), "fetched_at": at, "prod": prod,
-			"presets": DiscoverPresets(names), "secrets": rows}, nil
+		m := mark(vault)
+		if m.State == markNew {
+			m.Suggest = cfg().suggest(vault, names)
+		}
+		out := map[string]any{"vault": backend.VaultInfo(vault), "fetched_at": at, "prod": m.State != markTest, "mark": m, "naming": nil,
+			"presets": Presets(nil, cfg().Filters, names), "secrets": rows}
+		if view {
+			out["naming"], out["presets"] = conv, Presets(&conv, cfg().Filters, names)
+		}
+		return out, nil
 	})
 	// Only the mutation guard classification; never secret values.
 	h("GET /api/vaults/{vault}/write-status", func(r *http.Request) (any, error) {
 		vault := r.PathValue("vault")
-		prod, err := isProd(vault)
+		return map[string]any{"vault": vault, "prod": isProd(vault), "confirm": isProd(vault) && protected()}, nil
+	})
+
+	// What the page offers before a vault is opened.
+	state := func() (any, error) {
+		c := cfg()
+		out := map[string]any{"naming": c.NamingOn(), "external_secrets": external() == nil, "show_filters": c.FiltersOn(),
+			"prod_confirmation": protected(), "file": fileOf(store), "error": nil}
+		if err := problem(); err != nil {
+			out["error"] = err.Error()
+		}
+		return out, nil
+	}
+	h("GET /api/state", func(*http.Request) (any, error) { return state() })
+	// patch: the buttons outside the Settings page each change one thing in the file.
+	patch := func(pattern string, f func(r *http.Request) (func(*Config) error, error)) {
+		h(pattern, func(r *http.Request) (any, error) {
+			if store == nil {
+				return nil, server.Errf(http.StatusNotImplemented, "Settings are read-only here.")
+			}
+			change, err := f(r)
+			if err != nil {
+				return nil, err
+			}
+			if err := store.Patch(change); err != nil {
+				return nil, err
+			}
+			return state()
+		})
+	}
+	patch("PUT /api/vault-marks", func(r *http.Request) (func(*Config) error, error) {
+		var body struct {
+			Vaults map[string]string `json:"vaults"`
+		}
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		if len(body.Vaults) == 0 {
+			return nil, invalid("vaults is required.")
+		}
+		return func(c *Config) error {
+			for vault, m := range body.Vaults {
+				if m != markTest && m != markProd {
+					return invalid("A vault is test or prod.")
+				}
+				if env := c.ProdEnvs[vault]; env != "" && m == markTest {
+					return prodEnvError(vault, env)
+				}
+				is := func(v string) bool { return v == vault }
+				c.ProdVaults, c.NonProdVaults = slices.DeleteFunc(c.ProdVaults, is), slices.DeleteFunc(c.NonProdVaults, is)
+				if m == markTest {
+					c.NonProdVaults = append(c.NonProdVaults, vault)
+				} else if c.ProdEnvs[vault] == "" {
+					c.ProdVaults = append(c.ProdVaults, vault)
+				}
+			}
+			return nil
+		}, nil
+	})
+	patch("PUT /api/prod-confirmation", func(r *http.Request) (func(*Config) error, error) {
+		var body struct {
+			On *bool `json:"on"`
+		}
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		if body.On == nil {
+			return nil, invalid("on is required.")
+		}
+		if !*body.On && r.Header.Get("X-KVM-Confirm") != "OFF" {
+			return nil, server.Errf(http.StatusPreconditionRequired, "Turning off the PROD confirmation has to be confirmed.")
+		}
+		return func(c *Config) error { c.ProdConfirmation = body.On; return nil }, nil
+	})
+	patch("PUT /api/filters", func(r *http.Request) (func(*Config) error, error) {
+		var body struct {
+			Show   *bool          `json:"show"`
+			Filter *shared.Filter `json:"filter"`
+			Remove string         `json:"remove"` // the pattern to forget
+		}
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		return func(c *Config) error {
+			if body.Show != nil {
+				c.ShowFilters = body.Show
+			}
+			list := []shared.Filter{}
+			placed := false
+			for _, f := range c.Filters {
+				switch {
+				case body.Remove != "" && f.Key() == (shared.Filter{Match: body.Remove}).Key():
+				case body.Filter != nil && f.Key() == body.Filter.Key():
+					list, placed = append(list, *body.Filter), true
+				default:
+					list = append(list, f)
+				}
+			}
+			if body.Filter != nil && !placed {
+				list = append(list, *body.Filter)
+			}
+			c.Filters = list
+			return nil
+		}, nil
+	})
+	patch("PUT /api/vault-context", func(r *http.Request) (func(*Config) error, error) {
+		var body struct{ Vault, Context string }
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		if err := external(); err != nil {
+			return nil, err
+		}
+		readers, err := kube.Readers(backend.VaultInfo(body.Vault).URI, false)
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"vault": vault, "prod": prod}, nil
+		if !contains(readers, body.Context) {
+			return nil, server.BadRequest("The context does not read this vault.")
+		}
+		return func(c *Config) error {
+			if c.KubeContexts == nil {
+				c.KubeContexts = map[string]string{}
+			}
+			c.KubeContexts[body.Vault] = body.Context
+			return nil
+		}, nil
 	})
 
 	// ---- settings ----------------------------------------------------------
@@ -125,6 +305,7 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 		if err := server.Decode(r, &body); err != nil {
 			return nil, err
 		}
+		body.Config.ProdConfirmation = nil // has its own question
 		if err := store.Save(body.Config.config(), body.SHA); err != nil {
 			return nil, err
 		}
@@ -154,6 +335,10 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 	h("GET /api/compare", func(r *http.Request) (any, error) {
 		q := r.URL.Query()
 		app, base, scope := q.Get("app"), q.Get("base"), q.Get("scope")
+		conv, err := naming()
+		if err != nil {
+			return nil, err
+		}
 		envs, ok := cfg().Apps.Find(app)
 		if !ok || len(envs) == 0 {
 			return nil, server.NotFound("App '%s' is not defined in the config (apps:).", app)
@@ -199,7 +384,9 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 			l := byVault[e.Vault]
 			cols[i] = CompareEnv{Env: e.Env, Vault: e.Vault, Items: l.items, Error: l.err}
 		}
-		return CompareEnvs(app, cols, base, scope), nil
+		out := CompareEnvs(conv, app, cols, base, scope)
+		out["naming"] = conv
+		return out, nil
 	})
 
 	h("GET /api/vaults/{vault}/secrets/{name}", func(r *http.Request) (any, error) {
@@ -215,8 +402,16 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"props": props, "versions": versions, "eso": ParseName(name),
-			"related": Related(name, backend.CachedNames(vault))}, nil
+		out := map[string]any{"props": props, "versions": versions, "eso": nil, "related": nil}
+		if cfg().NamingOn() {
+			conv, err := naming()
+			if err != nil {
+				return nil, err
+			}
+			conv = conv.In(vault, cfg().targets())
+			out["eso"], out["related"] = conv.Parse(name), Related(conv, name, backend.CachedNames(vault))
+		}
+		return out, nil
 	})
 	h("GET /api/vaults/{vault}/secrets/{name}/value", func(r *http.Request) (any, error) {
 		vault, name := r.PathValue("vault"), r.PathValue("name")
@@ -332,16 +527,62 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 		}
 		return map[string]any{"results": results, "ok": ok, "failed": len(results) - ok}, nil
 	})
+	// Names are built here only, and read back before the page may use them. A target that fails has an error.
 	h("POST /api/build-name", func(r *http.Request) (any, error) {
-		var body struct{ Prefix, Scope, Key string }
+		var body struct {
+			Targets []struct{ App, Env, Group string }
+			Scope   string
+			Key     string
+		}
 		if err := server.Decode(r, &body); err != nil {
 			return nil, err
 		}
-		name, err := BuildName(body.Prefix, body.Scope, body.Key)
-		if err != nil {
-			return nil, server.BadRequest("%s", err.Error())
+		if len(body.Targets) > maxBulk {
+			return nil, invalid("targets: at most %d.", maxBulk)
 		}
-		return map[string]any{"name": name, "eso": ParseName(name)}, nil
+		conv, err := naming()
+		if err != nil {
+			return nil, err
+		}
+		out := []builtName{}
+		for _, t := range body.Targets {
+			if t.Group != "" {
+				out = append(out, built(conv)(conv.GroupSecret(t.Group, body.Scope, body.Key)))
+			} else {
+				b := built(conv)(conv.AppSecret(t.App, t.Env, body.Scope, body.Key))
+				if b.ESO != nil {
+					b.ESO.Env = t.Env // also when the name does not say it
+				}
+				out = append(out, b)
+			}
+		}
+		return map[string]any{"names": out}, nil
+	})
+	// Explaining the layout of the names with an example: a preview of the choices, and saving them.
+	h("POST /api/layout", func(r *http.Request) (any, error) {
+		var body layoutRequest
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		_, items, err := backend.ListSecrets(body.Vault, false)
+		if err != nil {
+			return nil, err
+		}
+		names := make([]string, len(items))
+		for i, s := range items {
+			names[i] = s.Name
+		}
+		return cfg().previewLayout(body, names), nil
+	})
+	h("PUT /api/layout", func(r *http.Request) (any, error) {
+		var body layoutRequest
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		if err := saveLayout(store, body); err != nil {
+			return nil, err
+		}
+		return state()
 	})
 
 	// ---- soft-deleted ----------------------------------------------------
@@ -361,7 +602,7 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 		if err := checkName(name); err != nil {
 			return nil, err
 		}
-		if err := guard(r, vault); err != nil {
+		if err := named(r, vault); err != nil { // cannot be undone: asked also without the protection
 			return nil, err
 		}
 		if err := backend.Purge(vault, name); err != nil {
@@ -376,16 +617,24 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 		if err := checkName(name); err != nil {
 			return nil, err
 		}
-		if kube == nil || !kube.Available() {
-			return nil, server.Errf(http.StatusServiceUnavailable, "kubectl not found.")
+		if err := external(); err != nil {
+			return nil, err
 		}
-		contexts, err := kube.ContextsFor(backend.VaultInfo(vault).URI, vault, r.URL.Query().Get("refresh") == "true")
+		q := r.URL.Query()
+		again := q.Get("refresh") == "true"
+		contexts, err := kube.ContextsFor(backend.VaultInfo(vault).URI, vault, again)
+		if err == nil && q.Get("choose") == "true" {
+			contexts, err = kube.Readers(backend.VaultInfo(vault).URI, again)
+		}
 		if err != nil {
 			return nil, err
 		}
+		if len(contexts) > 1 { // the page asks once; the answer is kept in the settings
+			return map[string]any{"contexts": contexts, "choose": true, "items": []any{}}, nil
+		}
 		if len(contexts) == 0 {
 			return map[string]any{"contexts": []string{}, "items": []any{},
-				"detail": "No kube context has a ClusterSecretStore that reads this vault."}, nil
+				"detail": "No cluster was found that reads this vault."}, nil
 		}
 		items := []map[string]any{}
 		for _, c := range contexts {
@@ -409,8 +658,8 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 		if err := guard(r, vault); err != nil {
 			return nil, err
 		}
-		if kube == nil || !kube.Available() {
-			return nil, server.Errf(http.StatusServiceUnavailable, "kubectl not found.")
+		if err := external(); err != nil {
+			return nil, err
 		}
 		contexts, err := kube.ContextsFor(backend.VaultInfo(vault).URI, vault, false)
 		if err != nil {

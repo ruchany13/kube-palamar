@@ -18,15 +18,17 @@ const M = (() => {
   let formats = null;
   const compile = () => Object.keys(TR).filter((k) => /%[sdqvw]/.test(k)).map((key) => {
     const parts = key.split(/%(?:\d*[sdqvw])/).map((p) => p.replace(/%%/g, "%"));
-    return { key, length: parts.join("").length, re: new RegExp(`^${parts.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("([\\s\\S]*?)")}$`) };
+    return { key, quoted: key.match(/%\d*[sdqvw]/g).map((v) => v.endsWith("q")), length: parts.join("").length, re: new RegExp(`^${parts.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("([\\s\\S]*?)")}$`) };
   }).filter((f) => f.length >= 10) // "%s to %s" would match, and spoil, half of what Azure says
     .sort((a, b) => b.length - a.length); // the most specific first
+  // %q wrote the value in quotes; the translation has its own.
+  const unquote = (v) => { try { return JSON.parse(v); } catch { return v.replace(/^"|"$/g, ""); } };
   return function message(text) {
     if (LANG !== "tr" || typeof text !== "string" || !text) return text;
     if (TR[text]) return TR[text];
     for (const f of formats ||= compile()) {
       const m = text.match(f.re);
-      if (m) return TR[f.key].replace(/\{(\d+)\}/g, (all, i) => (m[+i + 1] === undefined ? all : message(m[+i + 1])));
+      if (m) return TR[f.key].replace(/\{(\d+)\}/g, (all, i) => (m[+i + 1] === undefined ? all : f.quoted[i] ? unquote(m[+i + 1]) : message(m[+i + 1])));
     }
     return text;
   };

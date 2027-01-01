@@ -250,7 +250,9 @@ func TestVaults(t *testing.T) {
 	}
 	test, prod := "/kvm/api/vaults/kv-demo-test-01", "/kvm/api/vaults/kv-demo-prod-01"
 	c.call(403, "GET", "/kvm/api/vaults/kv-demo-locked-01/secrets", "", "", nil)
-	c.call(200, "GET", "/kvm/api/compare?app=shop&base=test&scope=api", "", "", nil)
+	c.call(409, "GET", "/kvm/api/compare?app=shop&base=test&scope=api", "", "", nil)
+	c.call(428, "PUT", test+"/secrets/first", `{"value":"one"}`, "", nil) // nobody has said that it is a test vault
+	c.call(200, "PUT", "/kvm/api/vault-marks", `{"vaults":{"kv-demo-test-01":"test","kv-demo-stage-01":"test"}}`, "", nil)
 	c.call(403, "GET", test+"/secrets/shop-test--worker--Old--Token/value", "", "", nil)
 
 	// Create, update, read, delete, recover, purge.

@@ -2,7 +2,7 @@
 # When the shared ~/.config/palamar/palamar.yaml exists, kvm reads its settings from there instead and
 # only port and hosts are read from this file.
 # Every key is optional: subscriptions and vaults come from `az login`. Edits apply without a restart.
-# The ⚙ Settings page in the UI edits apps, prod_vaults, non_prod_vaults and kube_contexts for you.
+# You do not have to edit this file: kvm writes what you choose on its pages.
 
 # UI port (default 8765, or $KVM_PORT).
 # port: 8765
@@ -10,13 +10,19 @@
 # Extra host names allowed to reach the UI besides 127.0.0.1, localhost and *.internal (or $KVM_HOSTS).
 # hosts: [kvm.mybox.lan]
 
-# Writes to production vaults need the vault name typed in the UI. A vault counts as production when its
-# name contains "prod", it holds `<app>-prod--` secrets, or its name has no dev/test/tst part.
-# These lists override that guess:
+# A change in a production vault asks for the vault's name. Every vault in neither list counts as production; kvm asks
+# when you open it and writes the answer here.
 prod_vaults:
   - kv-shop-prod-01
 non_prod_vaults:
   - kv-shop-test-01
+
+# What kvm shows. use_naming is the apps and environments view; a file without it has the view on.
+# use_naming: true
+# external_secrets: true
+# show_filters: true
+# filters:
+#   - {match: mail-, label: Mail}   # names that start with mail-
 
 # Which kube context reads a vault (for ExternalSecret lookup and force-sync). Without an entry kvm finds
 # contexts whose ClusterSecretStore points at the vault.
@@ -31,3 +37,11 @@ apps:
     test: kv-shop-test-01
     stage: kv-shop-test-01
     prod: kv-shop-prod-01
+
+# How secret names are laid out, when yours differ. Every key is optional; these are the defaults (docs/kvm.md).
+# naming:
+#   template: "{app}-{env}--{scope}--{key}"   # names are built from this
+#   regex: ""                                 # reads names instead of the template: (?P<app>…), (?P<env>…), (?P<scope>…), (?P<key>…)
+#   apps: {blog: "{app}--{scope}--{key}"}     # apps with names of their own
+#   shared_scope: common                      # the scope every service of an app gets
+#   groups: []                                # secrets of no app, e.g. [{prefix: platform, label: Infra}]

@@ -17,29 +17,31 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ruchany13/kube-palamar/internal/core/eso"
 	"github.com/ruchany13/kube-palamar/internal/core/server"
 )
+
+var earlierConv, _ = earlier.Resolve()
 
 // ---- eso ----------------------------------------------------------------------
 
 func TestParseAppCommonAndService(t *testing.T) {
-	p := ParseName("lumo-test--common--Cache--Password")
-	if p.Kind != "app" || *p.Prefix != "lumo-test" || *p.Scope != "common" || *p.DotnetKey != "Cache__Password" ||
-		*p.K8sSecret != "shared-secrets" {
+	p := eso.Default().Parse("lumo-test--common--Cache--Password")
+	if p.Kind != "app" || *p.Prefix != "lumo-test" || *p.Scope != "common" || *p.DotnetKey != "Cache__Password" {
 		t.Fatalf("unexpected parse: %+v", p)
 	}
-	p = ParseName("lumo-test--billing-api--ConnectionStrings--DefaultConnection")
-	if *p.Scope != "billing-api" || *p.K8sSecret != "billing-api-secrets" {
+	p = eso.Default().Parse("lumo-test--billing-api--ConnectionStrings--DefaultConnection")
+	if *p.Scope != "billing-api" {
 		t.Fatalf("unexpected parse: %+v", p)
 	}
 }
 
 func TestParsePlatformAndOther(t *testing.T) {
-	p := ParseName("platform--otel--Collector--Token")
+	p := earlierConv.Parse("platform--otel--Collector--Token")
 	if p.Kind != "platform" || *p.Scope != "otel" {
 		t.Fatalf("unexpected parse: %+v", p)
 	}
-	if ParseName("legacy-secret").Kind != "other" {
+	if eso.Default().Parse("legacy-secret").Kind != "other" {
 		t.Fatal("legacy-secret should be other")
 	}
 }
@@ -47,7 +49,7 @@ func TestParsePlatformAndOther(t *testing.T) {
 func TestDiscoverPresets(t *testing.T) {
 	names := []string{"platform--a--b", "lumo-test--web--X", "lumo-stage--common--Y", "lumo-test--common--Z", "odd"}
 	byID := map[string]Preset{}
-	for _, p := range DiscoverPresets(names) {
+	for _, p := range DiscoverPresets(earlierConv, names) {
 		byID[p.ID] = p
 	}
 	if byID["platform"].Label != "Infra" || byID["platform"].Count != 1 {
@@ -61,39 +63,24 @@ func TestDiscoverPresets(t *testing.T) {
 	}
 }
 
-func TestIsProdVault(t *testing.T) {
-	if !IsProdVault("kv-mon-prod-01", nil) {
-		t.Fatal("prod in name")
-	}
-	if !IsProdVault("kv-core-01", []string{"lumo-prod--common--A"}) {
-		t.Fatal("prod secret names")
-	}
-	if !IsProdVault("kv-unknown-01", nil) {
-		t.Fatal("unknown vaults count as prod")
-	}
-	if IsProdVault("kv-core-tst-01", []string{"lumo-test--common--A", "lumo-stage--x--B"}) {
-		t.Fatal("tst vault is not prod")
-	}
-}
-
 func TestBuildNameNormalizes(t *testing.T) {
-	if n, _ := BuildName("lumo-test", "web", "ConnectionStrings:DefaultConnection"); n != "lumo-test--web--ConnectionStrings--DefaultConnection" {
+	if n, _ := eso.AppSecret("lumo", "test", "web", "ConnectionStrings:DefaultConnection"); n != "lumo-test--web--ConnectionStrings--DefaultConnection" {
 		t.Fatal(n)
 	}
-	if n, _ := BuildName("lumo-test", "common", "A__B"); n != "lumo-test--common--A--B" {
+	if n, _ := eso.AppSecret("lumo", "test", "common", "A__B"); n != "lumo-test--common--A--B" {
 		t.Fatal(n)
 	}
-	if _, err := BuildName("lumo-test", "web", "bad.key"); err == nil {
+	if _, err := eso.AppSecret("lumo", "test", "web", "bad.key"); err == nil {
 		t.Fatal("bad.key should fail")
 	}
 }
 
 func TestRelatedOverride(t *testing.T) {
 	names := map[string]bool{"lumo-test--common--Db--Pwd": true, "lumo-test--web--Db--Pwd": true, "lumo-stage--web--Db--Pwd": true}
-	if r := Related("lumo-test--web--Db--Pwd", names); r["overrides"] != "lumo-test--common--Db--Pwd" {
+	if r := Related(eso.Default(), "lumo-test--web--Db--Pwd", names); r["overrides"] != "lumo-test--common--Db--Pwd" {
 		t.Fatalf("%v", r)
 	}
-	if r := Related("lumo-test--common--Db--Pwd", names); !reflect.DeepEqual(r["overridden_by"], []string{"lumo-test--web--Db--Pwd"}) {
+	if r := Related(eso.Default(), "lumo-test--common--Db--Pwd", names); !reflect.DeepEqual(r["overridden_by"], []string{"lumo-test--web--Db--Pwd"}) {
 		t.Fatalf("%v", r)
 	}
 }
@@ -209,12 +196,19 @@ func (b *fakeBackend) Recover(_, name string) (SecretProps, error) {
 func (b *fakeBackend) Purge(_, name string) error { b.call("purge " + name); return nil }
 
 type fakeKube struct {
+	readers []string
 	matches []map[string]any
 	calls   []string
 }
 
 func (k *fakeKube) Available() bool { return true }
-func (k *fakeKube) ContextsFor(string, string, bool) ([]string, error) {
+func (k *fakeKube) ContextsFor(uri, _ string, refresh bool) ([]string, error) {
+	return k.Readers(uri, refresh)
+}
+func (k *fakeKube) Readers(string, bool) ([]string, error) {
+	if k.readers != nil {
+		return k.readers, nil
+	}
 	return []string{"prod-context"}, nil
 }
 func (k *fakeKube) Find(string, string) ([]map[string]any, error) { return k.matches, nil }
@@ -314,7 +308,7 @@ func TestUIIsServed(t *testing.T) {
 }
 
 func TestSecretsResponseHasPresetsAndProdFlag(t *testing.T) {
-	c := newClient(t, newFake("lumo-prod--common--A", "platform--x--Y"), nil, Config{})
+	c := newClient(t, newFake("lumo-prod--common--A", "platform--x--Y"), nil, Config{Naming: &earlier})
 	var r struct {
 		Prod    bool     `json:"prod"`
 		Presets []Preset `json:"presets"`
@@ -341,7 +335,7 @@ func TestWriteStatusDoesNotExposeSecretValues(t *testing.T) {
 	r := c.req("GET", "/api/vaults/kv-t/write-status", nil, hd)
 	var got map[string]any
 	r.json(t, &got)
-	if r.code != 200 || !reflect.DeepEqual(got, map[string]any{"vault": "kv-t", "prod": false}) {
+	if r.code != 200 || !reflect.DeepEqual(got, map[string]any{"vault": "kv-t", "prod": false, "confirm": false}) {
 		t.Fatalf("%d %v", r.code, got)
 	}
 }
@@ -479,15 +473,25 @@ func TestSetSecretKeepsContentType(t *testing.T) {
 }
 
 func TestBuildNameEndpoint(t *testing.T) {
-	c := newClient(t, newFake(), nil, Config{})
-	r := c.req("POST", "/api/build-name", map[string]string{"prefix": "lumo-test", "scope": "web", "key": "A:B"}, hd)
-	var got struct{ Name string }
-	r.json(t, &got)
-	if r.code != 200 || got.Name != "lumo-test--web--A--B" {
-		t.Fatalf("%d %s", r.code, r.body)
+	c := newClient(t, newFake(), nil, Config{Naming: &earlier})
+	build := func(scope, key string) []builtName {
+		r := c.req("POST", "/api/build-name", map[string]any{"scope": scope, "key": key,
+			"targets": []map[string]string{{"app": "lumo", "env": "test"}, {"group": "platform"}, {"group": "nope"}}}, hd)
+		var got struct{ Names []builtName }
+		r.json(t, &got)
+		if r.code != 200 || len(got.Names) != 3 || got.Names[2].Error == "" {
+			t.Fatalf("%d %s", r.code, r.body)
+		}
+		return got.Names
 	}
-	if r := c.req("POST", "/api/build-name", map[string]string{"prefix": "lumo-test", "scope": "web", "key": "a.b"}, hd); r.code != 400 {
-		t.Fatalf("%d", r.code)
+	n := build("web", "A:B")
+	if n[0].Name != "lumo-test--web--A--B" || n[1].Name != "platform--web--A--B" {
+		t.Fatalf("%+v", n)
+	}
+	for _, bad := range [][2]string{{"web", "a.b"}, {"web", ""}, {"", "a"}, {"Web_x", "a"}} {
+		if n := build(bad[0], bad[1]); n[0].Error == "" || n[0].Name != "" || n[1].Error == "" {
+			t.Errorf("%v: %+v", bad, n)
+		}
 	}
 }
 

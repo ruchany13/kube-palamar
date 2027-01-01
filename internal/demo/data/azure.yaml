@@ -24,6 +24,42 @@ subscriptions:
           - {name: shop-test--worker--Queue--Url, value: "amqp://queue.test.example.internal", age_days: 60}
           - {name: shop-test--worker--Old--Token, value: demo-value, age_days: 400, expires_in_days: -20, disabled: true}
           - {name: platform--grafana--admin, value: demo-value, age_days: 120}
+          - {name: platform--loki--bucket, value: demo-logs, age_days: 110}
+          # storefront: a Next.js site and a Go API, <app>-<env>-<service>-<key>.
+          - {name: storefront-test-web-NEXT-PUBLIC-API-URL, value: "https://api.test.example.internal", age_days: 40}
+          - {name: storefront-test-web-NEXT-PUBLIC-SITE-URL, value: "https://test.example.internal", age_days: 40}
+          - {name: storefront-test-web-NEXTAUTH-URL, value: "https://test.example.internal/auth", age_days: 40}
+          - {name: storefront-test-web-SENTRY-DSN, value: "https://sentry.test.example.internal/1", age_days: 12}
+          - {name: storefront-test-api-DATABASE-URL, value: "postgres://pg.test.example.internal/storefront", age_days: 75}
+          - {name: storefront-test-api-REDIS-URL, value: "redis://redis.test.example.internal:6379", age_days: 75}
+          - {name: storefront-test-api-GIN-MODE, value: "release", age_days: 90}
+          - {name: storefront-test-api-LOG-LEVEL, value: "debug", age_days: 5}
+          # blog: <app>--<service>--<key>; the vault says the environment.
+          - {name: blog--web--NEXT-PUBLIC-SITE-URL, value: "https://blog.test.example.internal", age_days: 150}
+          - {name: blog--web--REVALIDATE-SECONDS, value: "60", age_days: 150}
+          - {name: blog--web--CDN-URL, value: "https://cdn.test.example.internal", age_days: 20}
+          - {name: blog--api--DATABASE-URL, value: "postgres://pg.test.example.internal/blog", age_days: 150}
+          - {name: blog--api--PORT, value: "8080", age_days: 150}
+          - {name: blog--common--TIMEZONE, value: "Europe/Istanbul", age_days: 300}
+          # crm: the same with single dashes, <app>-<service>-<key>.
+          - {name: crm-web-SITE-URL, value: "https://crm.test.example.internal", age_days: 210}
+          - {name: crm-web-THEME, value: "dark", age_days: 33}
+          - {name: crm-api-DATABASE-URL, value: "postgres://pg.test.example.internal/crm", age_days: 210}
+          - {name: crm-api-SMTP-HOST, value: "smtp.test.example.internal", age_days: 210}
+          - {name: crm-worker-QUEUE-URL, value: "amqp://queue.test.example.internal", age_days: 18}
+          - {name: crm-worker-CONCURRENCY, value: "4", age_days: 18, disabled: true}
+          # Certificates and settings that belong to no app.
+          - {name: tls-wildcard-example, value: demo-certificate, content_type: application/x-pem-file, age_days: 320, expires_in_days: 21}
+          - {name: tls-internal-ca, value: demo-certificate, content_type: application/x-pem-file, age_days: 800, expires_in_days: -3}
+          - {name: feature-flags, value: '{"darkMode": true, "beta": ["crm"]}', content_type: application/json, tags: {owner: web-team}, age_days: 2}
+          # Names without a layout, as many vaults have them.
+          - {name: mail-smtp-host, value: smtp.example.internal, age_days: 300}
+          - {name: mail-smtp-port, value: "587", age_days: 300}
+          - {name: mail-smtp-tls, value: "true", age_days: 300}
+          - {name: mail-reply-to, value: help@example.internal, age_days: 45}
+          - {name: mail-sender, value: shop@example.internal, age_days: 45}
+          - {name: BillingServiceUrl, value: "https://billing.example.internal", content_type: text/plain, age_days: 700}
+          - {name: reports-storage-url, value: "https://reports.example.internal", age_days: 15}
           - {name: manual-note, value: does not follow the naming convention, age_days: 500}
         deleted:
           - {name: shop-test--api--Legacy--Key, value: demo-value, deleted_days_ago: 2}
@@ -36,6 +72,26 @@ subscriptions:
           - {name: shop-stage--common--Redis--Host, value: redis.stage.example.internal, age_days: 180}
           - {name: shop-stage--api--ConnectionStrings--Default, value: Host=pg.stage.example.internal;Database=shop;Username=shop;Password=demo, age_days: 90}
           - {name: shop-stage--worker--Queue--Url, value: "amqp://queue.stage.example.internal", age_days: 60}
+          # storefront: a Next.js site and a Go API, <app>-<env>-<service>-<key>.
+          - {name: storefront-stage-web-NEXT-PUBLIC-API-URL, value: "https://api.stage.example.internal", age_days: 40}
+          - {name: storefront-stage-web-NEXT-PUBLIC-SITE-URL, value: "https://stage.example.internal", age_days: 40}
+          - {name: storefront-stage-web-NEXTAUTH-URL, value: "https://stage.example.internal/auth", age_days: 40}
+          - {name: storefront-stage-api-DATABASE-URL, value: "postgres://pg.stage.example.internal/storefront", age_days: 75}
+          - {name: storefront-stage-api-REDIS-URL, value: "redis://redis.stage.example.internal:6379", age_days: 75}
+          - {name: storefront-stage-api-GIN-MODE, value: "release", age_days: 90}
+          - {name: storefront-stage-api-LOG-LEVEL, value: "info", age_days: 5}
+          # blog: <app>--<service>--<key>; the vault says the environment.
+          - {name: blog--web--NEXT-PUBLIC-SITE-URL, value: "https://blog.stage.example.internal", age_days: 150}
+          - {name: blog--web--REVALIDATE-SECONDS, value: "60", age_days: 150}
+          - {name: blog--api--DATABASE-URL, value: "postgres://pg.stage.example.internal/blog", age_days: 150}
+          - {name: blog--api--PORT, value: "8080", age_days: 150}
+          - {name: blog--common--TIMEZONE, value: "Europe/Istanbul", age_days: 300}
+          # crm: the same with single dashes, <app>-<service>-<key>.
+          - {name: crm-web-SITE-URL, value: "https://crm.stage.example.internal", age_days: 210}
+          - {name: crm-web-THEME, value: "dark", age_days: 33}
+          - {name: crm-api-DATABASE-URL, value: "postgres://pg.stage.example.internal/crm", age_days: 210}
+          - {name: crm-api-SMTP-HOST, value: "smtp.stage.example.internal", age_days: 210}
+          - {name: crm-worker-QUEUE-URL, value: "amqp://queue.stage.example.internal", age_days: 18}
   - id: 00000000-0000-0000-0000-000000000002
     name: demo-prod
     tenant: 00000000-0000-0000-0000-0000000000aa
@@ -51,6 +107,27 @@ subscriptions:
           - {name: shop-prod--api--ConnectionStrings--Default, value: Host=pg.prod.example.internal;Database=shop;Username=shop;Password=demo, age_days: 90}
           - {name: shop-prod--api--Stripe--ApiKey, value: demo-value, age_days: 30, expires_in_days: 300}
           - {name: shop-prod--worker--Queue--Url, value: "amqp://queue.prod.example.internal", age_days: 60}
+          # storefront: a Next.js site and a Go API, <app>-<env>-<service>-<key>.
+          - {name: storefront-prod-web-NEXT-PUBLIC-API-URL, value: "https://api.example.internal", age_days: 40}
+          - {name: storefront-prod-web-NEXT-PUBLIC-SITE-URL, value: "https://example.internal", age_days: 40}
+          - {name: storefront-prod-web-NEXTAUTH-URL, value: "https://example.internal/auth", age_days: 40}
+          - {name: storefront-prod-web-SENTRY-DSN, value: "https://sentry.example.internal/1", age_days: 12}
+          - {name: storefront-prod-api-DATABASE-URL, value: "postgres://pg.example.internal/storefront", age_days: 75}
+          - {name: storefront-prod-api-REDIS-URL, value: "redis://redis.example.internal:6379", age_days: 75}
+          - {name: storefront-prod-api-GIN-MODE, value: "release", age_days: 90}
+          # blog: <app>--<service>--<key>; the vault says the environment.
+          - {name: blog--web--NEXT-PUBLIC-SITE-URL, value: "https://blog.example.internal", age_days: 150}
+          - {name: blog--web--REVALIDATE-SECONDS, value: "60", age_days: 150}
+          - {name: blog--web--CDN-URL, value: "https://cdn.example.internal", age_days: 20}
+          - {name: blog--api--DATABASE-URL, value: "postgres://pg.example.internal/blog", age_days: 150}
+          - {name: blog--common--TIMEZONE, value: "Europe/Istanbul", age_days: 300}
+          # crm: the same with single dashes, <app>-<service>-<key>.
+          - {name: crm-web-SITE-URL, value: "https://crm.example.internal", age_days: 210}
+          - {name: crm-web-THEME, value: "dark", age_days: 33}
+          - {name: crm-api-DATABASE-URL, value: "postgres://pg.example.internal/crm", age_days: 210}
+          - {name: crm-api-SMTP-HOST, value: "smtp.example.internal", age_days: 210}
+          - {name: crm-worker-QUEUE-URL, value: "amqp://queue.example.internal", age_days: 18}
+          - {name: crm-worker-CONCURRENCY, value: "4", age_days: 18}
         deleted:
           - {name: shop-prod--api--Legacy--Key, value: demo-value, deleted_days_ago: 30}
       - name: kv-demo-locked-01 # listed, but reading it is refused
