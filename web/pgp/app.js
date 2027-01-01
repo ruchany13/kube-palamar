@@ -998,7 +998,7 @@ async function leaveSettings() {
   if (!settingsDirty()) { S.set = null; return true; }
   const ok = await modal((close) => [h("h3", {}, T("Discard changes?")), h("div", {}, T("Your changes to the settings are not saved yet.")),
     h("div", { class: "row" }, h("div", { class: "spacer" }), h("button", { class: "btn", onclick: () => close(false) }, T("Keep editing")),
-      h("button", { class: "btn danger", onclick: () => close(true) }, T("Discard")))]);
+      h("button", { class: "btn danger", onclick: () => close(true) }, T("Discard changes")))]);
   if (ok) S.set = null;
   return ok;
 }

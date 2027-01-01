@@ -112,6 +112,7 @@
   "Cancelled.": "İptal edildi.",
   "Stop remaining": "Kalanları durdur",
   "Cancel": "Vazgeç",
+  "Stop": "Durdur",
   "Preparation": "Hazırlık",
   "Only one diff can be applied per installation; deselected {0}.": "Bir kuruluma tek bir diff uygulanabilir; şu seçim kaldırıldı: {0}.",
   "{0} env targets → {1} installations → {2} distinct diffs": "{0} ortam hedefi → {1} kurulum → {2} farklı diff",

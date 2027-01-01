@@ -395,6 +395,9 @@ test("every app can have names of its own", async ({ page }) => {
   await row("crm").locator("summary").click();
   await expect(row("crm").locator(".vault-in").first()).toBeHidden();
   await expect(row("crm").locator(".vault-in").first()).toHaveValue("no vault!");
+  await page.locator("#settings-view").getByRole("button", { name: "Close", exact: true }).click();
+  await expect(modal(page).locator(".actions .btn")).toHaveText(["Keep editing", "Discard changes"]);
+  await modal(page).getByRole("button", { name: "Keep editing" }).click();
   await page.locator("#settings-view").getByRole("button", { name: "Discard changes" }).click();
   await page.getByLabel("Show apps and environments").uncheck();
   await saveSettings(page);

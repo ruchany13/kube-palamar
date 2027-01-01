@@ -28,6 +28,7 @@
 .versions { width: 100%; border-collapse: collapse; }
 .versions td { padding: 3px var(--s1); border-bottom: 1px solid var(--line-soft); }
 .masked { -webkit-text-security: disc; }
+#eso-box > .btn { margin-top: var(--s2); }
 .preview { border-style: dashed; margin-top: var(--s3); }
 
 /* comparing environments */

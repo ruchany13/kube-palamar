@@ -69,7 +69,7 @@ function modal(build) {
 const target = (vault = S.vault.name, prod = isProd()) => h("div", { class: "row target" }, h("span", { class: "mono muted" }, vault), prod ? prodBadge() : null);
 
 /** Confirmation dialog. On prod vaults the vault name must be typed, unless the protection is off; always: even then. */
-function confirmDialog({ title, body, names = null, require = null, danger = false, okText = T("Confirm"), vaultName = null, prod = null, always = false }) {
+function confirmDialog({ title, body, names = null, require = null, danger = false, okText = T("Confirm"), vaultName = null, prod = null, always = false, cancelText = T("Cancel") }) {
   const prodVault = (prod === null ? isProd() : prod) && (always || S.state.prod_confirmation);
   const need = prodVault ? (vaultName || S.vault.name) : require;
   return modal((box, close) => {
@@ -87,7 +87,7 @@ function confirmDialog({ title, body, names = null, require = null, danger = fal
       names ? h("div", { class: "box" }, names.map((n) => h("div", {}, n))) : null,
       need ? h("label", { class: "f" }, T`Type to confirm: `, h("b", { class: "mono" }, need)) : null,
       input,
-      h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(null) }, T("Cancel")), ok),
+      h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(null) }, cancelText), ok),
     );
     if (!need) setTimeout(() => ok.focus());
   });
@@ -850,7 +850,7 @@ async function newSecret() {
 
 // ---- ESO force-sync -------------------------------------------------------
 async function loadEso(name, box, options = {}) {
-  const again = (opts, text) => h("button", { class: "link", onclick: () => loadEso(name, box, opts) }, text);
+  const again = (opts, text) => h("button", { class: "btn sm", onclick: () => loadEso(name, box, opts) }, text);
   box.replaceChildren(h("div", { class: "muted" }, T("Searching with kubectl…")));
   let r;
   try { r = await api("GET", vpath(`/externalsecrets?${new URLSearchParams({ name, ...options })}`)); }
@@ -1222,7 +1222,7 @@ async function openSettings() {
 async function leaveSettings() {
   if (settingsDirty()) {
     const ok = await confirmDialog({ title: T("Discard changes?"), body: T("Your changes to the settings are not saved yet."),
-      okText: T("Discard"), danger: true, prod: false });
+      okText: T("Discard changes"), cancelText: T("Keep editing"), danger: true, prod: false });
     if (!ok) return false;
   }
   return true;
@@ -1289,7 +1289,7 @@ function renderSettings() {
   };
   const protection = S.state.prod_confirmation
     ? [h("span", { class: "muted" }, T("kvm asks for the vault's name before it changes a production vault.")),
-      h("button", { class: "link", onclick: turnProtectionOff }, T("Turn it off…"))]
+      h("button", { class: "btn sm", onclick: turnProtectionOff }, T("Turn it off…"))]
     : null; // the bar on top says so, and turns it on
 
   // ---- filters
@@ -1334,7 +1334,7 @@ function renderSettings() {
         h("div", { class: "spacer" }),
         h("button", { class: "btn ghost sm err-text", onclick: () => { d.apps.splice(ai, 1); delete d.naming?.apps?.[app.app]; rerender(); } }, T("Remove app"))),
       st.saved.apps.some((a) => a.app === app.app) ? h("div", { class: "set-row app-names" }, h("span", { class: "muted small" }, T("Names: ")),
-        h("button", { class: "link", onclick: () => explainNames(app.app) }, T("Change…"))) : null,
+        h("button", { class: "btn sm", onclick: () => explainNames(app.app) }, T("Change…"))) : null,
       app.envs.map(envRow),
       h("button", { class: "btn sm", onclick: () => { app.envs.push({ env: "", vault: "" }); rerender(); } }, icon("plus"), T("Add environment")));
   };
