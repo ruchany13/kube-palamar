@@ -324,5 +324,6 @@
   "Change…": "Düzenle…",
   "as the settings file says": "ayar dosyasında yazdığı gibi",
   "service": "servis",
-  "Service (scope)": "Servis (scope)"
+  "Service (scope)": "Servis (scope)",
+  "new app": "yeni uygulama"
 });

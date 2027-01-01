@@ -301,7 +301,11 @@ test("the user shows with one name how the names are built", async ({ page }) =>
   await page.getByLabel("Show apps and environments").check();
   await saveSettings(page);
   await openSettings(page);
-  await page.locator("#set-layout .set-card", { has: page.locator(".app-names", { hasText: "shop-test--" }) }).getByRole("button", { name: "Change…" }).click();
+  const shop = page.locator("#set-layout .set-card", { hasText: "shop-test--service--Key" });
+  await expect(shop.locator("summary")).toContainText("test · stage · prod");
+  await expect(shop.locator(".app-in")).toBeHidden(); // a row until it is opened, with the keyboard too
+  await shop.locator("summary").press("Enter");
+  await shop.getByRole("button", { name: "Change…" }).click();
   // kvm picked a real name and knows its parts; there is no template to read or write.
   const piece = (text) => modal(page).getByRole("combobox", { name: text, exact: true });
   await expect(piece("shop")).toHaveValue("app");
@@ -367,7 +371,15 @@ test("every app can have names of its own", async ({ page }) => {
   await expect(chip(page, "shop-test")).toContainText("6"); // the others are read as before
 
   await openSettings(page);
-  await expect(page.locator("#set-layout .app-names").last()).toContainText("platform--service--Key");
+  const row = (app) => page.locator("#set-layout .set-card").filter({ has: page.locator("summary b", { hasText: new RegExp(`^${app}$`) }) });
+  await expect(row("platform").locator("summary")).toContainText("platform--service--Key");
+  // What is typed stays when the row is closed.
+  await row("crm").locator("summary").click();
+  await row("crm").locator(".vault-in").first().fill("no vault!");
+  await row("crm").locator("summary").click();
+  await expect(row("crm").locator(".vault-in").first()).toBeHidden();
+  await expect(row("crm").locator(".vault-in").first()).toHaveValue("no vault!");
+  await page.locator("#settings-view").getByRole("button", { name: "Discard changes" }).click();
   await page.getByLabel("Show apps and environments").uncheck();
   await saveSettings(page);
 });
