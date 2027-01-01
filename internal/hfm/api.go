@@ -25,7 +25,7 @@ func invalid(format string, a ...any) error {
 
 // Options for NewServer.
 type Options struct {
-	Concurrency int
+	Concurrency func() int // parallel diffs; nil: DefaultConcurrency
 	Hosts       []string
 	Registry    Registry // nil: real HTTP
 }
@@ -35,8 +35,8 @@ func NewServer(state *HelmfileState, r run.Runner, o Options) http.Handler {
 	if o.Registry == nil {
 		o.Registry = HTTPRegistry{}
 	}
-	if o.Concurrency == 0 {
-		o.Concurrency = DefaultConcurrency
+	if o.Concurrency == nil {
+		o.Concurrency = func() int { return DefaultConcurrency }
 	}
 	jobs := NewJobManager(state, r, o.Concurrency)
 	versions := NewVersionManager(state, r, o.Registry)
