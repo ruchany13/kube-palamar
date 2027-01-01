@@ -109,7 +109,7 @@ func skipValue(src string, i int) int {
 func TestEveryPageTextIsTurkish(t *testing.T) {
 	for _, tool := range tools {
 		dict := dictionary(t, tool)
-		for _, file := range []string{"app.js", "bar.js"} {
+		for _, file := range []string{"app.js", "bar.js", "databases.js"} {
 			b, err := fs.ReadFile(web.Sub(tool), file)
 			if err != nil {
 				continue
@@ -189,7 +189,7 @@ func TestEveryServerTextIsTurkish(t *testing.T) {
 				if name == "Errf" {
 					at = 1
 				}
-				if !calls[name] || len(call.Args) <= at {
+				if !(calls[name] || name == "invalid" && tool == "pgp") || len(call.Args) <= at {
 					return true
 				}
 				if lit, ok := call.Args[at].(*ast.BasicLit); ok && lit.Kind == token.STRING {

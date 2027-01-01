@@ -4,6 +4,7 @@ products:
     environments:
       test:
         vault: kv-demo-test-01
+        postgres: pg-demo-test
         kube_context: demo-test
         namespace: shop-test
       stage:
@@ -12,8 +13,25 @@ products:
         namespace: shop-stage
       prod:
         vault: kv-demo-prod-01
+        postgres: pg-demo-prod
         kube_context: demo-prod
         namespace: shop-prod
         prod: true
+    pgp:
+      services:
+        - role: shop
+        - role: invoices
+        - role: payments
 keyvault:
   non_prod_vaults: [kv-demo-stage-01] # its name alone counts as production
+pgp:
+  service_list: false # pgp opens with the databases; the list can be turned on there
+  servers:
+    pg-demo-test:
+      admin_host: pg-demo-test.example.internal
+      app_host: pg-demo-test.example.internal
+      app_port: 5432
+    pg-demo-prod:
+      admin_host: pg-demo-prod.example.internal
+      app_host: pooler.demo-prod.example.internal
+      app_port: 6432

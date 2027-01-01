@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -51,9 +52,28 @@ type Admin interface {
 	EnsureService(ctx context.Context, role, verifier string) error
 	// SetupServiceDB runs inside the service database: public schema owner and grants.
 	SetupServiceDB(ctx context.Context, role string) error
+	// Databases lists the databases that are not the server's own, with their owners. It only reads.
+	Databases(ctx context.Context) ([]DatabaseInfo, error)
+	// CreateLogin makes a new role and fails when it exists; it never changes one.
+	CreateLogin(ctx context.Context, role, verifier string) error
+	// CreateOwnDatabase makes a new database of the role's name, owned by it and closed to PUBLIC, and fails
+	// when the database exists.
+	CreateOwnDatabase(ctx context.Context, role string) (created bool, err error)
+	// DropNewRole removes a role CreateLogin has just made. PostgreSQL refuses it when the role owns anything.
+	DropNewRole(ctx context.Context, role string) error
+	// SetPassword changes a role's password and nothing else.
+	SetPassword(ctx context.Context, role, verifier string) error
 	// GrantDB gives grantee privileges (shared.DBPrivileges) in the database db, owned by the role db.
 	GrantDB(ctx context.Context, db, grantee string, privileges []string) error
 	Close()
+}
+
+// DatabaseInfo is a database on a server and the role that owns it.
+type DatabaseInfo struct {
+	Name  string
+	Owner string
+	Login bool // the owner can log in
+	Admin bool // the owner is an administrator: a superuser, the user pgp connects as or one that makes roles
 }
 
 // MinServerVersion: GRANT ... WITH INHERIT TRUE, SET TRUE needs PostgreSQL 16.
@@ -95,17 +115,53 @@ func Verifier(password string) string {
 	return fmt.Sprintf("SCRAM-SHA-256$%d:%s$%s:%s", iter, b64(salt), b64(stored[:]), b64(mac(salted, "Server Key")))
 }
 
+// PasswordMatches reports whether pw is the password a verifier was made from, as a server does at sign-in. A
+// password that was never turned into a verifier is compared as it is.
+func PasswordMatches(verifier, pw string) bool {
+	rest, ok := strings.CutPrefix(verifier, "SCRAM-SHA-256$")
+	if !ok {
+		return verifier != "" && verifier == pw
+	}
+	params, keys, _ := strings.Cut(rest, "$")
+	iter, salt64, _ := strings.Cut(params, ":")
+	stored64, _, _ := strings.Cut(keys, ":")
+	n, err := strconv.Atoi(iter)
+	if err != nil {
+		return false
+	}
+	salt, err := base64.StdEncoding.DecodeString(salt64)
+	if err != nil {
+		return false
+	}
+	salted, err := pbkdf2.Key(sha256.New, pw, salt, n, 32)
+	if err != nil {
+		return false
+	}
+	h := hmac.New(sha256.New, salted)
+	h.Write([]byte("Client Key"))
+	stored := sha256.Sum256(h.Sum(nil))
+	return hmac.Equal([]byte(base64.StdEncoding.EncodeToString(stored[:])), []byte(stored64))
+}
+
 func ident(s string) string { return pgx.Identifier{s}.Sanitize() }
 
+// dsnValue quotes a value of a libpq connection string, where a backslash escapes.
+func dsnValue(s string) string {
+	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s) + "'"
+}
+
 func literal(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+
+// ErrNoRights: the admin user may not make databases and roles.
+var ErrNoRights = errors.New("the admin user needs CREATEDB and CREATEROLE")
 
 // PGX is the real Dialer.
 type PGX struct{ ConnectTimeout time.Duration }
 
 func (d PGX) config(c ConnInfo) (*pgx.ConnConfig, error) {
 	parts := []string{
-		"host=" + literal(c.Host), fmt.Sprintf("port=%d", c.Port), "user=" + literal(c.User),
-		"dbname=" + literal(c.Database), "sslmode=" + literal(c.SSLMode), "application_name=pgp",
+		"host=" + dsnValue(c.Host), fmt.Sprintf("port=%d", c.Port), "user=" + dsnValue(c.User),
+		"dbname=" + dsnValue(c.Database), "sslmode=" + dsnValue(c.SSLMode), "application_name=pgp",
 	}
 	timeout := d.ConnectTimeout
 	if timeout == 0 {
@@ -113,7 +169,7 @@ func (d PGX) config(c ConnInfo) (*pgx.ConnConfig, error) {
 	}
 	parts = append(parts, fmt.Sprintf("connect_timeout=%d", int(timeout.Seconds())))
 	if c.Password != "" {
-		parts = append(parts, "password="+literal(c.Password))
+		parts = append(parts, "password="+dsnValue(c.Password))
 	}
 	cfg, err := pgx.ParseConfig(strings.Join(parts, " "))
 	if err != nil {
@@ -162,7 +218,7 @@ func (a *pgxAdmin) exec(ctx context.Context, conn *pgx.Conn, stmts ...string) er
 		if _, err := conn.Exec(ctx, s); err != nil {
 			// Statements with a password carry a verifier, never the password; still keep them out of messages.
 			if strings.Contains(s, "PASSWORD") {
-				return fmt.Errorf("ALTER ROLE: %w", err)
+				return fmt.Errorf("%s ROLE: %w", strings.SplitN(s, " ", 2)[0], err)
 			}
 			return fmt.Errorf("%s: %w", strings.SplitN(s, " ", 3)[0]+" "+strings.SplitN(s, " ", 3)[1], err)
 		}
@@ -184,7 +240,7 @@ func (a *pgxAdmin) Preflight(ctx context.Context) error {
 		return err
 	}
 	if !ok {
-		return fmt.Errorf("the admin user needs CREATEDB and CREATEROLE")
+		return ErrNoRights
 	}
 	return nil
 }
@@ -288,6 +344,48 @@ func (a *pgxAdmin) EnsureService(ctx context.Context, role, verifier string) err
 	return a.exec(ctx, a.conn,
 		"REVOKE ALL ON DATABASE "+r+" FROM PUBLIC",
 		"GRANT ALL ON DATABASE "+r+" TO "+r)
+}
+
+// serverDatabases are made by PostgreSQL or by the cloud that runs it.
+var serverDatabases = []string{"postgres", "azure_maintenance", "azure_sys", "rdsadmin", "cloudsqladmin"}
+
+func (a *pgxAdmin) Databases(ctx context.Context) ([]DatabaseInfo, error) {
+	rows, err := a.conn.Query(ctx, `SELECT d.datname, r.rolname, r.rolcanlogin,
+			r.rolsuper OR r.rolcreaterole OR r.rolname = current_user OR r.rolname LIKE 'pg\_%'
+		FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba
+		WHERE NOT d.datistemplate AND d.datname <> ALL($1) ORDER BY d.datname`, serverDatabases)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (d DatabaseInfo, err error) {
+		err = row.Scan(&d.Name, &d.Owner, &d.Login, &d.Admin)
+		return d, err
+	})
+}
+
+func (a *pgxAdmin) CreateLogin(ctx context.Context, role, verifier string) error {
+	return a.exec(ctx, a.conn, "CREATE ROLE "+ident(role)+" LOGIN INHERIT NOCREATEDB NOCREATEROLE PASSWORD "+literal(verifier))
+}
+
+func (a *pgxAdmin) CreateOwnDatabase(ctx context.Context, role string) (bool, error) {
+	r := ident(role)
+	if err := a.exec(ctx, a.conn,
+		"GRANT "+r+" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE", // to hand the database to the role
+		"CREATE DATABASE "+r+" OWNER "+r+" TEMPLATE template0"); err != nil {
+		return false, err
+	}
+	if err := a.exec(ctx, a.conn, "REVOKE ALL ON DATABASE "+r+" FROM PUBLIC", "GRANT ALL ON DATABASE "+r+" TO "+r); err != nil {
+		return true, err
+	}
+	return true, a.SetupServiceDB(ctx, role)
+}
+
+func (a *pgxAdmin) DropNewRole(ctx context.Context, role string) error {
+	return a.exec(ctx, a.conn, "DROP ROLE "+ident(role))
+}
+
+func (a *pgxAdmin) SetPassword(ctx context.Context, role, verifier string) error {
+	return a.exec(ctx, a.conn, "ALTER ROLE "+ident(role)+" PASSWORD "+literal(verifier))
 }
 
 func (a *pgxAdmin) SetupServiceDB(ctx context.Context, role string) error {

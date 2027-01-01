@@ -12,6 +12,13 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres: # the oldest version pgp supports
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: throwaway
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -21,6 +28,8 @@ jobs:
           go-version-file: go.mod
       - run: make lint
       - run: make test
+        env:
+          PGP_TEST_SERVER: postgres://postgres:throwaway@127.0.0.1:5432/postgres?sslmode=disable
       - run: make build
       - name: Secret scan
         uses: gitleaks/gitleaks-action@v3
@@ -78,7 +87,7 @@ jobs:
           code=0; ./palamar status || code=$?
           [ "$code" -eq 3 ] || { echo "status after stop: $code, want 3"; exit 1; }
 
-  # The hfm, kvm and bgm pages in a real browser, on palamar-demo's made-up data.
+  # The pages in a real browser, on palamar-demo's made-up data.
   browser:
     runs-on: ubuntu-latest
     steps:

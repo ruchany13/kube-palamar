@@ -63,18 +63,21 @@ const DefaultServer = "default"
 
 // Server is a PostgreSQL server. Only admin_host, app_host and app_port are required.
 type Server struct {
-	Name             string   `yaml:"-" json:"name"`
-	Vault            string   `yaml:"vault,omitempty" json:"vault"` // admin and server role passwords; default: the env's vault
-	AdminHost        string   `yaml:"admin_host,omitempty" json:"admin_host"`
-	AdminPort        int      `yaml:"admin_port,omitempty" json:"admin_port"`
-	AdminUser        string   `yaml:"admin_user,omitempty" json:"admin_user"`
-	AdminSecret      string   `yaml:"admin_secret,omitempty" json:"admin_secret"`             // Key Vault secret NAME
-	AdminPasswordEnv string   `yaml:"admin_password_env,omitempty" json:"admin_password_env"` // local env var NAME
-	AppHost          string   `yaml:"app_host,omitempty" json:"app_host"`
-	AppPort          int      `yaml:"app_port,omitempty" json:"app_port"`
-	MigrationHost    string   `yaml:"migration_host,omitempty" json:"migration_host"`
-	MigrationPort    int      `yaml:"migration_port,omitempty" json:"migration_port"`
-	Roles            RoleRefs `yaml:"roles,omitempty" json:"roles"`
+	Name             string `yaml:"-" json:"name"`
+	Vault            string `yaml:"vault,omitempty" json:"vault"` // admin and server role passwords; default: the env's vault
+	AdminHost        string `yaml:"admin_host,omitempty" json:"admin_host"`
+	AdminPort        int    `yaml:"admin_port,omitempty" json:"admin_port"`
+	AdminUser        string `yaml:"admin_user,omitempty" json:"admin_user"`
+	AdminSecret      string `yaml:"admin_secret,omitempty" json:"admin_secret"`             // Key Vault secret NAME
+	AdminPasswordEnv string `yaml:"admin_password_env,omitempty" json:"admin_password_env"` // local env var NAME
+	AppHost          string `yaml:"app_host,omitempty" json:"app_host"`
+	AppPort          int    `yaml:"app_port,omitempty" json:"app_port"`
+	MigrationHost    string `yaml:"migration_host,omitempty" json:"migration_host"`
+	MigrationPort    int    `yaml:"migration_port,omitempty" json:"migration_port"`
+	// Prod is the answer to "test or production?" on pgp's page. Not answered (nil) counts as production, and
+	// so does a server that a `prod: true` environment uses.
+	Prod  *bool    `yaml:"prod,omitempty" json:"prod,omitempty"`
+	Roles RoleRefs `yaml:"roles,omitempty" json:"roles"`
 }
 
 func (s *Server) setName(n string) { s.Name = n }
@@ -284,11 +287,17 @@ type PGP struct {
 	Servers     Servers     `yaml:"servers,omitempty" json:"servers"`
 	ServerRoles ServerRoles `yaml:"server_roles,omitempty" json:"server_roles"`
 	Layouts     Layouts     `yaml:"layouts,omitempty" json:"layouts"`
+	// ProdConfirmation false: a change on a production server is not confirmed by typing. Left out means true.
+	ProdConfirmation *bool `yaml:"prod_confirmation,omitempty" json:"prod_confirmation,omitempty"`
+	// ServiceList shows or hides the service list (products, environments, services) on pgp's page. Left out
+	// means shown when the file has services.
+	ServiceList *bool `yaml:"service_list,omitempty" json:"service_list,omitempty"`
 }
 
 // Empty reports whether nothing is set.
 func (p PGP) Empty() bool {
-	return !p.KeyVault && p.SSLMode == "" && p.PoolSize == 0 && len(p.Servers) == 0 && len(p.ServerRoles) == 0 && len(p.Layouts) == 0
+	return !p.KeyVault && p.SSLMode == "" && p.PoolSize == 0 && len(p.Servers) == 0 && len(p.ServerRoles) == 0 && len(p.Layouts) == 0 &&
+		p.ProdConfirmation == nil && p.ServiceList == nil
 }
 
 // ServerFor is the server an env gives a logical server name ("" is the env's postgres).

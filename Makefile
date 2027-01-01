@@ -11,7 +11,7 @@ build: ## Build all tools into bin/
 	@for t in $(TOOLS); do go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$$t ./cmd/$$t || exit 1; done
 	@ls bin
 
-demo: ## Run hfm, kvm and bgm on made-up data (no cluster or Azure needed)
+demo: ## Run the tools on made-up data (no cluster, Azure or PostgreSQL needed)
 	go run ./cmd/palamar-demo --port $(PORT)
 
 install: ## go install all tools into $GOBIN

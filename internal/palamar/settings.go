@@ -61,6 +61,9 @@ func (set Settings) routes(mux *http.ServeMux, known []string) {
 		if err := server.Decode(r, &body); err != nil {
 			return nil, err
 		}
+		// pgp's own page turns its protection off, with a warning; here it stays as the file has it.
+		had, _ := set.Store.Get()
+		body.Config.PGP.ProdConfirmation = had.PGP.ProdConfirmation
 		if err := checkTools(body.Config.Tools, known); err != nil {
 			return nil, err
 		}
@@ -112,6 +115,7 @@ func Seed(kv shared.KVMView, pg shared.PGPView, helmfile shared.Helmfile) (share
 	if len(pg.Products) > 0 || !pg.PGP.Empty() {
 		// pgp.yaml without Key Vault has no vaults: keep kvm's, and its prod flags.
 		pg = shared.Clone(pg.Config()).PGPView()
+		pg.ProdConfirmation = nil // a new file starts with the protection on
 		for pi, vp := range pg.Products {
 			p, ok := c.Products.Find(vp.Name)
 			if !ok {

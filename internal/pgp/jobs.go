@@ -172,6 +172,7 @@ func (j *Job) Done() <-chan struct{} { return j.done }
 type Manager struct {
 	Dialer Dialer
 	Vault  Vault        // nil: Key Vault is not available
+	Vaults VaultLister  // nil: the vaults cannot be listed
 	Saved  *saved.Store // nil: passwords cannot be saved on this computer
 	Dir    string
 	TTL    time.Duration

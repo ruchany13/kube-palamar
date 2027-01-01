@@ -5,6 +5,8 @@ package pgp
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 
 	"github.com/ruchany13/kube-palamar/internal/core/eso"
@@ -197,13 +199,21 @@ func Resolve(v shared.PGPView, source string, isShared bool) (*Inventory, error)
 	for _, s := range v.Servers {
 		inv.Servers = append(inv.Servers, resolveServer(s, v.ServerRoles))
 	}
+	markedProd := func(e shared.Env) bool {
+		for _, name := range append([]string{e.Postgres}, slices.Collect(maps.Values(e.PostgresServers))...) {
+			if s, ok := v.Servers.Find(name); ok && s.Prod != nil && *s.Prod {
+				return true
+			}
+		}
+		return false
+	}
 	for _, p := range v.Products {
 		np := Product{Name: p.Name, Envs: []Env{}, Services: []Service{}}
 		for _, e := range p.Envs {
 			if !e.HasPostgres() {
 				continue
 			}
-			ne := Env{Name: e.Name, Vault: e.Vault, Prod: e.Prod || e.Name == "prod",
+			ne := Env{Name: e.Name, Vault: e.Vault, Prod: e.Prod || e.Name == "prod" || markedProd(e),
 				Servers: map[string]string{shared.DefaultServer: e.Postgres}}
 			for k, s := range e.PostgresServers {
 				ne.Servers[k] = s

@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/ruchany13/kube-palamar/internal/core/config"
+	"github.com/ruchany13/kube-palamar/internal/core/run"
 	"github.com/ruchany13/kube-palamar/internal/core/server"
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
 	"github.com/ruchany13/kube-palamar/internal/pgp/saved"
@@ -58,6 +59,7 @@ func (t Tool) Build(hosts []string) (http.Handler, error) {
 		fmt.Printf("pgp: %d products, %d servers, %d services, Key Vault %s\n", len(inv.Products), len(inv.Servers), services, kv)
 	}
 	jobs := NewManager(PGX{}, NewAzureVault(), filepath.Join(config.StateDir("pgp"), "jobs"))
+	jobs.Vaults = AzVaults{&run.Exec{}}
 	mode := t.Source.OwnConfig().PasswordStore
 	if m := os.Getenv("PGP_PASSWORD_STORE"); m != "" {
 		mode = m

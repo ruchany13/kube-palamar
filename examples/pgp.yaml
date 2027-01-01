@@ -29,9 +29,16 @@ key_vault: false
 # Maximum Pool Size in npgsql-pool connection strings (default 20).
 # pool_size: 20
 
+# Show the service list (Status, Provision, Runs). Left out: shown when there are services below.
+# service_list: true
+
+# false: pgp changes production servers without asking you to type PROD. Turn it off and on in the page.
+# prod_confirmation: true
+
 # PostgreSQL servers (instances). Several products and environments may share one.
 servers:
   shop-test:
+    # prod: false                  # test server; left out, the Databases page counts it as production
     # vault: kv-platform-test-01   # admin and server-role passwords; default: the vault of the env using it
     admin_host: pg-shop-test.example.internal
     # admin_port: 5432
@@ -72,7 +79,7 @@ server_roles:
   #   db_privileges: [connect, usage_schema, select_tables]
 
 # How a service maps to databases and secrets. The built-in "single" layout (the default) makes one
-# database named after the role and a ConnectionStrings--Default secret. A layout with instances
+# database named after the role and a ConnectionStrings--DefaultConnection secret. A layout with instances
 # (cells, tenants, shards) makes one per instance. db: {role}, {instance}, {instance:nodash};
 # secret key: {instance}; host app (default) or migration; format npgsql (default) or npgsql-pool.
 layouts:

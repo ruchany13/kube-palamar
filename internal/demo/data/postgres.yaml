@@ -1,0 +1,32 @@
+# The fake PostgreSQL servers of palamar-demo. Nothing here exists and nothing is connected to. Read once at
+# start; changes made in the page stay in memory. Every password in the demo is "demo".
+servers:
+  pg-demo-test.example.internal:
+    version: "16.4"
+    admins: [pgadmin]
+    databases:
+      - {name: shop, owner: shop}
+      - {name: shop_reports, owner: shop}
+      - {name: invoices, owner: invoices}
+      - {name: archive, owner: archive_owner}
+      - {name: scratch, owner: pgadmin}
+    no_login: [archive_owner]
+    users: [readonly]
+  pg-demo-prod.example.internal:
+    version: "16.4"
+    admins: [pgadmin]
+    databases:
+      - {name: shop, owner: shop}
+      - {name: invoices, owner: invoices}
+  pg-demo-new.example.internal: # not in the settings: for trying the first connection
+    version: "17.2"
+    admins: [pgadmin]
+    databases:
+      - {name: wiki, owner: wiki}
+  pg-demo-old.example.internal: # too old
+    version: "14.12"
+    admins: [pgadmin]
+  pg-demo-plain.example.internal: # offers no TLS
+    version: "16.4"
+    admins: [pgadmin]
+    no_tls: true
