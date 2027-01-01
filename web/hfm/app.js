@@ -95,9 +95,9 @@ function renderEnvFailures() {
   const failed = S.state.failed_envs || [];
   box.hidden = !failed.length;
   box.replaceChildren(...(failed.length ? [
-    h("div", {}, h("strong", { class: "warn-text" }, T`⚠ ${failed.length} environment(s) could not be rendered and are hidden: `),
+    h("div", {}, h("strong", { class: "warn-text" }, T`⚠ ${failed.length} environment(s) cannot be used and are hidden: `),
       failed.map((f) => f.name).join(", "), h("span", { class: "muted" }, T(". Fix the Helmfile, then press Reload."))),
-    ...failed.map((f) => h("details", {}, h("summary", {}, `helmfile -e ${f.name} build`),
+    ...failed.map((f) => h("details", { open: !!f.no_context }, h("summary", {}, f.no_context ? T`${f.name}: kube context not found` : `helmfile -e ${f.name} build`),
       h("pre", { class: "mono small" }, M(f.error)))),
   ] : []));
 }
@@ -294,8 +294,11 @@ function renderActionPanel() {
   const defs = [...S.sel].map((i) => S.state.definitions[i]);
   const avail = S.state.envs.filter((e) => defs.some((d) => d.targets[e.name]?.installed));
   S.envs = new Set([...S.envs].filter((n) => avail.some((e) => e.name === n)));
-  const byCluster = {};
-  for (const e of avail) (byCluster[e.cluster || "?"] ||= []).push(e);
+  const boxes = new Map(); // by the kube contexts the environment's releases go to
+  for (const e of avail) {
+    const key = e.contexts.join("\n");
+    boxes.set(key, [...(boxes.get(key) || []), e]);
+  }
   const pick = (names) => { S.envs = new Set(names); renderActionPanel(); };
   const stale = new Set(defs.flatMap((d) => outOfSyncTargets(d.index).map((t) => t.env)));
   const t = targets();
@@ -305,16 +308,21 @@ function renderActionPanel() {
       h("b", {}, T`${S.sel.size} release${S.sel.size > 1 ? "s" : ""} selected`),
       h("span", { class: "muted" }, T("· choose target environments")), h("div", { class: "spacer" }),
       h("button", { class: "btn ghost sm", onclick: () => { S.sel.clear(); renderReleases(); } }, T("Clear selection"))),
-    h("div", { class: "env-picker" }, Object.entries(byCluster).map(([cluster, envs]) => {
-      const isProd = envs.some((e) => e.prod);
+    h("p", { class: "muted small env-help" }, T("Each box is a kube context from your kubeconfig, that is, one Kubernetes cluster. The rows in it are the Helmfile environments installed on that cluster; an environment that uses several has a box naming all of them. PROD marks production: an apply there asks you to type PROD.")),
+    h("div", { class: "env-picker" }, [...boxes.values()].map((envs) => {
+      const contexts = envs[0].contexts;
+      // A cluster can have both kinds: then each production environment carries the mark, not the card.
+      const isProd = envs.every((e) => e.prod);
       return h("div", { class: "env-card" + (isProd ? " prod" : "") },
-        h("div", { class: "env-card-head" }, h("span", {}, cluster), isProd ? badge("PROD", "prod") : null),
+        h("div", { class: "env-card-head" }, h("div", {}, h("div", { class: "env-card-kind" }, contexts.length > 1 ? T("Kube contexts") : T("Kube context")),
+          contexts.map((c) => h("div", { class: "mono env-card-name" }, c))), isProd ? badge("PROD", "prod") : null),
         envs.map((e) => {
           const n = defs.filter((d) => d.targets[e.name]?.installed).length;
-          return h("label", { class: "env-opt" + (S.envs.has(e.name) ? " on" : "") },
+          return h("label", { class: "env-opt" + (e.prod ? " prod" : "") + (S.envs.has(e.name) ? " on" : "") },
             h("input", { type: "checkbox", checked: S.envs.has(e.name),
               onchange: (ev) => { ev.target.checked ? S.envs.add(e.name) : S.envs.delete(e.name); renderActionPanel(); } }),
             h("span", { class: "mono" }, e.name),
+            e.prod && !isProd ? badge("PROD", "prod") : null,
             stale.has(e.name) ? h("span", { class: "warn-text", title: T("Has out-of-sync installations") }, "⚠") : null,
             defs.length > 1 ? h("span", { class: "muted small" }, `${n}/${defs.length}`) : null);
         }));
@@ -388,7 +396,7 @@ function renderDrawer() {
       h("dl", { class: "kv" },
         h("dt", {}, "Chart"), h("dd", { class: "mono" }, d.charts.join(", ")),
         h("dt", {}, T("Type")), h("dd", {}, d.kind),
-        h("dt", {}, "installed"), h("dd", { class: "mono" }, d.installed_expr),
+        h("dt", {}, "installed"), h("dd", { class: "mono" }, d.installed_expr || "–"),
         h("dt", {}, "needs"), h("dd", { class: "mono" }, d.needs.join(", ") || "—")),
       values.length ? h("div", {}, h("div", { class: "muted small" }, T`Values (${firstEnv})`),
         h("div", { class: "list-box" }, values.map((v) => h("div", {}, v)))) : null),

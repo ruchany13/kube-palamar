@@ -137,7 +137,7 @@ type hfmStatusIn struct {
 type hfmStatusOut struct {
 	LoadedAt     string            `json:"loaded_at" jsonschema:"when palamar last read the helmfile"`
 	Environments []hfmEnv          `json:"environments"`
-	FailedEnvs   []string          `json:"failed_environments,omitempty" jsonschema:"environments helmfile could not render; their releases are not listed"`
+	FailedEnvs   []string          `json:"failed_environments,omitempty" jsonschema:"environments that could not be rendered or have no kube context; their releases are not listed"`
 	Clusters     []hfmCluster      `json:"clusters" jsonschema:"kube contexts scanned so far; none means nothing was compared with a cluster yet (hfm_scan)"`
 	Scanning     bool              `json:"scanning,omitempty" jsonschema:"a scan is running, so sync states are incomplete"`
 	Total        int               `json:"total" jsonschema:"installations that match"`

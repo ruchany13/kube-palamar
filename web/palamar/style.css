@@ -22,7 +22,7 @@ pre.err { color: var(--danger); background: var(--panel); border: 1px solid var(
 .note { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin: 12px 0; }
 .note.warn { border-color: var(--warn); }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-input[type=text], input:not([type]) { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px;
+input[type=text], input[type=number], input:not([type]) { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px;
   padding: 5px 8px; outline: none; min-width: 0; }
 input:focus { border-color: var(--accent); }
 .product { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 10px 0; background: var(--panel); }
@@ -46,3 +46,13 @@ code { font-family: var(--mono); font-size: 12px; }
   border-radius: 6px; margin: 6px 0; background: var(--panel); cursor: pointer; }
 .choice.dis { opacity: .55; cursor: default; } .choice input { margin-top: 3px; }
 label.check { display: inline-flex; gap: 6px; align-items: center; }
+/* settings with a label, an input and an explanation below each other */
+.fields { max-width: 640px; display: grid; gap: 16px; }
+.fields section { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 14px 16px; display: grid; gap: 16px; }
+.fields h3 { font-size: 14px; margin: 0; }
+.fields p { margin: 0; line-height: 1.5; }
+.field { display: grid; gap: 6px; }
+.field label { font-weight: 600; }
+.field input { width: 100%; box-sizing: border-box; }
+.field input[type=number] { width: 110px; }
+.fields .example { border-left: 3px solid var(--accent); padding-left: 10px; }
