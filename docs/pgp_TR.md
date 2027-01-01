@@ -113,7 +113,7 @@ ve veritabanı açar:
 
 ### Ürünler (products)
 
-Ürün, secret adlarındaki `<app>`'tir. Ortamları ortak ayarlardan gelir. Burada her ortam kendi
+Ürün, secret adlarındaki `<app>`'tir. kvm de aynı ürünleri ve ortamları kullanır. Burada her ortam kendi
 sunucusunu `postgres` altında belirtir. Başka sunucularda duran servisler için `postgres_servers` altına
 (`{reports: reports-test}`) ek sunucular eklenir.
 

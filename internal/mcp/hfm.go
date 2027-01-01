@@ -53,6 +53,7 @@ type hfmState struct {
 	} `json:"envs"`
 	Failed  []hfmEnv `json:"failed_envs"`
 	Confirm *bool    `json:"prod_confirmation"`
+	Problem string   `json:"problem"`
 	Defs    []struct {
 		Index         int      `json:"index"`
 		Label         string   `json:"label"`
@@ -347,6 +348,9 @@ func hfmStatus(ctx context.Context, c *client, in hfmStatusIn) (hfmStatusOut, er
 	var live hfmLive
 	if err := c.call(ctx, "GET", "/hfm/api/state", nil, nil, &st); err != nil {
 		return hfmStatusOut{}, err
+	}
+	if st.Problem != "" {
+		return hfmStatusOut{}, fmt.Errorf("hfm has no helmfile loaded: %s", maskText(st.Problem))
 	}
 	if err := c.call(ctx, "GET", "/hfm/api/live", nil, nil, &live); err != nil {
 		return hfmStatusOut{}, err

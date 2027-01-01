@@ -114,32 +114,30 @@ func (t *Tool) HelmfilePath() (path string, explicit bool, err error) {
 	return "", false, fmt.Errorf("no Helmfile found: pass --file, set HFM_FILE, set `file:` in %s, or run hfm in the Helmfile's directory", where)
 }
 
-// Build loads the Helmfile and creates the handler; hosts is the allow-list of the server it runs in.
+// Build loads the Helmfile and creates the handler; hosts is the allow-list of the server it runs in. Without a
+// Helmfile, or with one that cannot be loaded, the page asks for the file; not when --file or HFM_FILE names it,
+// because the page cannot change those.
 func (t *Tool) Build(hosts []string) (http.Handler, error) {
-	path, explicit, err := t.HelmfilePath()
+	path, _, err := t.HelmfilePath()
 	if err != nil {
-		return nil, err
+		fmt.Fprintln(os.Stderr, err)
 	}
 	runner := run.New(map[string]string{"HELM_DIFF_COLOR": "false", "NO_COLOR": "1"})
 	state := NewState(path, runner)
 	state.Settings = NewSettings(t.Shared, config.Path("hfm"))
-	if !explicit {
-		// Reload picks up a file changed in the settings.
-		state.PathProvider = func() string {
-			if p, _, err := t.HelmfilePath(); err == nil {
-				return p
-			}
-			return path
-		}
-	}
+	state.PathFixed = t.File != "" || os.Getenv("HFM_FILE") != ""
+	// Reload picks up a file changed in the settings.
+	state.PathProvider = func() string { p, _, _ := t.HelmfilePath(); return p }
 	fmt.Printf("Loading Helmfile: %s\n", state.Path())
-	snap, err := state.Load()
-	if err != nil {
+	if snap, err := state.Load(); err == nil {
+		fmt.Printf("%d environments, %d release definitions.\n", len(snap.EnvNames), len(snap.Definitions))
+		for _, f := range snap.Failed {
+			fmt.Fprintf(os.Stderr, "Skipped environment %s (shown in the UI):\n%s\n", f.Name, f.Error)
+		}
+	} else if state.PathFixed {
 		return nil, fmt.Errorf("could not load Helmfile: %w", err)
-	}
-	fmt.Printf("%d environments, %d release definitions.\n", len(snap.EnvNames), len(snap.Definitions))
-	for _, f := range snap.Failed {
-		fmt.Fprintf(os.Stderr, "Skipped environment %s (shown in the UI):\n%s\n", f.Name, f.Error)
+	} else {
+		fmt.Fprintf(os.Stderr, "could not load Helmfile (shown in the UI): %v\n", err)
 	}
 	return NewServer(state, runner, Options{Concurrency: t.Parallel, Hosts: hosts}), nil
 }

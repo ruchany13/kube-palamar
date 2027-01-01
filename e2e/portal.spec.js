@@ -6,7 +6,7 @@ test("the portal lists the tools and the settings open", async ({ page }) => {
   await expect(page.locator('a[href="/kvm/"]').first()).toBeVisible();
   await expect(page.locator('a[href="/bgm/"]').first()).toBeVisible();
   await page.goto("/settings");
-  await expect(page.getByRole("row", { name: /kv-demo-prod-01/ }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Shared settings" })).toBeVisible();
 });
 
 test("the language is changed in the settings, for every tool", async ({ page }) => {
@@ -35,8 +35,53 @@ test("the language is changed in the settings, for every tool", async ({ page })
   await expect(page.locator("#to-report")).toHaveText("Report");
 });
 
-test("the settings lead to the list of environments in hfm", async ({ page }) => {
+// The demo's file, without what this page may change.
+const file = async (page) => {
+  const { config } = await (await page.request.get("/_palamar/api/settings", { headers: { "X-Palamar": "1" } })).json();
+  delete config.tools;
+  return config;
+};
+
+test("the shared settings have only what every tool shares, and keep the rest", async ({ page }) => {
   await page.goto("/#settings");
-  await page.getByRole("link", { name: "Open the list →" }).click();
-  await expect(page.locator("#env-setup")).toBeVisible();
+  const body = page.locator("#set-body");
+  await expect(body.getByRole("heading")).toHaveText(["Language", "Tools", "Settings file", "About"]);
+  await expect(body.locator("code").last()).toContainText("palamar.yaml");
+  await expect(body.getByRole("link", { name: "Documentation" })).toBeVisible();
+
+  const before = await file(page);
+  expect(before.products[0].environments[2]).toMatchObject({ vault: "kv-demo-prod-01", kube_context: "demo-prod", namespace: "shop-prod", prod: true });
+  const bgm = body.getByRole("checkbox", { name: /Budget Manager/ });
+  await bgm.uncheck();
+  await expect(page.locator("#toasts")).toContainText("Budget Manager is off.");
+  await expect(page.locator('#palamar-bar a[href="/bgm/"]')).toHaveCount(0);
+  await bgm.check();
+  await expect(page.locator('#palamar-bar a[href="/bgm/"]')).toBeVisible();
+  expect(await file(page)).toEqual(before);
+});
+
+test("without a settings file the page leads to setup", async ({ page }) => {
+  await page.route("**/_palamar/api/settings", async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), exists: false } });
+  });
+  await page.goto("/#settings");
+  await expect(page.locator("#set-body").getByRole("checkbox").first()).toBeDisabled();
+  await page.getByRole("link", { name: "Set up →" }).click();
+  await expect(page).toHaveURL(/#setup$/);
+});
+
+test("earlier settings are shown before they replace anything", async ({ page }) => {
+  await page.route("**/_palamar/api/settings", async (route) => {
+    if (route.request().method() === "PUT") throw new Error("nothing may be saved here");
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), legacy_exists: true, legacy_path: "/old/config.yaml" } });
+  });
+  await page.route("**/_palamar/api/settings/legacy", (route) => route.fulfill({ json: { path: "/old/config.yaml",
+    config: { products: [{ name: "old", environments: [{ name: "test", vault: "kv-old" }] }], keyvault: {}, helmfile: { file: "" }, pgp: {} } } }));
+  await page.goto("/#settings");
+  await page.getByRole("button", { name: "Import earlier settings…" }).click();
+  await expect(page.locator("#set-body .note")).toContainText("old (test)");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.locator("#set-body .note")).toHaveCount(0);
 });

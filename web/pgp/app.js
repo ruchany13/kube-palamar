@@ -954,7 +954,7 @@ function renderSettings() {
       h("button", { class: "btn", onclick: () => { d.layouts.push({ name: "", db: "{role}_{instance:nodash}", instances: [], secrets: [] }); rerender(); } }, icon("plus"), T("Add layout"))),
     h("section", { class: "set-section" },
       h("h3", {}, T("Products")),
-      h("p", { class: "muted" }, T("Environments come from the shared settings (palamar/kvm); here you pick each one's PostgreSQL server and the product's services.")),
+      h("p", { class: "muted" }, T("kvm uses the same environments, so a change here shows there too. Pick each one's PostgreSQL server and the product's services.")),
       d.products.map(productCard),
       h("button", { class: "btn", onclick: () => { d.products.push({ name: "", environments: [], pgp: { role_prefix: "", services: [] } }); rerender(); } }, icon("plus"), T("Add product"))),
     h("section", { class: "set-section", id: "saved-section" }),

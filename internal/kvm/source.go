@@ -23,7 +23,7 @@ func NewSource(path string, sh *shared.Store) *Source {
 func (s *Source) UsesShared() bool { return s.Shared.Active() }
 
 func fromShared(v shared.KVMView) Config {
-	c := Config{ProdVaults: v.ProdVaults, NonProdVaults: v.NonProdVaults, KubeContexts: v.KubeContexts, Naming: v.Naming, Features: v.Features, ProdEnvs: v.ProdEnvs}
+	c := Config{ProdVaults: v.ProdVaults, NonProdVaults: v.NonProdVaults, KubeContexts: v.KubeContexts, Naming: v.Naming, Features: v.Features, ProdEnvs: v.ProdEnvs, PGPEnvs: v.PGPEnvs}
 	for _, a := range v.Apps {
 		app := App{Name: a.Name}
 		for _, e := range a.Envs {
@@ -78,14 +78,10 @@ func (s *Source) Save(c Config, base string) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	cur, _ := s.Shared.Get()
-	for vault, env := range cur.KVM().ProdEnvs {
-		if contains(c.NonProdVaults, vault) {
-			return prodEnvError(vault, env)
-		}
-	}
 	err := s.Shared.Update(base, func(sc *shared.Config) error {
+		was := shared.Clone(*sc).Products
 		sc.ApplyKVM(toShared(c))
+		sc.ClearProd(c.NonProdVaults, was)
 		return nil
 	})
 	if e, ok := err.(*shared.Invalid); ok {
@@ -107,10 +103,6 @@ func (s *Source) OwnView() shared.KVMView {
 	c := s.Own.Get()
 	c.UseNaming = shared.Bool(c.NamingOn()) // a kvm.yaml from before the setting has it on
 	return toShared(c)
-}
-
-func prodEnvError(vault, env string) error {
-	return server.Conflict("%s is the vault of %s, and that environment is marked as production in palamar.yaml. Change it on the Shared settings page.", vault, env)
 }
 
 // Problem is why the file in use cannot be read now.
@@ -143,11 +135,18 @@ func (s *Source) Patch(f func(*Config) error) error {
 	}
 	err = s.Shared.Update(sha, func(sc *shared.Config) error {
 		k := &sc.Keyvault
-		c := Config{ProdVaults: k.ProdVaults, NonProdVaults: k.NonProdVaults, KubeContexts: k.KubeContexts, Features: k.Features, ProdEnvs: sc.KVM().ProdEnvs}
+		v := sc.KVM()
+		c := Config{ProdVaults: k.ProdVaults, NonProdVaults: k.NonProdVaults, KubeContexts: k.KubeContexts, Features: k.Features,
+			ProdEnvs: maps.Clone(v.ProdEnvs), PGPEnvs: v.PGPEnvs}
 		if err := f(&c); err != nil {
 			return err
 		}
 		k.ProdVaults, k.NonProdVaults, k.KubeContexts, k.Features = c.ProdVaults, c.NonProdVaults, c.KubeContexts, c.Features
+		for vault := range v.ProdEnvs {
+			if c.ProdEnvs[vault] == "" { // f marked it as test
+				sc.ClearProd([]string{vault}, sc.Products)
+			}
+		}
 		return nil
 	})
 	if e, ok := err.(*shared.Invalid); ok {

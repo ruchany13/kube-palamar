@@ -69,7 +69,6 @@
 .set-row .vault-in { font: var(--fs-sm) var(--mono); }
 .mark-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s5); padding: var(--s2) 0; border-bottom: 1px solid var(--line); max-width: 620px; }
 .mark-row .mono { overflow-wrap: anywhere; }
-.seg label.locked { cursor: not-allowed; }
 .protect { margin-top: var(--s4); }
 
 /* how the names of an app are built */

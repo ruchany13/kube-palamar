@@ -187,7 +187,7 @@
   "How a service maps to databases and secrets. The built-in single layout makes one database named after the role and one ": "Bir servisin hangi veritabanlarına ve secret'lara karşılık geldiği. Hazır gelen single layout, rolün adıyla bir veritabanı ve bir ",
   " secret. A layout with instances (cells, tenants, shards) makes one database per instance.": " secret'ı oluşturur. Instance'ları olan bir layout (cell, tenant, shard) her instance için ayrı veritabanı oluşturur.",
   "Products": "Ürünler",
-  "Environments come from the shared settings (palamar/kvm); here you pick each one's PostgreSQL server and the product's services.": "Ortamlar ortak ayarlardan gelir (palamar/kvm). Burada her ortamın PostgreSQL sunucusunu ve ürünün servislerini seçersiniz.",
+  "kvm uses the same environments, so a change here shows there too. Pick each one's PostgreSQL server and the product's services.": "kvm de aynı ortamları kullanır; buradaki değişiklik orada da görünür. Her ortamın PostgreSQL sunucusunu ve ürünün servislerini seçin.",
   "Add product": "Ürün ekle",
   "~/src/infra/migration-overrides/shop.json (optional)": "~/src/infra/migration-overrides/shop.json (isteğe bağlı)",
   "Import services into {0}": "Servislerin aktarılacağı ürün: {0}",

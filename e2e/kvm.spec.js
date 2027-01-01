@@ -72,7 +72,7 @@ test("a vault is production until it is marked as a test one", async ({ page }) 
   const row = (vault) => page.locator("#set-vaults .mark-row", { hasText: vault });
   await expect(row("kv-demo-test-01").getByRole("radio", { name: "Test" })).toBeChecked();
   await expect(row("kv-demo-prod-01")).toContainText("shop/prod is marked as production");
-  await expect(row("kv-demo-prod-01").getByRole("radio", { name: "Test" })).toBeDisabled();
+  await expect(row("kv-demo-prod-01").getByRole("radio", { name: "Prod" })).toBeChecked();
   await expect(row("kv-demo-stage-01")).toContainText("not chosen yet, counts as production");
 });
 
@@ -398,4 +398,50 @@ test("every app can have names of its own", async ({ page }) => {
   await page.locator("#settings-view").getByRole("button", { name: "Discard changes" }).click();
   await page.getByLabel("Show apps and environments").uncheck();
   await saveSettings(page);
+});
+
+test("the production mark of palamar.yaml is changed here, and asks when pgp goes by it too", async ({ page }) => {
+  const url = "/_palamar/api/settings", headers = { "X-Palamar": "1" };
+  const read = async () => (await page.request.get(url, { headers })).json();
+  const write = async (config) => expect((await page.request.put(url, { headers, data: { sha: (await read()).sha, config } })).ok()).toBe(true);
+  const before = (await read()).config;
+  const config = structuredClone(before);
+  config.products.find((p) => p.name === "shop").environments.find((e) => e.name === "prod").postgres = "demo";
+  config.pgp.servers = [{ name: "demo", admin_host: "pg.example.internal", app_host: "pg.example.internal", app_port: 5432 }];
+  await write(config);
+  const flags = async () => (await read()).config.products.flatMap((p) => p.environments).filter((e) => e.vault === "kv-demo-prod-01").map((e) => e.prod);
+  const open = async () => {
+    await page.goto("/kvm/");
+    await page.locator("#sub-select").selectOption({ label: "demo-prod" });
+    await page.locator("#vault-list li", { hasText: "kv-demo-prod-01" }).click();
+    await expect(page.locator("#vault-meta")).toContainText("secret ·");
+  };
+
+  await open();
+  await page.locator("#vault-mark").click();
+  await expect(ask(page)).toContainText("shop/prod is marked as production.");
+  await ask(page).getByText("Test", { exact: true }).click();
+  await ask(page).getByRole("button", { name: "Save" }).click();
+  await expect(modal(page)).toContainText("pgp uses this mark too: shop/prod.");
+  const ok = modal(page).getByRole("button", { name: "Mark as test" });
+  await expect(ok).toBeDisabled();
+  await modal(page).getByRole("button", { name: "Cancel" }).click();
+  expect(await flags()).toEqual([true, true, true, true]);
+
+  // On the Settings page it is asked when Test is picked, and written with Save.
+  await openSettings(page);
+  const row = page.locator("#set-vaults .mark-row", { hasText: "kv-demo-prod-01" });
+  await row.getByText("Test", { exact: true }).click();
+  await modal(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(row.getByRole("radio", { name: "Prod" })).toBeChecked();
+  await row.getByText("Test", { exact: true }).click();
+  await modal(page).getByRole("textbox").fill("kv-demo-prod-01");
+  await ok.click();
+  await expect(row.getByRole("radio", { name: "Test" })).toBeChecked();
+  expect(await flags()).toEqual([true, true, true, true]);
+  await saveSettings(page);
+  expect(await flags()).toEqual([false, false, false, false]);
+  await open();
+  await expect(page.locator("#vault-mark")).toHaveText("Test");
+  await write(before);
 });

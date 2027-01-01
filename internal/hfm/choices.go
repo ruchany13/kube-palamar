@@ -2,6 +2,8 @@ package hfm
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/ruchany13/kube-palamar/internal/core/config"
@@ -85,17 +87,22 @@ func asConflict(err error) error {
 	return err
 }
 
-// public is what the page needs to save: the file, its hash and why it cannot be read.
+// public is what the page needs to save: the file, its hash and why it cannot be read, and what the Settings
+// panel shows. hfm_yaml has what hfm.yaml says for the fields that are empty in palamar.yaml.
 func (s *Settings) public() map[string]any {
-	out := map[string]any{"file": "", "sha": "", "error": nil}
+	out := map[string]any{"file": "", "sha": "", "error": nil, "helmfile": "", "concurrency": 0, "hfm_yaml": nil}
 	if s == nil {
 		return out
 	}
+	var h shared.Helmfile
 	_, sha, err := config.Raw(s.file())
 	if err == nil {
-		_, err = s.read()
+		h, err = s.read()
 	}
-	out["file"], out["sha"] = s.file(), sha
+	out["file"], out["sha"], out["helmfile"], out["concurrency"] = s.file(), sha, h.File, h.Concurrency
+	if own, _, err := s.own.Get(); err == nil && s.shared.Active() {
+		out["hfm_yaml"] = map[string]any{"helmfile": own.File, "concurrency": own.Concurrency}
+	}
 	if err != nil {
 		out["error"] = err.Error()
 	}
@@ -194,6 +201,21 @@ func (s *HelmfileState) choose(base string, answers map[string]shared.HelmfileEn
 		}
 		h.TestEnvs = slices.DeleteFunc(h.TestEnvs, func(env string) bool { _, ok := answers[env]; return ok })
 	})
+}
+
+// setHelmfile saves the Settings panel: the Helmfile and how many diffs run at once, empty and 0 for none. A new
+// path is used from the next Load on.
+func (s *HelmfileState) setHelmfile(base, file string, concurrency int) error {
+	if h, _ := s.Settings.read(); file != "" && file != h.File {
+		path := config.ExpandHome(file)
+		if !filepath.IsAbs(path) {
+			return badRequest("Write the whole path of the Helmfile, such as ~/src/infra/helmfile.yaml.")
+		}
+		if info, err := os.Stat(path); err != nil || info.IsDir() {
+			return badRequest("There is no file at %s.", path)
+		}
+	}
+	return s.Settings.save(base, func(h *shared.Helmfile) { h.File, h.Concurrency = file, concurrency })
 }
 
 // setProdConfirmation turns the typed confirmation on or off.

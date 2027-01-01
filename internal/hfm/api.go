@@ -3,6 +3,7 @@ package hfm
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/ruchany13/kube-palamar/internal/core/run"
@@ -60,6 +61,22 @@ func NewServer(state *HelmfileState, r run.Runner, o Options) http.Handler {
 			return nil, conflict("Cannot reload while a job is running.")
 		}
 		if _, err := state.Load(); err != nil {
+			if _, old := state.Current(); old == nil {
+				return nil, err // the page keeps showing what was loaded before
+			}
+		}
+		return state.Public()
+	})
+	h("PUT /api/settings", func(r *http.Request) (any, error) {
+		var body struct {
+			SHA         string `json:"sha"`
+			Helmfile    string `json:"helmfile"`
+			Concurrency int    `json:"concurrency"`
+		}
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		if err := state.setHelmfile(body.SHA, strings.TrimSpace(body.Helmfile), body.Concurrency); err != nil {
 			return nil, err
 		}
 		return state.Public()

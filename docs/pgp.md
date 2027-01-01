@@ -108,7 +108,7 @@ secret. A layout with `instances` (cells, tenants, shards) makes one role and da
 
 ### Products
 
-The product is the `<app>` of the secret names. Its environments come from the shared settings. Here
+The product is the `<app>` of the secret names. kvm uses the same products and environments. Here
 each one names its server under `postgres`, plus more servers under `postgres_servers`
 (`{reports: reports-test}`) for services that live elsewhere.
 

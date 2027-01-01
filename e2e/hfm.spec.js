@@ -201,3 +201,44 @@ test("an environment without a kube context says so", async ({ page }) => {
   await page.reload();
   await expect(page.locator("#env-failures pre")).toContainText("Eksik olanlar: dr (shop-dr/shop-api)");
 });
+
+test("the Helmfile path and the parallel diffs are set in hfm", async ({ page }) => {
+  await page.goto("/hfm/");
+  const box = page.locator("#settings"), before = (await state(page)).file;
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await box.getByLabel("Parallel diffs").fill("3");
+  await box.getByLabel("Helmfile path").fill(before);
+  await box.getByRole("button", { name: "Save" }).click();
+  await expect(page.locator("#toasts")).toContainText("Helmfile reloaded.");
+  await expect(box).toBeHidden();
+  expect((await state(page)).settings).toMatchObject({ helmfile: before, concurrency: 3 });
+
+  // Emptied again: hfm goes back to what it opens without the setting.
+  await page.reload();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(box.getByLabel("Parallel diffs")).toHaveValue("3");
+  await box.getByLabel("Parallel diffs").fill("");
+  await box.getByLabel("Helmfile path").fill("");
+  await box.getByRole("button", { name: "Save" }).click();
+  await expect(box).toBeHidden();
+  const after = await state(page);
+  expect([after.file, after.settings.helmfile, after.settings.concurrency]).toEqual([before, "", 0]);
+});
+
+test("without a Helmfile the page asks where it is", async ({ page }) => {
+  let missing = true;
+  await page.route("**/hfm/api/state", async (route) => {
+    const res = await route.fetch(), st = await res.json();
+    await route.fulfill({ response: res, json: missing ? { ...st, file: "", envs: [], definitions: [], problem: "hfm does not know your Helmfile yet." } : st });
+  });
+  await page.goto("/hfm/");
+  const box = page.locator("#settings");
+  await expect(box.getByRole("heading", { name: "Where is your Helmfile?" })).toBeVisible();
+  await expect(page.locator("#views")).toBeHidden();
+  await expect(page.locator("#rows")).toBeHidden();
+  missing = false;
+  await box.getByLabel("Helmfile path").fill((await state(page)).file);
+  await box.getByRole("button", { name: "Save" }).click();
+  await expect(box).toBeHidden();
+  await expect(page.locator("#rows tr")).toHaveCount(6);
+});

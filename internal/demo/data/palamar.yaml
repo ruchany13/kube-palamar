@@ -1,4 +1,4 @@
-# Shared settings of palamar-demo. The helmfile path is always the helmfile next to this file.
+# Shared settings of palamar-demo. Without helmfile.file hfm opens the helmfile next to this file.
 products:
   shop:
     environments:
