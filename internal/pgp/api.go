@@ -20,7 +20,8 @@ import (
 const (
 	// APIHeader must be on every API request (see server.Secure).
 	APIHeader = "X-PGP"
-	// ConfirmHeader confirms a run: the environment's name on production, "yes" elsewhere.
+	// ConfirmHeader confirms a run of the service list: the environment's name on production, "yes" elsewhere. On
+	// the Databases page it is PROD on production, else the word of the change (see guard.confirmed).
 	ConfirmHeader = "X-PGP-Confirm"
 )
 
@@ -48,10 +49,14 @@ func apiError(err error) error {
 type HTTPServer struct {
 	http.Handler
 	Jobs *Manager
+	easy *Easy
 }
 
 // Drain implements cli.Drainer.
-func (s *HTTPServer) Drain(timeout time.Duration) { s.Jobs.Drain(timeout) }
+func (s *HTTPServer) Drain(timeout time.Duration) {
+	s.Jobs.Drain(timeout)
+	s.easy.Drain(timeout)
+}
 
 type runBody struct {
 	Params
@@ -88,6 +93,9 @@ func NewServer(src *Source, jobs *Manager, hosts []string) *HTTPServer {
 		}
 		return pl, inv, nil
 	}
+
+	easy := newEasy(src, jobs)
+	easy.routes(h)
 
 	h("GET /api/inventory", http.StatusInternalServerError, func(*http.Request) (any, error) { return inventory() })
 
@@ -238,12 +246,14 @@ func NewServer(src *Source, jobs *Manager, hosts []string) *HTTPServer {
 		if err != nil {
 			return nil, err
 		}
-		want := "yes"
-		if pl.Env.Prod {
+		// Settings that cannot be read say nothing about production, so then every environment counts as it.
+		g := src.guard()
+		want, typed := "yes", g.err != nil || (pl.Env.Prod && g.protected())
+		if typed {
 			want = pl.Env.Name
 		}
 		if r.Header.Get(ConfirmHeader) != want {
-			if pl.Env.Prod {
+			if typed {
 				return nil, server.Errf(http.StatusPreconditionRequired, "PROD: type the environment name to confirm (%s).", pl.Env.Name)
 			}
 			return nil, server.Errf(http.StatusPreconditionRequired, "The run is not confirmed.")
@@ -426,7 +436,7 @@ func NewServer(src *Source, jobs *Manager, hosts []string) *HTTPServer {
 	mux.Handle("GET /kit/", http.StripPrefix("/kit/", server.Static(web.Sub("kit"))))
 	mux.Handle("GET /{$}", server.File(ui, "index.html"))
 	mux.Handle("/api/", server.Handler(http.StatusNotFound, func(*http.Request) (any, error) { return nil, server.NotFound("Not found") }))
-	return &HTTPServer{Handler: server.Secure(mux, server.Options{APIHeader: APIHeader, Hosts: hosts}), Jobs: jobs}
+	return &HTTPServer{Handler: server.Secure(mux, server.Options{APIHeader: APIHeader, Hosts: hosts}), Jobs: jobs, easy: easy}
 }
 
 // adminPassword resolves the admin password for a check outside a run.

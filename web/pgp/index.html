@@ -11,19 +11,25 @@
 <body>
   <header class="topbar">
     <div class="brand">🐘 PG Provision</div>
-    <nav class="tabs" id="views">
-      <button class="tab active" data-view="status">Status</button>
+    <nav class="tabs" id="views" hidden>
+      <button class="tab" data-view="databases">Databases</button>
+      <button class="tab" data-view="status">Status</button>
       <button class="tab" data-view="provision">Provision</button>
       <button class="tab" data-view="jobs">Runs <span id="job-badge" class="n"></span></button>
     </nav>
     <div class="envs" id="envs"></div>
     <div class="spacer"></div>
     <span class="muted mono small" id="kv-mode"></span>
-    <button id="btn-settings" class="btn" title="PostgreSQL servers, server roles, layouts and each product's services">⚙ Settings</button>
+    <button id="btn-settings" class="btn" title="Encryption, saved passwords and the service list">⚙ Settings</button>
   </header>
 
+  <div class="unprotected" id="unprotected" role="alert" hidden></div>
+
+  <!-- Databases -->
+  <main class="main" id="view-databases"><div class="placeholder">Loading…</div></main>
+
   <!-- Status -->
-  <main class="main" id="view-status">
+  <main class="main" id="view-status" hidden>
     <div class="filters">
       <strong id="st-title"></strong>
       <span class="muted small" id="st-meta"></span>
@@ -118,6 +124,7 @@
   <script src="kit/tr.js"></script>
   <script src="static/tr.js"></script>
   <script src="kit/i18n.js"></script>
+  <script src="static/databases.js"></script>
   <script src="static/app.js"></script>
 </body>
 </html>

@@ -22,11 +22,10 @@ Secrets Operator naming convention. Search, create, update, disable, delete, rec
 one or in bulk; compare which secrets exist in test, stage and prod; find the ExternalSecrets that read a
 secret and make them sync now.
 
-**pgp, the PG Provision Manager.** Creates the PostgreSQL role and database of each service (and of each
-instance, for services split into cells or tenants) across several products and servers, plus
-per-server roles for monitoring or CDC, with the right grants, and builds their connection strings. With
-Azure Key Vault turned on it reads the admin password from the vault and stores the connection strings
-there; without it, pgp needs no Azure at all and shows new connection strings once in the page.
+**pgp, the PG Provision Manager.** Connect to your PostgreSQL server, write a name, and get a new database with its own user
+and the connection string your app needs (URI, .NET, JDBC). It lists the databases on the server, tests connections and renews
+passwords, and needs no Azure. If you run many services, its service list sets up the databases, roles and Key Vault secrets of
+all of them across products, environments and servers.
 
 **bgm, the Budget Manager.** Shows what your Azure subscriptions contain, one by one or together: one row per kind of
 resource (AKS, PostgreSQL, PVC, Redis…) with their number and their cost over the last one to six months. Each kind
@@ -47,7 +46,7 @@ that must be on your `PATH`, so you only need the ones for the tools you use:
 |---|---|---|
 | **hfm** | `helmfile`, `helm`, the `helm-diff` plugin, a kubeconfig with your clusters | `kubectl`: skips clusters that do not answer instead of waiting for a timeout. Required for the CRDs in a `crds.yaml` |
 | **kvm** | Azure CLI (`az`) and `az login` | `kubectl`: finds and syncs ExternalSecrets |
-| **pgp** | network access to your PostgreSQL servers (16 or newer) | Azure CLI and `az login`: only with Key Vault turned on |
+| **pgp** | network access to your PostgreSQL servers (16 or newer) | Azure CLI and `az login`: only to save in Key Vault |
 | **bgm** | Azure CLI (`az`) and `az login`, with the Reader and Cost Management Reader roles | `kubectl`: names the PVC of a disk that carries no tag |
 
 ```powershell
@@ -304,11 +303,11 @@ make demo                                  # http://127.0.0.1:8770
 go run ./cmd/palamar-demo --dir ./tmp-demo # keep and edit the demo files in a directory of your own
 ```
 
-It is hfm, kvm and bgm on a made-up helmfile, clusters, Key Vaults and costs from `internal/demo/data`. It never runs
-`helmfile`, `helm`, `kubectl` or `az`, so it cannot reach a real cluster or vault. Diff, apply, version
+It is hfm, kvm, pgp and bgm on a made-up helmfile, clusters, Key Vaults, PostgreSQL servers and costs from `internal/demo/data`. It never runs
+`helmfile`, `helm`, `kubectl` or `az`, and opens no database connection, so it cannot reach a real cluster, vault or server. Diff, apply, version
 updates and secret changes work and are forgotten when it stops. `cluster.yaml` (deployed releases, chart
-versions), `azure.yaml` (vaults, secrets) and `budget.yaml` (resources, costs) set the cases to show. Files you edit with `--dir` are read at
-the next start. Never put real names or values into `internal/demo/data`. pgp is not in the demo.
+versions), `azure.yaml` (vaults, secrets), `postgres.yaml` (servers, databases) and `budget.yaml` (resources, costs) set the cases to show. Files you edit with `--dir` are read at
+the next start. Never put real names or values into `internal/demo/data`. In pgp every password is `demo`.
 
 `cmd/<tool>` holds the entry points, `internal/<tool>` the logic and API of each tool, `internal/palamar`
 the combined server, `internal/core` the parts every tool shares (command line, background service,

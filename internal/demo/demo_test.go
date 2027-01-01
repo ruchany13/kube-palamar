@@ -36,7 +36,7 @@ func start(t *testing.T) *client {
 func (c *client) call(status int, method, path, body, confirm string, out any) {
 	c.t.Helper()
 	r := httptest.NewRequest(method, "http://127.0.0.1"+path, strings.NewReader(body))
-	for _, tool := range []string{"X-HFM", "X-KVM", "X-BGM"} {
+	for _, tool := range []string{"X-HFM", "X-KVM", "X-PGP", "X-BGM"} {
 		r.Header.Set(tool, "1")
 		if confirm != "" {
 			r.Header.Set(tool+"-Confirm", confirm)
