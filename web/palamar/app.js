@@ -92,7 +92,9 @@ async function loadSettings() {
 
 function setDraft(c, why) {
   // The earlier tools had no naming settings: an import keeps the ones in use.
-  S.draft = normalize({ ...c, naming: c.naming || S.draft?.naming });
+  const kv = S.set?.exists ? S.draft?.keyvault || {} : {}; // and what kvm shows
+  const keep = Object.fromEntries(["use_naming", "external_secrets", "filters"].filter((k) => kv[k] != null).map((k) => [k, kv[k]]));
+  S.draft = normalize({ ...c, naming: c.naming || S.draft?.naming, keyvault: { ...(c.keyvault || {}), ...keep } });
   S.dirty = true;
   drawSettings();
   if (why) toast(why);
@@ -145,6 +147,8 @@ function summary(c) {
   if ((kv.non_prod_vaults || []).length) extra.push(T`non-production vaults: ${kv.non_prod_vaults.join(", ")}`);
   const ctx = Object.keys(kv.kube_contexts || {});
   if (ctx.length) extra.push(T`kube context overrides: ${ctx.length}`);
+  if ((kv.filters || []).length) extra.push(T`filters: ${kv.filters.length}`);
+  if (kv.use_naming === false) extra.push(T("the name layout is off"));
   if (c.naming) extra.push(T("secret names of your own (naming)"));
   const pg = c.pgp || {};
   const services = c.products.reduce((n, p) => n + ((p.pgp && p.pgp.services) || []).length, 0);
@@ -231,6 +235,7 @@ async function loadSetup() {
     tools: new Set(st.tools.map((t) => t.name)),
     start: seeded.length ? "tools" : st.legacy ? "legacy" : "empty",
     helmfile: (st.seed && st.seed.helmfile && st.seed.helmfile.file) || "",
+    naming: null, // not answered: as the start point has it
   };
   drawSetup();
 }
@@ -271,6 +276,10 @@ function drawSetup() {
   const radio = (value, label, detail, disabled) => h("label", { class: "choice" + (disabled ? " dis" : "") },
     h("input", { type: "radio", name: "start", checked: p.start === value, disabled, onchange: () => { p.start = value; drawSetup(); } }),
     h("div", {}, h("div", {}, label), detail ? h("div", { class: "muted small" }, detail) : null));
+  const named = p.naming ?? (p.start === "tools" ? st.seed?.keyvault?.use_naming === true : p.start === "legacy");
+  const layout = (value, label, detail) => h("label", { class: "choice" },
+    h("input", { type: "radio", name: "layout", checked: named === value, onchange: () => { p.naming = value; drawSetup(); } }),
+    h("div", {}, h("div", {}, label), h("div", { class: "muted small" }, detail)));
   fill($("setup-body"),
     h("div", { class: "row" }, h("span", { class: "muted" }, T("Language")), window.languageSwitch()),
     h("h2", {}, T("1. Tools")),
@@ -283,7 +292,11 @@ function drawSetup() {
       !!st.seed_error || !seeded.length),
     st.legacy ? radio("legacy", T("The earlier ops config"), st.legacy_path) : null,
     radio("empty", T("Nothing"), T("Add products and environments on the Settings page afterwards.")),
-    p.tools.has("hfm") ? [h("h2", {}, "3. Helmfile"),
+    p.tools.has("kvm") ? [h("h2", {}, T("Do your secret names follow a layout?")),
+      layout(false, T("No, just show my vaults"), T("A clear list of your secrets, with search and your own filters.")),
+      layout(true, T("Yes, such as <app>-<env>--<scope>--<key>"), T("Adds apps, environments and scopes, and compares environments. You can describe your own layout afterwards.")),
+      h("p", { class: "muted small" }, T("You can change this at any time in kvm's settings."))] : null,
+    p.tools.has("hfm") ? [h("h2", {}, "Helmfile"),
       h("div", { class: "row" }, h("input", { class: "wide", value: p.helmfile, placeholder: "~/src/infra/helmfile.yaml.gotmpl",
         oninput: (e) => { p.helmfile = e.target.value.trim(); } }),
       h("span", { class: "muted small" }, T("the helmfile hfm opens; empty keeps what the start point says")))] : null,
@@ -297,7 +310,7 @@ function drawSetup() {
 async function finishSetup() {
   const p = S.pick;
   try {
-    S.setup = await api("/_palamar/api/setup", "POST", { tools: [...p.tools], start: p.start, helmfile: p.helmfile });
+    S.setup = await api("/_palamar/api/setup", "POST", { tools: [...p.tools], start: p.start, helmfile: p.helmfile, use_naming: p.naming });
     localStorage.removeItem(SKIP);
     S.set = null;
     const needProducts = (p.tools.has("kvm") || p.tools.has("pgp")) && p.start === "empty";

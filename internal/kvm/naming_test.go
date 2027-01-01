@@ -168,7 +168,7 @@ func TestSaveNaming(t *testing.T) {
 			return c.req("PUT", "/api/settings", map[string]any{"sha": sha, "config": config}, hd).code
 		}
 		apps := []map[string]any{{"app": "shop", "envs": []map[string]string{{"env": "test", "vault": "kv-shop-test-01"}}}}
-		eq(t, save(map[string]any{"apps": apps, "naming": envFirst}), 200, "save")
+		eq(t, save(map[string]any{"apps": apps, "naming": envFirst, "use_naming": true}), 200, "save")
 		if got := src.Get().Naming; !reflect.DeepEqual(got, &envFirst) {
 			t.Fatalf("saved: %+v", got)
 		}
@@ -186,7 +186,7 @@ func TestSaveNaming(t *testing.T) {
 		}
 		eq(t, save(map[string]any{"apps": apps, "naming": map[string]any{}}), 200, "cleared")
 		raw, _, _ := src.Raw()
-		if src.Get().Naming != nil || strings.Contains(string(raw), "naming") {
+		if src.Get().Naming != nil || strings.Contains(string(raw), "\nnaming:") {
 			t.Fatalf("an empty section is left out: %s", raw)
 		}
 	}

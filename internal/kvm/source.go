@@ -20,7 +20,7 @@ func NewSource(path string, sh *shared.Store) *Source {
 func (s *Source) UsesShared() bool { return s.Shared.Active() }
 
 func fromShared(v shared.KVMView) Config {
-	c := Config{ProdVaults: v.ProdVaults, NonProdVaults: v.NonProdVaults, KubeContexts: v.KubeContexts, Naming: v.Naming}
+	c := Config{ProdVaults: v.ProdVaults, NonProdVaults: v.NonProdVaults, KubeContexts: v.KubeContexts, Naming: v.Naming, Features: v.Features}
 	for _, a := range v.Apps {
 		app := App{Name: a.Name}
 		for _, e := range a.Envs {
@@ -32,7 +32,7 @@ func fromShared(v shared.KVMView) Config {
 }
 
 func toShared(c Config) shared.KVMView {
-	v := shared.KVMView{ProdVaults: c.ProdVaults, NonProdVaults: c.NonProdVaults, KubeContexts: c.KubeContexts, Naming: c.Naming}
+	v := shared.KVMView{ProdVaults: c.ProdVaults, NonProdVaults: c.NonProdVaults, KubeContexts: c.KubeContexts, Naming: c.Naming, Features: c.Features}
 	for _, a := range c.Apps {
 		app := shared.KVMApp{Name: a.Name}
 		for _, e := range a.Envs {
@@ -94,4 +94,8 @@ func (s *Source) File() string {
 }
 
 // OwnView is kvm.yaml in the shared file's terms (palamar seeds palamar.yaml from it).
-func (s *Source) OwnView() shared.KVMView { return toShared(s.Own.Get()) }
+func (s *Source) OwnView() shared.KVMView {
+	c := s.Own.Get()
+	c.UseNaming = shared.Bool(c.NamingOn()) // a kvm.yaml from before the setting has it on
+	return toShared(c)
+}

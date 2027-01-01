@@ -109,3 +109,20 @@ func TestToolTurnedOffAtStartIsBuiltWhenTurnedOn(t *testing.T) {
 		t.Fatalf("builds: %d", builds.Load())
 	}
 }
+
+func TestSetupWritesWhetherNamesFollowALayout(t *testing.T) {
+	for body, want := range map[string]bool{
+		`{"tools":["aaa"],"start":"empty"}`:                    false,
+		`{"tools":["aaa"],"start":"empty","use_naming":true}`:  true,
+		`{"tools":["aaa"],"start":"tools","use_naming":false}`: false,
+	} {
+		e := newEnv(t)
+		if w := e.do("POST", "/_palamar/api/setup", body, api); w.Code != 200 {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body)
+		}
+		c, _ := e.store.Get()
+		if c.Keyvault.UseNaming == nil || *c.Keyvault.UseNaming != want {
+			t.Errorf("%s: %+v", body, c.Keyvault)
+		}
+	}
+}

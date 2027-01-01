@@ -127,5 +127,10 @@
   "The key must not be empty.": "Key boş olamaz.",
   "%q would read back as app %s, env %s, scope %s and key %s, so it is not used. Check naming.template and naming.regex.": "\"{0}\" geri okununca uygulama {1}, ortam {2}, scope {3}, key {4} çıkıyor; bu yüzden kullanılmıyor. naming.template ve naming.regex ayarlarını kontrol edin.",
   "%q would read back as a secret of group %s, component %s, so it is not used.": "\"{0}\" geri okununca {1} grubunun {2} bileşenine ait bir secret çıkıyor; bu yüzden kullanılmıyor.",
-  "%q would not be recognised when it is read back, so it is not used. Check the parts, naming.template and naming.regex.": "\"{0}\" geri okunduğunda tanınmıyor; bu yüzden kullanılmıyor. Parçaları, naming.template ve naming.regex ayarlarını kontrol edin."
+  "%q would not be recognised when it is read back, so it is not used. Check the parts, naming.template and naming.regex.": "\"{0}\" geri okunduğunda tanınmıyor; bu yüzden kullanılmıyor. Parçaları, naming.template ve naming.regex ayarlarını kontrol edin.",
+  "Filters: at most %d.": "Filtreler: en fazla {0}.",
+  "Every filter needs a pattern, e.g. abc-def*.": "Her filtrenin bir deseni olmalı, ör. abc-def*.",
+  "Filter %q: letters, digits, '-' and * (any text), e.g. abc-def*.": "Filtre \"{0}\": harf, rakam, '-' ve * (herhangi bir metin) kullanılabilir, ör. abc-def*.",
+  "Filter %q is listed twice.": "Filtre \"{0}\" iki kez yazılmış.",
+  "The label of filter %q must be one line of at most 40 characters.": "\"{0}\" filtresinin görünen adı tek satır ve en fazla 40 karakter olmalı."
 });

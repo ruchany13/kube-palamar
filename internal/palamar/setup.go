@@ -25,11 +25,13 @@ type setupState struct {
 }
 
 // setupRequest creates palamar.yaml: the tools to show, what to start from (tools: the tools' own files,
-// legacy: the earlier ops config, empty: nothing) and hfm's Helmfile.
+// legacy: the earlier ops config, empty: nothing), hfm's Helmfile, and whether kvm reads secret names by the
+// naming settings (nil: as what it starts from does).
 type setupRequest struct {
-	Tools    []string `json:"tools"`
-	Start    string   `json:"start"`
-	Helmfile string   `json:"helmfile"`
+	Tools     []string `json:"tools"`
+	Start     string   `json:"start"`
+	Helmfile  string   `json:"helmfile"`
+	UseNaming *bool    `json:"use_naming"`
 }
 
 func (s *Server) setupState(set Settings) setupState {
@@ -97,6 +99,9 @@ func (s *Server) setupRoutes(mux *http.ServeMux, set Settings) {
 		}
 		if req.Helmfile != "" {
 			c.Helmfile.File = req.Helmfile
+		}
+		if req.UseNaming != nil {
+			c.Keyvault.UseNaming = req.UseNaming
 		}
 		if err := set.Store.Save(c, ""); err != nil {
 			var inv *shared.Invalid

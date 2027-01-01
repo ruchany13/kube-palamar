@@ -206,6 +206,9 @@ func (k *Kubectl) ContextsFor(vaultURI, vault string, refresh bool) ([]string, e
 func (k *Kubectl) Find(context, secret string) ([]map[string]any, error) {
 	out, err := k.kubectl([]string{"get", "externalsecret", "-A", "-o", "json"}, context, kubeTimeout)
 	if err != nil {
+		if strings.Contains(err.Error(), "doesn't have a resource type") { // no External Secrets Operator there
+			return []map[string]any{}, nil
+		}
 		return nil, err
 	}
 	var list struct {

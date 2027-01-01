@@ -105,6 +105,9 @@ func (c Config) Validate() error {
 	if err := c.Naming.Check(targets); err != nil {
 		return invalid("%v", err)
 	}
+	if err := shared.ValidateFilters(c.Filters); err != nil {
+		return invalid("%v", err)
+	}
 	return nil
 }
 
@@ -144,6 +147,10 @@ func (l *LiveConfig) Save(c Config, base string) error {
 		if c.Naming == nil {
 			c.Naming = current.Naming
 		}
+		c.Features = c.Features.Or(current.Features)
+	}
+	if old == nil {
+		c.Features = c.Features.Or(shared.Simple())
 	}
 	if err := c.Validate(); err != nil {
 		return err
@@ -198,6 +205,15 @@ func fileConfig(c Config) map[string]any {
 	}
 	if len(c.Apps) > 0 {
 		out["apps"] = c.Apps
+	}
+	if c.UseNaming != nil {
+		out["use_naming"] = *c.UseNaming
+	}
+	if c.ExternalSecrets != nil {
+		out["external_secrets"] = *c.ExternalSecrets
+	}
+	if len(c.Filters) > 0 {
+		out["filters"] = c.Filters
 	}
 	if c.Naming != nil && !c.Naming.IsZero() {
 		out["naming"] = c.Naming
@@ -277,7 +293,8 @@ func ImportLegacy(path string) (Config, error) {
 	if !found {
 		return Config{}, server.NotFound("No earlier settings file at %s.", path)
 	}
-	c := Config{ProdVaults: append([]string{}, f.Keyvault.ProdVaults...), KubeContexts: map[string]string{}}
+	c := Config{ProdVaults: append([]string{}, f.Keyvault.ProdVaults...), KubeContexts: map[string]string{},
+		Features: shared.Features{UseNaming: shared.Bool(true)}}
 	contexts := map[string]map[string]bool{}
 	for _, name := range f.Products.names {
 		p := f.Products.products[name]
@@ -328,6 +345,7 @@ type settingsJSON struct {
 	KubeContexts  map[string]string `json:"kube_contexts"`
 	Apps          []appJSON         `json:"apps"`
 	Naming        *eso.Naming       `json:"naming"` // as written; null: no section, or keep the file's
+	shared.Features
 }
 
 type appJSON struct {
@@ -337,7 +355,7 @@ type appJSON struct {
 
 func toSettingsJSON(c Config) settingsJSON {
 	out := settingsJSON{ProdVaults: append([]string{}, c.ProdVaults...), NonProdVaults: append([]string{}, c.NonProdVaults...),
-		KubeContexts: map[string]string{}, Apps: []appJSON{}, Naming: c.Naming}
+		KubeContexts: map[string]string{}, Apps: []appJSON{}, Naming: c.Naming, Features: c.Features}
 	for k, v := range c.KubeContexts {
 		out.KubeContexts[k] = v
 	}
@@ -348,7 +366,7 @@ func toSettingsJSON(c Config) settingsJSON {
 }
 
 func (s settingsJSON) config() Config {
-	c := Config{ProdVaults: s.ProdVaults, NonProdVaults: s.NonProdVaults, KubeContexts: s.KubeContexts, Naming: s.Naming}
+	c := Config{ProdVaults: s.ProdVaults, NonProdVaults: s.NonProdVaults, KubeContexts: s.KubeContexts, Naming: s.Naming, Features: s.Features}
 	for _, a := range s.Apps {
 		c.Apps = append(c.Apps, App{Name: a.App, Envs: a.Envs})
 	}

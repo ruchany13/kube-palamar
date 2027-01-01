@@ -2,7 +2,7 @@
 # When the shared ~/.config/palamar/palamar.yaml exists, kvm reads its settings from there instead and
 # only port and hosts are read from this file.
 # Every key is optional: subscriptions and vaults come from `az login`. Edits apply without a restart.
-# The ⚙ Settings page in the UI edits apps, prod_vaults, non_prod_vaults, kube_contexts and naming for you.
+# The ⚙ Settings page in the UI edits apps, prod_vaults, non_prod_vaults, kube_contexts, filters and the name layout for you.
 
 # UI port (default 8765, or $KVM_PORT).
 # port: 8765
@@ -17,6 +17,14 @@ prod_vaults:
   - kv-shop-prod-01
 non_prod_vaults:
   - kv-shop-test-01
+
+# What kvm shows. use_naming reads secret names by their layout (apps, environments, scopes); false is a plain list.
+# A file without it has the layout on. filters are buttons above the list; * stands for any text.
+# use_naming: true
+# external_secrets: true
+# filters:
+#   - {match: "platform--*", label: Infra}
+#   - {match: "abc-def*"}
 
 # Which kube context reads a vault (for ExternalSecret lookup and force-sync). Without an entry kvm finds
 # contexts whose ClusterSecretStore points at the vault.
