@@ -108,7 +108,7 @@ func TestHelmfileStates(t *testing.T) {
 	c := start(t)
 	var st state
 	c.call(200, "GET", "/hfm/api/state", "", "", &st)
-	if len(st.Envs) != 4 || len(st.Definitions) != 6 {
+	if len(st.Envs) != 5 || len(st.Definitions) != 6 {
 		t.Fatalf("%d envs, %d definitions", len(st.Envs), len(st.Definitions))
 	}
 	kinds := map[string]bool{}

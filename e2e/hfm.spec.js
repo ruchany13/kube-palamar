@@ -50,3 +50,21 @@ test("find and write a newer chart version", async ({ page }) => {
   await page.getByRole("button", { name: "Releases" }).click();
   await expect(release(page, "gateway")).toContainText("2.7.0");
 });
+
+test("an environment without a kube context says so", async ({ page }) => {
+  // The state the server gives for it; the server's side has its own test.
+  await page.route("**/hfm/api/state", async (route) => {
+    const res = await route.fetch();
+    const state = await res.json();
+    state.envs = state.envs.filter((e) => e.name !== "dr");
+    state.failed_envs = [{ name: "dr", no_context: true, error: "kube context not found. Add kubeContext to the release, to the environment or to helmDefaults in the Helmfile; hfm does not use the context selected in kubectl. Missing for: dr (shop-dr/shop-api)" }];
+    await route.fulfill({ response: res, json: state });
+  });
+  await page.goto("/hfm/");
+  await expect(page.locator("#env-failures")).toContainText("1 environment(s) cannot be used");
+  await expect(page.locator("#env-failures pre")).toBeVisible();
+  await expect(page.locator("#env-failures pre")).toContainText("shop-dr/shop-api");
+  await page.context().addCookies([{ name: "palamar_lang", value: "tr", url: page.url() }]);
+  await page.reload();
+  await expect(page.locator("#env-failures pre")).toContainText("Eksik olanlar: dr (shop-dr/shop-api)");
+});

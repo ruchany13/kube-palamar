@@ -121,6 +121,9 @@ func newCLI(dir, helmfile string, delay time.Duration) (*cli, error) {
 			return nil, err
 		}
 		for _, r := range releases {
+			if r.Context == "" {
+				continue // hfm says what is missing
+			}
 			k := c.file.Contexts[r.Context]
 			if k == nil {
 				return nil, fmt.Errorf("cluster.yaml has no context %q (environment %s)", r.Context, env)

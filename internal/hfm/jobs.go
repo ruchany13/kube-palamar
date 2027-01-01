@@ -167,16 +167,13 @@ func (j *Job) setError(msg string) { j.Error = sptr(msg) }
 type JobManager struct {
 	state       *HelmfileState
 	runner      run.Runner
-	concurrency int
+	concurrency func() int // asked when a job starts, so a changed setting applies to the next one
 	mu          sync.Mutex
 	order       []string
 	jobs        map[string]*Job
 }
 
-func NewJobManager(state *HelmfileState, r run.Runner, concurrency int) *JobManager {
-	if concurrency < 1 {
-		concurrency = 1
-	}
+func NewJobManager(state *HelmfileState, r run.Runner, concurrency func() int) *JobManager {
 	return &JobManager{state: state, runner: r, concurrency: concurrency, jobs: map[string]*Job{}}
 }
 
@@ -366,7 +363,7 @@ func (m *JobManager) StartDiff(targets []Target, intent string) (*Job, error) {
 		if err != nil {
 			return nil, err
 		}
-		runs = append(runs, newRun(rel, sel, snap.Definitions[t.Index].Label, m.state.IsProdEnv(t.Env, snap.Envs[t.Env])))
+		runs = append(runs, newRun(rel, sel, snap.Definitions[t.Index].Label, snap.IsProd(t.Env)))
 	}
 	if len(runs) == 0 {
 		return nil, badRequest("No targets selected.")
@@ -459,14 +456,41 @@ func deref(s *string) string {
 	return *s
 }
 
+// stillHas is an error when a Reload since the diff dropped the environment of a run or moved it to another
+// kube context.
+func (s *Snapshot) stillHas(plan []*Run) error {
+	for _, r := range plan {
+		if rel := s.release(r.Env, r.Index); rel == nil || rel.Context != r.Context {
+			return conflict("%s/%s: Helmfile definition changed after the diff; run the diff again.", r.Env, r.Name)
+		}
+	}
+	return nil
+}
+
+// IsProdApply: the diff saw a production environment, or a Reload since then made one of it.
 func (m *JobManager) IsProdApply(diffJobID string, runIDs []string) (bool, error) {
-	plan, _, err := m.applyPlan(diffJobID, runIDs)
+	plan, source, err := m.applyPlan(diffJobID, runIDs)
 	if err != nil {
 		return false, err
 	}
+	snap, err := m.state.Current()
+	if err != nil {
+		return false, err
+	}
+	if err := snap.stillHas(plan); err != nil {
+		return false, err
+	}
 	for _, r := range plan {
-		if r.Prod {
+		if r.Prod || snap.IsProd(r.Env) {
 			return true, nil
+		}
+		if r.Kind != crdKind {
+			continue
+		}
+		for _, other := range source.Runs { // CRDs are shared by every environment on the cluster
+			if other.Context == r.Context && other.Name == r.Name && snap.IsProd(other.Env) {
+				return true, nil
+			}
 		}
 	}
 	return false, nil
@@ -475,6 +499,13 @@ func (m *JobManager) IsProdApply(diffJobID string, runIDs []string) (bool, error
 func (m *JobManager) StartApply(diffJobID string, runIDs []string) (*Job, error) {
 	plan, source, err := m.applyPlan(diffJobID, runIDs)
 	if err != nil {
+		return nil, err
+	}
+	snap, err := m.state.Current()
+	if err != nil {
+		return nil, err
+	}
+	if err := snap.stillHas(plan); err != nil {
 		return nil, err
 	}
 	runs := make([]*Run, len(plan))
@@ -551,12 +582,17 @@ func (m *JobManager) prepare(job *Job) error {
 		if r.Kind == crdKind {
 			continue
 		}
-		chart := snap.Rendered[r.Env][r.Index].Chart
+		release := snap.release(r.Env, r.Index)
+		if release == nil {
+			m.mu.Unlock()
+			return conflict("%s/%s: Helmfile definition changed after the diff; run the diff again.", r.Env, r.Name)
+		}
+		chart := release.Chart
 		repo := strings.SplitN(chart, "/", 2)[0]
 		if _, ok := snap.Repositories[repo]; ok && strings.Contains(chart, "/") &&
 			!strings.HasPrefix(chart, "oci://") && !strings.HasPrefix(chart, ".") && !strings.HasPrefix(chart, "/") {
 			repos = append(repos, repo)
-			charts = append(charts, repoChart{chart: chart, version: deref(snap.Rendered[r.Env][r.Index].Version)})
+			charts = append(charts, repoChart{chart: chart, version: deref(release.Version)})
 		}
 	}
 	m.mu.Unlock()
@@ -610,6 +646,57 @@ func (m *JobManager) prepareAndProbe(job *Job) error {
 		r.Started, r.Finished = fptr(now()), fptr(now())
 		r.output = append([]string{"Error: " + unreachableMessage(r.Context)}, strings.Split(why, "\n")...)
 	}
+	return nil
+}
+
+// checkUnchanged renders each environment of the job once and marks the runs that would not go where the page
+// says as errors (see Snapshot.unchanged).
+func (m *JobManager) checkUnchanged(job *Job, workers int) error {
+	snap, err := m.state.Current()
+	if err != nil {
+		return err
+	}
+	byEnv := map[string][]*Run{}
+	m.mu.Lock()
+	for _, r := range job.Runs {
+		if r.Status == "pending" {
+			byEnv[r.Env] = append(byEnv[r.Env], r)
+		}
+	}
+	m.mu.Unlock()
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, workers)
+	for env, runs := range byEnv {
+		wg.Add(1)
+		go func(env string, runs []*Run) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			if m.cancelled(job) {
+				return
+			}
+			b, err := m.state.build(env)
+			for _, r := range runs {
+				why := err
+				if why == nil {
+					why = snap.unchanged(r, b)
+				}
+				if why == nil {
+					continue
+				}
+				m.mu.Lock()
+				r.Status = "error"
+				r.Command = run.CommandText(m.state.Helmfile(env, "build"))
+				r.Started, r.Finished = fptr(now()), fptr(now())
+				r.output = append([]string{}, strings.Split("Error: "+why.Error(), "\n")...)
+				if job.Error == nil {
+					job.setError(firstLine(why.Error()))
+				}
+				m.mu.Unlock()
+			}
+		}(env, runs)
+	}
+	wg.Wait()
 	return nil
 }
 
@@ -677,9 +764,20 @@ func (m *JobManager) diff(job *Job) {
 		m.finish(job, "error")
 		return
 	}
+	workers := max(m.concurrency(), 1)
+	if job.Intent == "scan" && scanConcurrency > workers {
+		workers = scanConcurrency
+	}
+	if err := m.checkUnchanged(job, workers); err != nil {
+		m.mu.Lock()
+		job.setError(err.Error())
+		m.mu.Unlock()
+		m.finish(job, "error")
+		return
+	}
 	one := func(r *Run) {
 		m.mu.Lock()
-		done := r.Status != "pending" // cluster unreachable
+		done := r.Status != "pending" // cluster unreachable or the Helmfile changed
 		m.mu.Unlock()
 		if done {
 			return
@@ -714,10 +812,6 @@ func (m *JobManager) diff(job *Job) {
 		default:
 			r.Status = "error"
 		}
-	}
-	workers := m.concurrency
-	if job.Intent == "scan" && scanConcurrency > workers {
-		workers = scanConcurrency
 	}
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
@@ -808,21 +902,37 @@ func (m *JobManager) apply(job *Job) {
 			m.mu.Unlock()
 			continue
 		}
+		snap, err := m.state.Current()
+		if err != nil {
+			fail(err)
+			return
+		}
+		// The last step before each command: the files may have changed since the diff, or during this job.
+		check := func() error {
+			b, err := m.state.build(r.Env)
+			if err != nil {
+				return err
+			}
+			return snap.unchanged(r, b)
+		}
 		var code int
 		if r.Kind == crdKind {
-			code = m.executeCmd(job, r, crdCommand(r.Context, "apply", r.Sources, r.ForceConflicts))
-		} else {
-			snap, err := m.state.Current()
-			if err != nil {
+			if err := check(); err != nil {
 				fail(err)
 				return
 			}
-			release := snap.Rendered[r.Env][r.Index]
-			if release.InstallationID() != r.Installation {
+			code = m.executeCmd(job, r, crdCommand(r.Context, "apply", r.Sources, r.ForceConflicts))
+		} else {
+			release := snap.release(r.Env, r.Index)
+			if release == nil || release.InstallationID() != r.Installation {
 				fail(fmt.Errorf("%s/%s: Helmfile definition changed after the diff; run the diff again.", r.Env, r.Name))
 				return
 			}
 			if err := m.state.VerifySelector(release, r.Selector); err != nil {
+				fail(err)
+				return
+			}
+			if err := check(); err != nil {
 				fail(err)
 				return
 			}

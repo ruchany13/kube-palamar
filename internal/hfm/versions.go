@@ -353,9 +353,9 @@ func (v *VersionManager) Apply(changes []VersionChange) ([]int, error) {
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
-	blocks, err := ReleaseBlocks(text)
-	if err != nil {
-		return nil, err
+	blocks := snap.Blocks // the file is still the one they were read from
+	if blocks == nil {
+		return nil, StateError("The release blocks in the file cannot be matched with the rendered releases, so hfm does not edit this Helmfile. Change the version by hand.")
 	}
 	changed := []int{}
 	for _, c := range changes {

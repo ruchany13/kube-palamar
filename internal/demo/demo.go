@@ -57,6 +57,9 @@ func New(o Options) (*palamar.Server, error) {
 		{Name: "hfm", Title: "Helmfile Manager", Icon: "⎈", About: "Demo helmfile and clusters.",
 			Build: func(hosts []string) (http.Handler, error) {
 				state := hfm.NewState(helmfile, cli)
+				// The demo's own palamar.yaml, never this computer's hfm.yaml.
+				settings := func() shared.Helmfile { c, _ := store.Get(); return c.Helmfile }
+				state.TestRule = func() hfm.TestRule { return hfm.NewTestRule(settings()) }
 				if _, err := state.Load(); err != nil {
 					return nil, err
 				}
