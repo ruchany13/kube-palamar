@@ -4,23 +4,6 @@ const $ = (id) => document.getElementById(id);
 const S = { health: [], set: null, draft: null, dirty: false, tools: [], setup: null, pick: null };
 const SKIP = "palamar.setup.skipped";
 
-function h(tag, attrs, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v === null || v === undefined || v === false) continue;
-    if (k === "class") el.className = v;
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k === "checked" || k === "disabled" || k === "value") el[k] = v;
-    else el.setAttribute(k, v === true ? "" : v);
-  }
-  for (const kid of kids.flat()) {
-    if (kid === null || kid === undefined || kid === false) continue;
-    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
-  }
-  return el;
-}
-const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
-
 async function api(path, method = "GET", body) {
   const headers = { "X-Palamar": "1" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -28,12 +11,6 @@ async function api(path, method = "GET", body) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(typeof data.detail === "string" ? M(data.detail) : `HTTP ${res.status}`);
   return data;
-}
-
-function toast(msg, err = false) {
-  const t = h("div", { class: "toast" + (err ? " err" : "") }, msg);
-  $("toasts").append(t);
-  setTimeout(() => t.remove(), err ? 9000 : 4000);
 }
 
 // ---- portal ------------------------------------------------------------------
@@ -44,7 +21,7 @@ function drawCards() {
     h("div", { class: "d" }, M(t.about) || ""),
     h("div", { class: "st" }, h("span", { class: "dot " + t.state }),
       t.state === "ready" ? T("Ready") : t.state === "loading" ? T("Starting…") : T("Could not start")),
-    t.error ? h("div", { class: "err" }, M(t.error)) : null,
+    t.error ? h("div", { class: "box err-text" }, M(t.error)) : null,
     t.state === "error" ? h("button", { class: "btn sm mt", title: T("Build it again, e.g. after fixing its settings"),
       onclick: (e) => { e.preventDefault(); retry(t.name); } }, T("↻ Retry")) : null)));
 }
@@ -84,7 +61,7 @@ async function loadSettings() {
     S.draft = normalize(S.set.config);
     S.dirty = false;
   } catch (e) {
-    fill($("set-body"), h("p", { class: "note warn" }, e.message));
+    fill($("set-body"), h("p", { class: "note" }, e.message));
     return;
   }
   drawSettings();
@@ -124,7 +101,7 @@ function envRow(p, env, i) {
 }
 
 function productBox(p, i) {
-  return h("div", { class: "product" },
+  return h("div", { class: "card product" },
     h("div", { class: "row" },
       h("label", {}, T("Product "), h("input", { value: p.name || "", placeholder: "shop", title: T("The <app> of <app>-<env>--<scope>--<key> secret names"),
         oninput: (e) => { p.name = e.target.value.trim(); S.dirty = true; } })),
@@ -155,7 +132,7 @@ function summary(c) {
   const pgLine = (pg.servers || []).length || services
     ? T`pgp: ${(pg.servers || []).length} PostgreSQL servers, ${(pg.server_roles || []).length} server roles, ${services} services, Key Vault ${pg.key_vault ? T("on") : T("off")}`
     : T("pgp: not set up yet.");
-  return h("div", { class: "note small" },
+  return h("div", { class: "note info" },
     h("div", {}, "kvm: ", extra.length ? extra.join("; ") : T("nothing besides the environments above."), " ", h("a", { href: "/kvm/" }, T("Edit in kvm →"))),
     h("div", {}, pgLine, " ", h("a", { href: "/pgp/" }, T("Edit in pgp →"))));
 }
@@ -169,13 +146,13 @@ function helmfileBox(f) {
       oninput: (e) => { f[k] = read(e.target.value.trim()); S.dirty = true; } }),
     h("p", { class: "muted small" }, help));
   return h("div", { class: "fields" },
-    h("section", {}, h("h3", {}, T("Helmfile file")),
+    h("section", { class: "card" }, h("h3", {}, T("Helmfile file")),
       field(T("Path"), "file", text, { placeholder: "~/src/infra/helmfile.yaml.gotmpl" },
         T("hfm loads it; empty uses hfm.yaml's file. A change is picked up by hfm's Reload."))),
-    h("section", {}, h("h3", {}, T("Test and production")),
+    h("section", { class: "card" }, h("h3", {}, T("Test and production")),
       h("p", { class: "small" }, T("You choose which environments are for testing in hfm, on a list of what your Helmfile has. "),
         h("a", { href: "/hfm/#environments" }, T("Open the list →")))),
-    h("section", {}, h("h3", {}, T("Performance")),
+    h("section", { class: "card" }, h("h3", {}, T("Performance")),
       field(T("Parallel diffs"), "concurrency", Number, { type: "number", min: 1, max: 100, placeholder: "8" },
         T("How many diffs run at once, 1-100. Empty: 8. Applies always run one at a time."))),
     h("p", { class: "muted small" }, T("An empty field uses the same setting of hfm.yaml first, if there is one.")));
@@ -198,7 +175,7 @@ function drawSettings() {
   const st = S.set, c = S.draft;
   const top = st.exists
     ? h("p", { class: "muted" }, T("File: "), h("code", {}, st.file), T(". kvm, pgp and hfm read it; their own Settings pages edit their part of it."))
-    : h("div", { class: "note warn" },
+    : h("div", { class: "note" },
       h("div", {}, T("There is no shared file yet ("), h("code", {}, st.file), T("), so each tool uses its own file. Saving here creates it, and from then on kvm, pgp and hfm read it.")),
       h("div", { class: "row mt" }, T("Start from:"),
         h("button", { class: "btn sm", onclick: () => seed("tools") }, T("The tools' own files")),
@@ -247,7 +224,7 @@ async function save() {
 
 // ---- setup (first run) -----------------------------------------------------------------
 async function loadSetup() {
-  try { S.setup = await api("/_palamar/api/setup"); } catch (e) { fill($("setup-body"), h("p", { class: "note warn" }, e.message)); return; }
+  try { S.setup = await api("/_palamar/api/setup"); } catch (e) { fill($("setup-body"), h("p", { class: "note" }, e.message)); return; }
   const st = S.setup;
   if (!st.needed) { fill($("setup-body"), h("p", {}, T("palamar is set up: "), h("code", {}, st.file), T(". Change the tools on the "), h("a", { href: "#settings" }, T("⚙ Shared settings")), T(" page."))); return; }
   const seeded = seedSummary(st.seed);
@@ -295,14 +272,14 @@ function drawSetup() {
       t.needs.length ? h("ul", { class: "needs" }, t.needs.map(needLine)) : null);
   };
   const missing = st.tools.filter((t) => p.tools.has(t.name)).flatMap((t) => t.needs.filter((n) => !n.path && !n.optional).map((n) => n.cmd));
-  const radio = (value, label, detail, disabled) => h("label", { class: "choice" + (disabled ? " dis" : "") },
+  const radio = (value, label, detail, disabled) => h("label", { class: "card choice" + (disabled ? " dis" : "") },
     h("input", { type: "radio", name: "start", checked: p.start === value, disabled, onchange: () => { p.start = value; drawSetup(); } }),
     h("div", {}, h("div", {}, label), detail ? h("div", { class: "muted small" }, detail) : null));
   fill($("setup-body"),
     h("div", { class: "row" }, h("span", { class: "muted" }, T("Language")), window.languageSwitch()),
     h("h2", {}, T("1. Tools")),
     h("div", { class: "cards" }, st.tools.map(toolCard)),
-    missing.length ? h("div", { class: "note warn" }, T("Not found on PATH: "), [...new Set(missing)].join(", "),
+    missing.length ? h("div", { class: "note" }, T("Not found on PATH: "), [...new Set(missing)].join(", "),
       T(". Install them before you use those tools; palamar runs them with your own logins.")) : null,
     h("h2", {}, T("2. Start from")),
     radio("tools", T("The tools' own files (kvm.yaml, pgp.yaml, hfm.yaml)"),
@@ -342,7 +319,7 @@ async function pollHealthOnce() {
 async function checkSetup() {
   try {
     const st = await api("/_palamar/api/setup");
-    fill($("setup-note"), st.needed ? h("div", { class: "note warn" }, T("palamar is not set up yet, so every tool runs from its own file. "),
+    fill($("setup-note"), st.needed ? h("div", { class: "note" }, T("palamar is not set up yet, so every tool runs from its own file. "),
       h("a", { href: "#setup" }, T("Set up →"))) : null);
     if (st.needed && !localStorage.getItem(SKIP) && !location.hash) location.hash = "#setup";
   } catch { /* ignore */ }

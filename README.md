@@ -322,6 +322,7 @@ hardened HTTP server, settings files, Key Vault client) and `web/` the embedded 
 add one entry to the tool list in `cmd/palamar/main.go` with its name, title, a one-line description
 and the commands it needs. The portal, the top bar, Alt+N, setup and the Tools list are built from that
 list.
+How the pages look and speak is in [DESIGN.md](DESIGN.md); `go test ./web` guards it.
 
 Work happens on feature branches that are merged into `dev`; `dev` is merged into `main` for a release.
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`,

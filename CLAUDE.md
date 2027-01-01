@@ -1,5 +1,10 @@
 # kube-palamar
 
+## Pages
+
+Read [`DESIGN.md`](DESIGN.md) before you change anything a user sees in `web/`: it says which shared value and part to
+use. `go test ./web` guards it. New parts go into `web/kit/`, not into one tool.
+
 ## Two languages, always
 
 Everything a user reads exists in English and in Turkish: pages, messages from the server, reports, the README and

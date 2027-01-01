@@ -1,0 +1,89 @@
+# Design
+
+How palamar's pages look and speak. Every tool follows it, and so does every new one. The values and the parts are in
+[`web/kit/base.css`](web/kit/base.css), the helpers that build a page in [`web/kit/ui.js`](web/kit/ui.js).
+`go test ./web` fails when a tool goes its own way.
+
+## What it is for
+
+- **Nothing to learn.** Someone who has never read the guides can use a page. It finds out what it can, asks one plain
+  question where the answer is needed, and starts with the safe choice.
+- **Production stands out.** Red is for production and for errors. What was not chosen counts as production.
+- **Quiet otherwise.** Dark, dense, thin lines, one accent color. No shadows except under a menu, no decoration.
+
+## Values
+
+Use the variables, never a number or a color of your own.
+
+| | |
+|---|---|
+| Surfaces | `--bg`, on it `--panel`, on that `--panel2`; `--bg-deep` for the top bar and logs; `--line`, `--line-soft` between rows |
+| Text | `--text`, `--muted` for what explains |
+| Accent | `--accent` for links, borders and the focus ring; `--accent-fill` under white text; `--accent-soft` for what is selected |
+| Meaning | `--danger`, `--warn`, `--ok`, each with `-text`; `-soft` is the surface of a message; `--danger-fill` and `--test-fill` go under white text |
+| Kinds | `--kind-1` to `--kind-3` for things that are neither good nor bad |
+| Charts | `--chart`, `--chart-more`, `--chart-less` |
+| Text size | `--fs-xs` 11 in badges, `--fs-sm` 12 for explanations and code, `--fs-md` 13 for everything, `--fs-lg` 15 for a section, `--fs-xl` 17 for a page, `--fs-2xl` 22 for a big number or the title of a report |
+| Distance | `--s1` 4, `--s2` 6, `--s3` 8, `--s4` 12, `--s5` 16, `--s6` 24; up to 3px may be written out |
+| Corners | `--r-sm` 4 for badges, `--r` 6 for controls, `--r-lg` 8 for cards, `--r-full` for pills |
+
+White goes only on a `-fill`. New pairs of text and surface belong into the list in `web/design_test.go`, which wants a
+contrast of 4.5.
+
+## Parts
+
+| For | Use |
+|---|---|
+| The one thing to do next | `btn primary`, one per area |
+| Any other action | `btn`; `btn sm` in a row or a card; `btn ghost` for closing and clearing |
+| Deleting | `btn danger`; the last step of a change to production is `btn primary danger-fill` |
+| A small action inside a text | `link` |
+| Switching the view | `tabs` with `tab`, `active` on the open one |
+| Picking one of a few values | `seg`; Test or Prod is a `seg` with `test` and `prod` |
+| Narrowing a list | `chip`; `check` for yes or no |
+| A setting | `field`: label, input, one sentence that explains |
+| A state | `badge` with `ok`, `warn`, `err` or `run`; `k1` to `k3` for kinds; `test` and `prod` for an environment |
+| "This changes production" | `prod-banner` in red, in the bar, the dialog or the row it is about |
+| The protection of production is off | `unprotected`, across the page, on every view, with the button that turns it on |
+| Things that belong together | `card`; a card in a card is darker; `card ask` is a question to the user |
+| A row that opens | `<details class="card">` |
+| Many of the same | `grid`; a picked row is `sel`, the open one `open`, less important columns are `opt` |
+| A list to pick from | `pick-list` on the left, the details beside it or in a `drawer` |
+| Names and values | `kv`; values, diffs and logs in a `box` |
+| Something to do with the picked rows | `bulk-bar` |
+| Something to know | `note` for a warning, `note err`, `note info`; it stays where it is about something |
+| It worked, or not | `toast()`, gone after a few seconds |
+| A decision before a change | `modal`: what happens, what to type, Cancel and the action on the right |
+| Nothing there | `placeholder`: say why, and what to do |
+
+Look here first. When nothing fits, add the part to `web/kit/base.css` and to this table, so the next page has it too.
+A tool's `style.css` is only for its layout.
+
+## Keyboard and small screens
+
+- Everything that can be clicked can be reached with Tab and shows the focus ring. `h()` does it for rows with an
+  `onclick`; for other elements that are neither button nor link use `pressable()`.
+- Never remove an outline without putting a better one in its place.
+- At 480px nothing sticks out of the page. Below 760px bars wrap and columns go below each other; a wide table scrolls
+  inside its own box.
+
+## Words
+
+- Short, everyday sentences. Say what happens, not how it works: "Everything else counts as production."
+- Every text in English and Turkish, in the same commit. How to write the Turkish one is in [`CLAUDE.md`](CLAUDE.md).
+- Buttons say what they do: "Turn protection on", not "OK".
+- No rules, templates or regular expressions on the main path. Show real names and let people pick.
+- An error says what to do next.
+
+## Settings
+
+A setting lives in the tool that uses it, and that tool saves it. If one is ever really shared by several tools, it goes
+on the shared settings page and is shown only while those tools are on.
+
+## Do not
+
+- add a color, a text size, a corner or a second accent color;
+- use red for anything but production, errors and deleting;
+- treat what is unknown or not chosen as a test environment;
+- say something with color alone: a badge has a word in it;
+- load fonts, scripts or styles from elsewhere, add a framework or a build step, or loosen the Content-Security-Policy.

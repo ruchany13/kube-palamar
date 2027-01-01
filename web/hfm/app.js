@@ -14,22 +14,6 @@ const S = {
 };
 
 // ---- helpers ---------------------------------------------------------------
-function h(tag, attrs, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v === null || v === undefined || v === false) continue;
-    if (k === "class") el.className = v;
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k in el && typeof v !== "string") el[k] = v;
-    else el.setAttribute(k, v === true ? "" : v);
-  }
-  for (const kid of kids.flat()) {
-    if (kid === null || kid === undefined || kid === false) continue;
-    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
-  }
-  return el;
-}
-
 async function api(path, opts = {}) {
   const headers = { "X-HFM": "1", ...(opts.headers || {}) };
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
@@ -41,12 +25,6 @@ async function api(path, opts = {}) {
     throw new Error(typeof d === "string" ? M(d) : d ? JSON.stringify(d) : `HTTP ${res.status}`);
   }
   return data;
-}
-
-function toast(msg, err = false) {
-  const t = h("div", { class: "toast" + (err ? " err" : "") }, msg);
-  $("toasts").append(t);
-  setTimeout(() => t.remove(), err ? 9000 : 4000);
 }
 
 function modal(build, cls = "") {
@@ -134,7 +112,7 @@ function renderEnvSetup() {
     h("h2", {}, T("Which environments are for testing?")),
     h("p", {}, on ? T("Mark the ones you can change freely as Test. Everything else counts as production: hfm asks you to type PROD before it applies anything there.")
       : T("Mark the ones you can change freely as Test. Everything else counts as production and is shown in red. hfm does not ask before it changes them, because protection is off.")),
-    h("div", { class: "env-picker" }, byContexts(askable()).map((envs) => h("div", { class: "env-card" },
+    h("div", { class: "env-picker" }, byContexts(askable()).map((envs) => h("div", { class: "card env-card" },
       h("div", { class: "env-card-head" }, contextHead(envs[0].contexts),
         h("div", { class: "env-all" }, h("button", { class: "btn sm", onclick: () => pick(envs, true) }, T("All test")),
           h("button", { class: "btn sm", onclick: () => pick(envs, false) }, T("All prod")))),
@@ -413,7 +391,7 @@ function renderActionPanel() {
     h("div", { class: "env-picker" }, byContexts(avail).map((envs) => {
       // A cluster can have both kinds: then each production environment carries the mark, not the card.
       const isProd = envs.every((e) => e.prod);
-      return h("div", { class: "env-card" + (isProd ? " prod" : "") },
+      return h("div", { class: "card env-card" + (isProd ? " prod" : "") },
         h("div", { class: "env-card-head" }, contextHead(envs[0].contexts), isProd ? badge("PROD", "prod") : null),
         envs.map((e) => {
           const n = defs.filter((d) => d.targets[e.name]?.installed).length;
@@ -498,7 +476,7 @@ function renderDrawer() {
         h("dt", {}, "installed"), h("dd", { class: "mono" }, d.installed_expr || "–"),
         h("dt", {}, "needs"), h("dd", { class: "mono" }, d.needs.join(", ") || "—")),
       values.length ? h("div", {}, h("div", { class: "muted small" }, T`Values (${firstEnv})`),
-        h("div", { class: "list-box" }, values.map((v) => h("div", {}, v)))) : null),
+        h("div", { class: "box" }, values.map((v) => h("div", {}, v)))) : null),
   ].filter(Boolean));
 }
 
@@ -514,7 +492,7 @@ async function loadJobs() {
 
 function renderJobList() {
   $("job-list").replaceChildren(...(S.jobs.length ? S.jobs.map((j) => h("div", {
-    class: "job-item" + (j.id === S.jobId ? " active" : ""), onclick: () => openJob(j.id) },
+    class: j.id === S.jobId ? "active" : "", onclick: () => openJob(j.id) },
     h("div", { class: "row" }, h("b", {}, j.kind === "apply" ? T("Apply") : j.intent === "apply" ? T("Diff → Apply") : j.intent === "scan" ? T("Sync scan") : T("Diff")),
       h("div", { class: "spacer" }), statusBadge(j.status)),
     h("div", { class: "muted small" }, `${fmtTime(j.created)} · ${Object.entries(j.counts).map(([k, v]) => `${(STATUS[k] || [k])[0]}: ${v}`).join(", ")}`)))
@@ -582,7 +560,7 @@ function restoreLogPanes(root) {
 function outputBox(runId) {
   const cache = S.outputs[runId];
   if (!cache?.status) return h("div", { class: "muted" }, T("loading…"));
-  const pre = logPane(`run:${S.jobId}:${runId}`, ["pending", "running"].includes(cache.status), h("pre", { class: "diff" }, cache.lines.map((l) => {
+  const pre = logPane(`run:${S.jobId}:${runId}`, ["pending", "running"].includes(cache.status), h("pre", { class: "box diff" }, cache.lines.map((l) => {
     const cls = /^(\+\+\+|---) /.test(l) ? "" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del"
       : / has (changed|been added|been removed)/.test(l) || l.startsWith("diff -u ") ? "hdr"
       : /^(Comparing|Building|Listing|Upgrading|Release ".*" has been upgraded|UPDATED RELEASES|Affected releases)/.test(l) ? "info"
@@ -618,7 +596,7 @@ function renderJob() {
   if (job.error) parts.push(h("div", { class: "note err" }, M(job.error)));
   if (job.log.length) {
     const prep = h("details", { class: "prep", open: !!S.prepOpen[job.id] }, h("summary", { class: "muted" }, T("Preparation")),
-      logPane(`prep:${job.id}`, running, h("pre", { class: "diff" }, job.log.join("\n"))));
+      logPane(`prep:${job.id}`, running, h("pre", { class: "box diff" }, job.log.join("\n"))));
     prep.addEventListener("toggle", () => { S.prepOpen[job.id] = prep.open; if (prep.open) restoreLogPanes(prep); });
     parts.push(prep);
   }
@@ -717,7 +695,7 @@ async function confirmApply(job, selected) {
     input.addEventListener("input", () => { go.disabled = input.value !== "PROD"; });
     return [h("h3", {}, T("Confirm apply")),
       h("p", { class: "muted" }, T`${count} installation(s) will be applied sequentially (envs sharing the same diff run once per installation). On error, the rest are skipped; installations on an unreachable cluster fail first and the others still run.`),
-      h("div", { class: "list-box" }, selected.map((g) => h("div", {}, `${g.label} [${g.envs.join(", ")}] ${summaryText(g.summary)} → ${g.targets.join(" · ")}`,
+      h("div", { class: "box" }, selected.map((g) => h("div", {}, `${g.label} [${g.envs.join(", ")}] ${summaryText(g.summary)} → ${g.targets.join(" · ")}`,
         groupProd(g) ? " · PROD" : ""))),
       prod ? h("div", { class: "note err" }, ask ? T("Includes PROD installations. Type PROD to confirm.") : T("This changes production. Protection is off, so nothing else is asked.")) : null,
       ask ? input : null,
@@ -879,7 +857,7 @@ async function openValuesDiff(index, to) {
       { open: false, note: d.subcharts.length ? T`Subcharts: ${d.subcharts.join(", ")}` : null }),
     h("details", { class: "vd" }, h("summary", { class: "muted small" }, T`Values files (${d.files.length})`,
       skipped.length ? h("span", { class: "warn-text" }, T` · ${skipped.length} not read`) : null),
-      h("div", { class: "list-box" }, d.files.map((f) => h("div", {}, f.file, "  ",
+      h("div", { class: "box" }, d.files.map((f) => h("div", {}, f.file, "  ",
         f.status === "ok" ? h("span", { class: "muted" }, f.envs.join(", "))
           : h("span", { class: "warn-text" }, f.status === "templated" ? T("templated (.gotmpl), not read")
             : f.status === "missing" ? T("file not found") : T`error: ${M(f.error)}`))))),
@@ -893,7 +871,7 @@ async function writeVersions() {
   if (!changes.length) return;
   const ok = await modal((close) => [h("h3", {}, T("Update Helmfile versions")),
     h("p", { class: "muted" }, T("Only the version line of each release block changes. You can start a diff afterwards.")),
-    h("div", { class: "list-box" }, changes.map((c) => h("div", {}, `${c.label}: ${c.from} → ${c.to}${c.major ? "  (MAJOR)" : ""}`))),
+    h("div", { class: "box" }, changes.map((c) => h("div", {}, `${c.label}: ${c.from} → ${c.to}${c.major ? "  (MAJOR)" : ""}`))),
     h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(false) }, T("Cancel")),
       h("button", { class: "btn primary", onclick: () => close(true) }, T("Write")))]);
   if (!ok) return;

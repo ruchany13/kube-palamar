@@ -17,34 +17,12 @@ const S = {
 
 // ---- helpers --------------------------------------------------------------
 const $ = (sel) => document.querySelector(sel);
-function h(tag, attrs = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v === null || v === undefined || v === false) continue;
-    if (k === "class") el.className = v;
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k === "checked" || k === "disabled" || k === "value") el[k] = v;
-    else if (k === "style") el.style.cssText = v; // the page's CSP blocks a style attribute
-    else el.setAttribute(k, v === true ? "" : v);
-  }
-  for (const c of children.flat(Infinity)) {
-    if (c === null || c === undefined || c === false) continue;
-    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
-  }
-  return el;
-}
-const add = (el, ...kids) => el.append(...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false));
+const add = (el, ...kids) => el.append(...present(kids));
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString(DATES, { dateStyle: "short", timeStyle: "short" }) : "—");
 const enc = encodeURIComponent;
 
 let busyCount = 0;
 function busy(on) { busyCount += on ? 1 : -1; $("#busy").hidden = busyCount <= 0; }
-
-function toast(msg, err = false) {
-  const t = h("div", { class: "toast" + (err ? " err" : "") }, msg);
-  $("#toasts").append(t);
-  setTimeout(() => t.remove(), err ? 9000 : 4000);
-}
 
 async function api(method, path, body, opts = {}) {
   const headers = { "X-KVM": "1" };
@@ -104,7 +82,7 @@ function confirmDialog({ title, body, names = null, require = null, danger = fal
       prod !== false && isProd() ? h("div", { class: "note err" }, T`PROD vault: ${S.vault.name}`,
         prodVault ? null : [" ", T("Protection is off, so nothing else is asked.")]) : null,
       body ? h("div", {}, body) : null,
-      names ? h("div", { class: "list-box" }, names.map((n) => h("div", {}, n))) : null,
+      names ? h("div", { class: "box" }, names.map((n) => h("div", {}, n))) : null,
       need ? h("label", { class: "f" }, T`Type to confirm: `, h("b", { class: "mono" }, need)) : null,
       input,
       h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(null) }, T("Cancel")), ok),
@@ -387,9 +365,9 @@ function nameCell(s) {
 }
 function scopeBadge(e) {
   if (e.kind === "app" && !e.scope) return null;
-  if (e.kind === "app") return h("span", { class: "badge " + (isShared(e) ? "common" : "svc") }, e.scope);
-  if (e.kind === "platform") return h("span", { class: "badge plat" }, e.scope);
-  return h("span", { class: "badge other", title: T("Does not follow the ESO naming convention") }, T("non-standard"));
+  if (e.kind === "app") return h("span", { class: "badge " + (isShared(e) ? "k2" : "k1") }, e.scope);
+  if (e.kind === "platform") return h("span", { class: "badge k3" }, e.scope);
+  return h("span", { class: "badge warn", title: T("Does not follow the ESO naming convention") }, T("non-standard"));
 }
 const stateBadge = (on) => h("span", { class: "badge " + (on ? "on" : "off") }, on ? T("enabled") : T("disabled"));
 
@@ -474,7 +452,7 @@ async function openSecret(name) {
 function renderDrawer(det) {
   const { props: p, versions, eso: e, related } = det; // e and related are null without the name layout
   const d = $("#drawer");
-  const valueBox = h("div", { class: "value-box", hidden: true });
+  const valueBox = h("div", { class: "box value-box", hidden: true });
   let hideTimer = null;
   const showBtn = h("button", { class: "btn", onclick: async () => {
     if (!valueBox.hidden) { valueBox.hidden = true; valueBox.textContent = ""; showBtn.textContent = T("👁 Show value"); return; }
@@ -555,7 +533,7 @@ async function showVersion(name, version) {
   catch (e) { toast(e.message, true); return; }
   modal((box, close) => {
     add(box, h("h3", {}, T("Version value")), h("div", { class: "mono muted" }, version),
-      h("div", { class: "value-box" }, value),
+      h("div", { class: "box value-box" }, value),
       h("div", { class: "actions" },
         h("button", { class: "btn", onclick: () => copyValue(name, version) }, T("📋 Copy")),
         h("button", { class: "btn primary", autofocus: true, onclick: () => close() }, T("Close"))));
@@ -679,7 +657,7 @@ async function newSecret() {
       h("label", { class: "f" }, T("Key")), key,
       envFields, mapHint);
     const rawFields = h("div", { hidden: true }, h("label", { class: "f" }, T("Secret name")), raw);
-    const preview = h("div", { class: "preview" });
+    const preview = h("div", { class: "box preview" });
     const notes = h("div");
     const mappingForPrefix = () => {
       const o = owner();
@@ -701,7 +679,7 @@ async function newSecret() {
           envEditors.set(editorKey, editor);
         }
         const valueArea = h("div", { class: "env-value" }, ...editor.el);
-        const card = h("div", { class: "env-option" },
+        const card = h("div", { class: "card env-option" },
           h("label", { class: "env-label" }, checkbox,
             h("span", { class: "env-name" }, entry.env),
             h("span", { class: "env-vault" }, entry.vault)),
@@ -967,7 +945,7 @@ async function purge(name) {
 
 // ---- env comparison -------------------------------------------------------
 const CELL = {
-  ok: () => h("span", { class: "okc" }, "✓"),
+  ok: () => h("span", { class: "ok-text" }, "✓"),
   disabled: () => h("span", { class: "badge off" }, T("disabled")),
   missing: () => h("span", { class: "miss" }, T("✗ missing")),
   error: () => h("span", { class: "muted", title: T("Vault could not be listed") }, "?"),
@@ -1050,19 +1028,19 @@ function renderCompare() {
   document.querySelectorAll("[data-cmp-mode]").forEach((t) => t.classList.toggle("active", t.dataset.cmpMode === S.cmpMode));
   $("#cmp-scope").replaceChildren(...r.scopes.map((s) => h("option", { value: s, selected: s === S.cmpScope }, s)));
   const v = cmpView();
-  $("#cmp-summary").replaceChildren(...v.envs.map((e) => h("div", { class: "cmp-card" + (e.base ? " base" : "") },
-    h("div", {}, h("span", { class: "env" }, `${r.app}-${e.env}`), e.base ? h("span", { class: "badge common", style: "margin-left:6px" }, T("base")) : null),
+  $("#cmp-summary").replaceChildren(...v.envs.map((e) => h("div", { class: "card cmp-card" + (e.base ? " on" : "") },
+    h("div", {}, h("span", { class: "env" }, `${r.app}-${e.env}`), e.base ? h("span", { class: "badge k2", style: "margin-left:6px" }, T("base")) : null),
     h("div", { class: "vault" }, e.vault),
     e.error ? h("div", { class: "note err" }, M(e.error))
       : h("div", { class: "nums" }, h("span", {}, T`${e.total} secret`),
-        e.base ? null : h("span", { class: e.missing ? "miss" : "okc" }, e.missing ? T`${e.missing} missing` : T("none missing")),
+        e.base ? null : h("span", { class: e.missing ? "miss" : "ok-text" }, e.missing ? T`${e.missing} missing` : T("none missing")),
         e.disabled ? h("span", { class: "badge off" }, T`${e.disabled} disabled`) : null))));
   const table = (rows) => h("table", { class: "grid cmp" },
     h("thead", {}, h("tr", {}, h("th", {}, scoped ? "Secret (<scope>--<config-path>)" : "Secret"),
       v.envs.map((e) => h("th", { class: "cell" }, e.env + (e.base ? T(" (base)") : ""))))),
     h("tbody", {}, rows.map((x) => h("tr", {},
       h("td", {}, h("span", { class: "name" },
-        x.scope && h("span", { class: "badge " + (x.scope === r.naming.shared_scope ? "common" : "svc"), style: "margin-right:6px" }, x.scope), x.path)),
+        x.scope && h("span", { class: "badge " + (x.scope === r.naming.shared_scope ? "k2" : "k1"), style: "margin-right:6px" }, x.scope), x.path)),
       v.envs.map((e) => h("td", { class: "cell" }, CELL[x.cells[e.env]]()))))));
   $("#cmp-body").replaceChildren(
     h("div", { class: "cmp-h" }, T`Base (${r.base}) secrets — ${v.scopeLabel}: `,
@@ -1129,6 +1107,7 @@ document.querySelectorAll("[data-bulk]").forEach((b) => b.addEventListener("clic
 document.querySelectorAll(".tab[data-view]").forEach((t) => t.addEventListener("click", () => {
   S.view = t.dataset.view; closeDrawer(); showVault();
 }));
+document.querySelectorAll("#secret-table th.sortable").forEach(pressable);
 document.querySelectorAll("#secret-table th.sortable").forEach((th) => th.addEventListener("click", () => {
   const key = th.dataset.sort;
   S.sort = { key, dir: S.sort.key === key ? -S.sort.dir : 1 };
@@ -1269,7 +1248,7 @@ function renderSettings() {
   const changed = () => { save.disabled = !st.writable || !settingsDirty(); discard.disabled = !settingsDirty(); };
   const save = h("button", { class: "btn primary", onclick: saveSettings }, T("Save"));
   const discard = h("button", { class: "btn", onclick: () => { st.draft = clone(st.saved); rerender(); } }, T("Discard changes"));
-  const section = (id, title, text, ...body) => h("section", { class: "set-section", id }, h("h3", {}, title), h("p", { class: "muted" }, text), body);
+  const section = (id, title, text, ...body) => h("section", { class: "card set-section", id }, h("h3", {}, title), h("p", { class: "muted" }, text), body);
   const toggle = (key, text) => h("label", { class: "check set-toggle" },
     h("input", { type: "checkbox", checked: d[key] ?? true, onchange: (e) => { d[key] = e.target.checked; rerender(); } }), text);
   const on = (key) => d[key] ?? true;
@@ -1299,7 +1278,7 @@ function renderSettings() {
   const protection = S.state.prod_confirmation
     ? [h("span", { class: "muted" }, T("kvm asks for the vault's name before it changes a production vault.")),
       h("button", { class: "link", onclick: turnProtectionOff }, T("Turn it off…"))]
-    : [h("strong", { class: "danger-text" }, T("⚠ Production is not protected.")),
+    : [h("strong", { class: "err-text" }, T("⚠ Production is not protected.")),
       h("button", { class: "btn sm", onclick: () => setProtection(true) }, T("Turn protection on"))];
 
   // ---- filters
@@ -1336,13 +1315,13 @@ function renderSettings() {
     const fill = () => line.replaceChildren(h("b", {}, app.app || T("new app")), h("span", { class: "mono muted" }, app.app && exampleName(app)),
       h("span", { class: "muted" }, app.envs.map((e) => e.env).filter(Boolean).join(" · ")));
     fill();
-    return h("details", { class: "set-card", open: openApps.has(app), oninput: fill,
+    return h("details", { class: "card set-card", open: openApps.has(app), oninput: fill,
       ontoggle: (e) => openApps[e.target.open ? "add" : "delete"](app) }, line,
       h("div", { class: "set-row" },
         h("input", { type: "text", class: "app-in", value: app.app, placeholder: T("app name, e.g. shop"),
           oninput: (e) => { app.app = e.target.value.trim(); changed(); } }),
         h("div", { class: "spacer" }),
-        h("button", { class: "btn ghost sm danger-text", onclick: () => { d.apps.splice(ai, 1); delete d.naming?.apps?.[app.app]; rerender(); } }, T("Remove app"))),
+        h("button", { class: "btn ghost sm err-text", onclick: () => { d.apps.splice(ai, 1); delete d.naming?.apps?.[app.app]; rerender(); } }, T("Remove app"))),
       st.saved.apps.some((a) => a.app === app.app) ? h("div", { class: "set-row app-names" }, h("span", { class: "muted small" }, T("Names: ")),
         h("button", { class: "link", onclick: () => explainNames(app.app) }, T("Change…"))) : null,
       app.envs.map(envRow),

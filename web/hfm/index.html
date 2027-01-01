@@ -34,9 +34,9 @@
         <span class="muted small" id="live-at"></span>
         <button class="btn sm" id="live-refresh" title="Runs helmfile diff for every active installation (read-only); releases with changes are marked out of sync. Also refreshes deployed versions (helm list) for Updates.">Rescan clusters</button>
       </div>
-      <section class="env-setup" id="env-setup" hidden></section>
-      <div class="env-failures" id="env-failures" hidden></div>
-      <div class="action-panel" id="action-panel" hidden></div>
+      <section class="card ask env-setup" id="env-setup" hidden></section>
+      <div class="note env-failures" id="env-failures" hidden></div>
+      <div class="bulk-bar action-panel" id="action-panel" hidden></div>
       <table class="grid">
         <thead><tr>
           <th class="cb"><input type="checkbox" id="sel-all" title="Select all for diff / apply"></th>
@@ -68,7 +68,7 @@
 
     <!-- Jobs -->
     <main class="main jobs" id="view-jobs" hidden>
-      <aside class="job-list" id="job-list"></aside>
+      <aside class="pick-list" id="job-list"></aside>
       <section class="job-detail" id="job-detail"><div class="placeholder">Select a job.</div></section>
     </main>
 
@@ -80,6 +80,7 @@
   <script src="kit/tr.js"></script>
   <script src="static/tr.js"></script>
   <script src="kit/i18n.js"></script>
+  <script src="kit/ui.js"></script>
   <script src="static/app.js"></script>
 </body>
 </html>
