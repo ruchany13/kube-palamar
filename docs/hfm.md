@@ -54,7 +54,6 @@ environments:
   shop-test:
     values:
       - cluster: shop-test   # the kube context's name
-        tier: test
   shop-prod:
     values:
       - cluster: shop-prod
@@ -63,9 +62,6 @@ releases:
   - name: api
     kubeContext: "{{ .Values.cluster }}"
 ```
-
-`tier: test` marks an environment as a test environment. If your environments say it differently, such as
-`stage: nonprod`, tell hfm under [Production safety](#production-safety).
 
 ### What the helmfile can look like
 
@@ -103,6 +99,9 @@ At startup hfm runs `helmfile build` for every environment to learn which releas
 environment doesn't render (a typo in a values file, a broken kustomize patch), hfm skips it, shows a
 yellow box with the error at the top of the page and carries on with the others. Fix the file and press
 **Reload**.
+
+The first time, hfm lists your environments and asks which ones are for testing. Mark them, press **Save**, and
+you are ready.
 
 ## The Releases tab
 
@@ -242,31 +241,13 @@ you can go back to a diff while you decide. Jobs are kept in memory only; a rest
 
 ## Production safety
 
-hfm treats every environment as production unless you say otherwise. Applying to production needs `PROD`
-typed in the confirmation dialog; diffs never need it, because they change nothing.
+Every environment counts as production until you mark it as **Test** in the list that the **Environments** button
+opens. Before an apply to production hfm asks you to type `PROD`; diffs never ask, because they change nothing.
+Your choice belongs to the environment and its cluster: a new environment, or one that moves to another cluster,
+is production until you choose again. `tier: test` in the helmfile, and `test_envs` in the settings of earlier
+versions, are only suggestions in that list.
 
-Without any setting, an environment is a test environment when its values, written in the helmfile itself,
-contain `tier: test`. To mark them another way, use the **Helmfile** part of palamar's **⚙ Shared settings**
-page, or write the same keys in the file:
-
-```yaml
-# ~/.config/palamar/palamar.yaml
-helmfile:
-  test_key: stage              # the value to look at (default: tier)
-  test_values: [nonprod, dev]  # a test environment when it is one of these (default: test)
-  test_envs: [sandbox]         # test environments by name, whatever their values say
-```
-
-- `test_key` and `test_values` replace the default rule, they are not added to it. With the example above, an
-  environment that only says `tier: test` is production. `test_envs` comes on top of whichever rule applies.
-- `test_key` is a top-level value, compared exactly: `Nonprod` is not `nonprod`.
-- With `test_key` or `test_values` set, hfm looks at the value helmfile ends up with, so it may also come from
-  a values file of the environment. That holds for `test_key: tier` too.
-- The environment has to set the value itself. If your helmfile also has a top-level `values:` section, whose
-  defaults reach every environment, a value that comes only from there, or from a `.gotmpl` file, does not
-  count. List such an environment under `test_envs`.
-- An empty or misspelt setting never makes an environment a test one.
-- A change applies on **Reload**. A diff made before it asks for `PROD` if the environment is production now.
+You can turn the question off at the bottom of the same list. hfm then shows a red bar until you turn it on again.
 
 ## Configuration
 
@@ -276,17 +257,13 @@ Everything is optional. `~/.config/palamar/hfm.yaml`:
 file: ~/src/infra/helmfile/helmfile.yaml.gotmpl   # so hfm can start from anywhere
 port: 8766
 concurrency: 8                                    # parallel diff runs
-test_key: stage                                   # see "Production safety"
-test_values: [nonprod, dev]
-test_envs: [sandbox]                              # never ask for PROD here
 hosts: [hfm.mybox.internal]                       # extra host names for the UI
 ```
 
-`file`, `concurrency`, `test_key`, `test_values` and `test_envs` can also be written under `helmfile:` in the
-shared `palamar.yaml`, where the **⚙ Shared settings** page edits them. For each of them `palamar.yaml` comes
-first, then `hfm.yaml`, then the default. `test_key` and `test_values` belong together: both come from the first
-file that has either of them. `--concurrency` wins over both files. A new `concurrency` applies to the next
-diff. If you installed the hfm service with an earlier version, run `hfm service install` again: the old one
+`file` and `concurrency` can also be written under `helmfile:` in the shared `palamar.yaml`, where the
+**⚙ Shared settings** page edits them; it comes before `hfm.yaml`. `--concurrency` wins over both files. What you
+choose on hfm's page is saved under `helmfile:` in `palamar.yaml`, or in `hfm.yaml` when there is no
+`palamar.yaml`. Only that one file counts, and if it cannot be read, everything is production. If you installed the hfm service with an earlier version, run `hfm service install` again: the old one
 was started with a fixed `--concurrency`.
 
 The helmfile is found in this order: `--file`, `$HFM_FILE`, `helmfile.file` in the shared

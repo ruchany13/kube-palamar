@@ -383,6 +383,9 @@ func newEnv(t *testing.T) *env {
 	}
 	cli := newFakeCli()
 	state := NewState(path, cli)
+	// The user chose the two test environments; b-prod was not asked yet.
+	state.Settings = NewSettings(nil, filepath.Join(filepath.Dir(path), "hfm.yaml"))
+	writeSettings(t, state, "environments: {a-tst: {test: true, contexts: [c1]}, a-stage: {test: true, contexts: [c1]}}\n")
 	if _, err := state.Load(); err != nil {
 		t.Fatal(err)
 	}
@@ -390,6 +393,17 @@ func newEnv(t *testing.T) *env {
 	return &env{t: t, state: state, cli: cli, reg: reg,
 		h: NewServer(state, cli, Options{Hosts: []string{"127.0.0.1", "localhost", "*.internal"}, Registry: reg})}
 }
+
+func writeSettings(t *testing.T, s *HelmfileState, text string) {
+	t.Helper()
+	if err := os.WriteFile(s.Settings.own.Path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.Settings.own.Forget()
+}
+
+// settings replaces hfm.yaml, as an editor would.
+func (e *env) settings(text string) { e.t.Helper(); writeSettings(e.t, e.state, text) }
 
 type resp struct {
 	code int

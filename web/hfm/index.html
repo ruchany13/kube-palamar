@@ -17,9 +17,11 @@
     </nav>
     <div class="spacer"></div>
     <span class="muted mono file" id="file"></span>
+    <button class="btn sm" id="env-open">Environments</button>
     <button class="btn sm" id="reload" title="Reload Helmfile (helmfile build) and rescan clusters">Reload</button>
   </header>
 
+  <div class="unprotected" id="unprotected" role="alert" hidden></div>
   <div class="layout">
     <!-- Releases -->
     <main class="main" id="view-releases">
@@ -32,6 +34,7 @@
         <span class="muted small" id="live-at"></span>
         <button class="btn sm" id="live-refresh" title="Runs helmfile diff for every active installation (read-only); releases with changes are marked out of sync. Also refreshes deployed versions (helm list) for Updates.">Rescan clusters</button>
       </div>
+      <section class="env-setup" id="env-setup" hidden></section>
       <div class="env-failures" id="env-failures" hidden></div>
       <div class="action-panel" id="action-panel" hidden></div>
       <table class="grid">
