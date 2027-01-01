@@ -35,10 +35,23 @@ products:
         - role: billing_api
           kv_scope: billing
 
-# kvm extras the environments do not already say (all optional).
+# How secret names are laid out, when yours differ. Every key is optional; these are the defaults (docs/kvm.md).
+# naming:
+#   template: "{app}-{env}--{scope}--{key}"   # names are built from this
+#   regex: ""                                 # reads names instead of the template: (?P<app>…), (?P<env>…), (?P<scope>…), (?P<key>…)
+#   apps: {blog: "{app}--{scope}--{key}"}     # apps with names of their own
+#   shared_scope: common                      # the scope every service of an app gets
+#   groups: []                                # secrets of no app, e.g. [{prefix: platform, label: Infra}]
+
+# kvm writes these itself when you answer its questions (all optional, docs/kvm.md).
 # keyvault:
-#   prod_vaults: [kv-platform-prod-01]
-#   non_prod_vaults: [kv-shop-sandbox-01]
+#   prod_vaults: [kv-platform-prod-01]      # besides the environments with prod: true
+#   non_prod_vaults: [kv-shop-sandbox-01]   # every vault in neither list counts as production
+#   use_naming: true          # apps and environments; off in a new installation
+#   show_filters: true
+#   filters:                  # names for the filter buttons, and buttons of your own
+#     - {match: mail-, label: Mail}   # names that start with mail-
+#   external_secrets: true    # Find in cluster
 #   kube_contexts: {kv-platform-prod-01: platform-prod}
 
 # hfm's Helmfile and how hfm treats it. Every key here wins over the same key in hfm.yaml.

@@ -98,6 +98,7 @@ func (s *Server) setupRoutes(mux *http.ServeMux, set Settings) {
 		if req.Helmfile != "" {
 			c.Helmfile.File = req.Helmfile
 		}
+		c.Keyvault.ProdConfirmation = nil // a new file starts with the protection on
 		if err := set.Store.Save(c, ""); err != nil {
 			var inv *shared.Invalid
 			if errors.As(err, &inv) {

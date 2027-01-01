@@ -107,6 +107,7 @@ const settingsHeader = `# pgp config, written by the pgp Settings page (the prev
 
 // Save writes the page's settings to the file in use, unless it changed since base.
 func (s *Source) Save(v shared.PGPView, base string) error {
+	v.Naming = s.View().Naming // not on the page
 	if err := ValidateView(v); err != nil {
 		return err
 	}

@@ -120,7 +120,7 @@ func TestApplyKVMRoundTripKeepsEverything(t *testing.T) {
 func TestApplyKVMEdits(t *testing.T) {
 	_, c := load(t, sample)
 	v := c.KVM()
-	// drop stage, add dev, prod vault no longer production, remove the prod context, new app
+	// drop stage, add dev, another production vault, remove the prod context, new app
 	v.Apps[0].Envs = []AppVault{{"dev", "kv-shop-dev-01"}, {"test", "kv-shop-test-01"}, {"prod", "kv-shop-prod-01"}}
 	v.Apps = append(v.Apps[:1], KVMApp{Name: "blog", Envs: []AppVault{{"test", "kv-blog-test-01"}}})
 	v.ProdVaults = []string{"kv-other-prod"}
@@ -140,7 +140,7 @@ func TestApplyKVMEdits(t *testing.T) {
 		t.Fatal("other fields must be kept")
 	}
 	prod, _ := shop.Envs.Find("prod")
-	if prod.Prod || prod.KubeContext != "" {
+	if !prod.Prod || prod.KubeContext != "" { // pgp uses the flag as well: kvm does not remove it
 		t.Fatalf("prod env: %+v", prod)
 	}
 	// web's env only had a vault; removed from kvm's page it has nothing left
@@ -154,7 +154,7 @@ func TestApplyKVMEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 	v2 := c.KVM()
-	if !reflect.DeepEqual(v2.ProdVaults, []string{"kv-other-prod"}) {
+	if !reflect.DeepEqual(v2.ProdVaults, []string{"kv-other-prod", "kv-shop-prod-01"}) || v2.ProdEnvs["kv-shop-prod-01"] != "shop/prod" {
 		t.Fatalf("re-derived: %+v", v2.ProdVaults)
 	}
 }

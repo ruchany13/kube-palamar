@@ -109,3 +109,38 @@ func TestToolTurnedOffAtStartIsBuiltWhenTurnedOn(t *testing.T) {
 		t.Fatalf("builds: %d", builds.Load())
 	}
 }
+
+// A new installation starts plain, and the file says so.
+func TestSetupStartsKVMPlain(t *testing.T) {
+	e := newEnv(t)
+	if w := e.do("POST", "/_palamar/api/setup", `{"tools":["aaa"],"start":"empty"}`, api); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if c, _ := e.store.Get(); c.Keyvault.UseNaming == nil || *c.Keyvault.UseNaming {
+		t.Errorf("%+v", c.Keyvault)
+	}
+}
+
+// Only kvm's page turns the protection off: it warns and asks first.
+func TestSharedSettingsCannotTurnKVMsProtectionOff(t *testing.T) {
+	e := newEnv(t)
+	put := func(on string) {
+		st := decode[settingsResp](t, e.do("GET", "/_palamar/api/settings", "", api))
+		if w := e.do("PUT", "/_palamar/api/settings", `{"sha":"`+st.SHA+`","config":{"keyvault":{"prod_confirmation":`+on+`}}}`, api); w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+	}
+	for range 2 { // a new file, then an existing one
+		put("false")
+		if c, _ := e.store.Get(); !c.Keyvault.ProdConfirmationOn() {
+			t.Fatal("turned off")
+		}
+	}
+	if err := os.WriteFile(e.store.File(), []byte("keyvault: {prod_confirmation: false}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	put("true")
+	if c, _ := e.store.Get(); c.Keyvault.ProdConfirmationOn() {
+		t.Fatal("an older page must not change it either")
+	}
+}

@@ -30,9 +30,10 @@ type Lang struct {
 }
 
 type format struct {
-	key string
-	re  *regexp.Regexp
-	len int
+	key    string
+	quoted []bool // which values are %q
+	re     *regexp.Regexp
+	len    int
 }
 
 var (
@@ -80,7 +81,11 @@ func Turkish(tool string) *Lang {
 			if n < 10 {
 				continue // "%s to %s" would match, and spoil, half of what Azure says
 			}
-			l.formats = append(l.formats, format{k, regexp.MustCompile(`(?s)^` + strings.Join(parts, `(.*?)`) + `$`), n})
+			var quoted []bool
+			for _, v := range verbs.FindAllString(k, -1) {
+				quoted = append(quoted, strings.HasSuffix(v, "q"))
+			}
+			l.formats = append(l.formats, format{k, quoted, regexp.MustCompile(`(?s)^` + strings.Join(parts, `(.*?)`) + `$`), n})
 		}
 		sort.Slice(l.formats, func(a, b int) bool {
 			if l.formats[a].len != l.formats[b].len {
@@ -152,6 +157,11 @@ func (l *Lang) M(message string) string {
 			return fill(l.texts[f.key], func(i int) (string, bool) {
 				if i+1 >= len(m) {
 					return "", false
+				}
+				if f.quoted[i] { // %q wrote the value in quotes; the translation has its own
+					if v, err := strconv.Unquote(m[i+1]); err == nil {
+						return v, true
+					}
 				}
 				return l.M(m[i+1]), true
 			})

@@ -158,7 +158,7 @@ func TestEveryStaticTextIsTurkish(t *testing.T) {
 func TestEveryServerTextIsTurkish(t *testing.T) {
 	calls := map[string]bool{"BadRequest": true, "Conflict": true, "NotFound": true, "Errf": true, "T": true, "say": true, "add": true}
 	n := 0
-	for dir, tool := range map[string]string{"palamar": "palamar", "hfm": "hfm", "kvm": "kvm", "pgp": "pgp", "bgm": "bgm", "core/server": "kit", "core/shared": "kit", "core/keyvault": "kit"} {
+	for dir, tool := range map[string]string{"palamar": "palamar", "hfm": "hfm", "kvm": "kvm", "pgp": "pgp", "bgm": "bgm", "core/server": "kit", "core/shared": "kit", "core/keyvault": "kit", "core/eso": "kit"} {
 		dict := dictionary(t, tool)
 		files, _ := filepath.Glob(filepath.Join("..", "internal", filepath.FromSlash(dir), "*.go"))
 		for _, file := range files {
@@ -189,7 +189,7 @@ func TestEveryServerTextIsTurkish(t *testing.T) {
 				if name == "Errf" {
 					at = 1
 				}
-				if !calls[name] || len(call.Args) <= at {
+				if !calls[name] && (dir != "core/eso" || name != "Errorf") || len(call.Args) <= at {
 					return true
 				}
 				if lit, ok := call.Args[at].(*ast.BasicLit); ok && lit.Kind == token.STRING {
@@ -238,6 +238,28 @@ func TestValuesAreKept(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A translation quotes the value of %q itself: the page takes the quotes of the message off.
+func TestQuotedValuesKeepTheirQuotes(t *testing.T) {
+	verb := regexp.MustCompile(`%\d*[sdqvw]`)
+	for _, dir := range append([]string{"kit"}, tools...) {
+		texts, err := i18n.Texts(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for key, text := range texts {
+			for i, v := range verb.FindAllString(key, -1) {
+				if v == "%q" && !strings.Contains(text, `"{`+strconv.Itoa(i)+`}"`) {
+					t.Errorf("%s: %q needs quotes around value %d", dir, key, i)
+				}
+			}
+		}
+	}
+	tr := i18n.Turkish("kvm")
+	if got := tr.M(`App "shop" is listed twice.`); got != `Uygulama "shop" iki kez yazılmış.` {
+		t.Error(got)
 	}
 }
 
