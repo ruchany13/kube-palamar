@@ -59,7 +59,6 @@ environments:
   shop-test:
     values:
       - cluster: shop-test   # kube context'in adı
-        tier: test
   shop-prod:
     values:
       - cluster: shop-prod
@@ -68,9 +67,6 @@ releases:
   - name: api
     kubeContext: "{{ .Values.cluster }}"
 ```
-
-`tier: test` bir ortamı test ortamı olarak işaretler. Sizin ortamlarınız bunu başka türlü söylüyorsa, ör.
-`stage: nonprod`, bunu hfm'ye [Prod güvenliği](#prod-güvenliği) bölümündeki gibi bildirin.
 
 ### Helmfile nasıl yazılmış olabilir?
 
@@ -109,6 +105,9 @@ Açılışta hfm, hangi release'in nerede olduğunu öğrenmek için her ortamda
 ortam render edilemezse (values dosyasında bir yazım hatası, bozuk bir kustomize patch'i) hfm o ortamı
 atlar, sayfanın üstünde hatayı gösteren sarı bir kutu açar ve diğer ortamlarla devam eder. Dosyayı düzeltip
 **Yeniden yükle**'ye basın.
+
+İlk açılışta hfm ortamlarınızı listeler ve hangilerinin test için olduğunu sorar. İşaretleyip **Kaydet**'e
+basın; kullanıma hazırdır.
 
 ## Release'ler sekmesi
 
@@ -248,32 +247,12 @@ bir diff'e geri dönebilirsiniz. Job'lar yalnızca bellekte tutulur, yeniden ba�
 
 ## Prod güvenliği
 
-hfm aksi söylenmedikçe her ortamı prod sayar. Prod'a apply için onay penceresine `PROD` yazmanız gerekir. Diff
-hiçbir şey değiştirmediği için onay istemez.
+Her ortam, siz **Ortamlar** düğmesinin açtığı listede **Test** olarak işaretleyene kadar prod sayılır. Prod'a
+apply'dan önce hfm `PROD` yazmanızı ister; diff hiçbir şey değiştirmediği için sormaz. Seçiminiz ortama ve
+cluster'ına aittir: yeni bir ortam ya da başka bir cluster'a taşınan ortam, siz yeniden seçene kadar prod'dur.
+Helmfile'daki `tier: test` ve eski sürümlerin ayarlarındaki `test_envs` bu listede yalnızca öneridir.
 
-Hiçbir ayar yoksa, doğrudan helmfile'a yazılmış değerleri arasında `tier: test` olan ortam test ortamıdır. Test
-ortamlarını başka türlü işaretliyorsanız palamar'ın **⚙ Ortak ayarlar** sayfasındaki **Helmfile** bölümünü
-kullanın ya da aynı ayarları dosyaya yazın:
-
-```yaml
-# ~/.config/palamar/palamar.yaml
-helmfile:
-  test_key: stage              # bakılacak değer (varsayılan: tier)
-  test_values: [nonprod, dev]  # bunlardan biriyse test ortamıdır (varsayılan: test)
-  test_envs: [sandbox]         # değerleri ne olursa olsun test sayılacak ortamlar
-```
-
-- `test_key` ve `test_values` varsayılan kurala eklenmez, onun yerine geçer. Yukarıdaki örnekte yalnızca
-  `tier: test` yazan bir ortam prod sayılır. `test_envs` ise hangi kural geçerliyse ona eklenir.
-- `test_key` en üst düzeydeki bir değerdir ve birebir karşılaştırılır: `Nonprod`, `nonprod` ile aynı değildir.
-- `test_key` ya da `test_values` yazılıysa hfm, helmfile'ın hesapladığı son değere bakar. Değer bu yüzden ortamın
-  bir values dosyasından da gelebilir. `test_key: tier` yazdığınızda da böyledir.
-- Değeri ortamın kendisi vermelidir. Helmfile'ınızda, varsayılanları bütün ortamlara ulaşan en üst düzey bir
-  `values:` bölümü de varsa, yalnızca oradan ya da bir `.gotmpl` dosyasından gelen değer sayılmaz. Böyle bir ortamı
-  `test_envs` altına yazın.
-- Boş ya da yanlış yazılmış bir ayar hiçbir ortamı test ortamı yapmaz.
-- Değişiklik **Yeniden yükle** ile geçerli olur. Ortam artık prod ise, daha önce alınmış bir diff'in apply'ı da
-  `PROD` ister.
+Bu onayı aynı listenin altından kapatabilirsiniz. O zaman hfm, siz yeniden açana kadar kırmızı bir uyarı gösterir.
 
 ## Yapılandırma
 
@@ -283,17 +262,13 @@ Hepsi isteğe bağlı. `~/.config/palamar/hfm.yaml`:
 file: ~/src/infra/helmfile/helmfile.yaml.gotmpl   # hfm her yerden başlatılabilsin
 port: 8766
 concurrency: 8                                    # paralel diff sayısı
-test_key: stage                                   # bkz. "Prod güvenliği"
-test_values: [nonprod, dev]
-test_envs: [sandbox]                              # bunlarda PROD onayı istenmez
 hosts: [hfm.mybox.internal]                       # arayüz için ek host adları
 ```
 
-`file`, `concurrency`, `test_key`, `test_values` ve `test_envs` ortak `palamar.yaml`'daki `helmfile:` bölümüne de
-yazılabilir; **⚙ Ortak ayarlar** sayfası onları orada düzenler. Her biri için önce `palamar.yaml`'a, sonra
-`hfm.yaml`'a, en son varsayılana bakılır. `test_key` ve `test_values` birlikte değerlendirilir: ikisi de,
-herhangi birini içeren ilk dosyadan alınır. `--concurrency` iki dosyadan da önce gelir. Yeni `concurrency` değeri
-bir sonraki diff'te geçerli olur. hfm servisini daha eski bir sürümle kurduysanız `hfm service install`
+`file` ve `concurrency` ortak `palamar.yaml`'daki `helmfile:` bölümüne de yazılabilir; **⚙ Ortak ayarlar** sayfası
+onları orada düzenler ve bu dosya `hfm.yaml`'dan önce gelir. `--concurrency` iki dosyadan da önce gelir. hfm'nin
+sayfasında seçtikleriniz `palamar.yaml`'daki `helmfile:` altına, `palamar.yaml` yoksa `hfm.yaml`'a kaydedilir.
+Yalnızca o dosya geçerlidir; okunamazsa her ortam prod sayılır. hfm servisini daha eski bir sürümle kurduysanız `hfm service install`
 komutunu yeniden çalıştırın, çünkü eski servis sabit bir `--concurrency` ile başlatılıyordu.
 
 Helmfile şu sırayla aranır: `--file`, `$HFM_FILE`, ortak `palamar.yaml`'daki `helmfile.file` (dosya

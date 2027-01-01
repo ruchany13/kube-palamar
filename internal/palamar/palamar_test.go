@@ -311,12 +311,12 @@ func TestSeedFromToolFiles(t *testing.T) {
 			ProdVaults: []string{"kv-shop-prod-01"}},
 		shared.PGPView{PGP: shared.PGP{KeyVault: true, Servers: srv},
 			Products: shared.Products{{Name: "shop", PGP: services, Envs: shared.Envs{{Name: "test", Vault: "kv-shop-test-01", Postgres: "shop-test"}}}}},
-		shared.Helmfile{File: "~/infra/helmfile.yaml", TestKey: "stage", TestValues: []string{"nonprod"}, TestEnvs: []string{"dev"}, Concurrency: 3})
+		shared.Helmfile{File: "~/infra/helmfile.yaml", Environments: map[string]shared.HelmfileEnv{"dev": {Test: true}}, ProdConfirmation: new(bool), TestEnvs: []string{"lab"}, Concurrency: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := c.Products[0]
-	if p.Name != "shop" || len(p.Envs) != 2 || p.Envs[0].Postgres != "shop-test" || !c.PGP.KeyVault || c.Helmfile.TestKey != "stage" || len(c.Helmfile.TestValues) != 1 || len(c.Helmfile.TestEnvs) != 1 || c.Helmfile.Concurrency != 3 || c.Helmfile.File == "" || p.PGP == nil {
+	if p.Name != "shop" || len(p.Envs) != 2 || p.Envs[0].Postgres != "shop-test" || !c.PGP.KeyVault || !c.Helmfile.Environments["dev"].Test || c.Helmfile.ProdConfirmation != nil || len(c.Helmfile.TestEnvs) != 1 || c.Helmfile.Concurrency != 3 || c.Helmfile.File == "" || p.PGP == nil {
 		t.Fatalf("seed: %+v", c)
 	}
 	if kv := c.KVM(); len(kv.ProdVaults) != 1 || !p.Envs[1].Prod || len(c.Keyvault.ProdVaults) != 0 {
@@ -349,17 +349,18 @@ func TestDrainReachesTools(t *testing.T) {
 	}
 }
 
-func TestSettingsPageKeepsHelmfileSettings(t *testing.T) {
+// What hfm asks on its own page cannot be changed, or lost, by saving this one.
+func TestSettingsPageLeavesHfmsAnswers(t *testing.T) {
 	e := newEnv(t)
-	if err := os.WriteFile(e.store.File(), []byte("helmfile: {file: ~/x.yaml, test_key: stage, test_values: [nonprod], test_envs: [dev], concurrency: 3}\n"), 0o600); err != nil {
+	if err := os.WriteFile(e.store.File(), []byte("helmfile: {file: ~/x.yaml, environments: {dev: {test: true, contexts: [c1]}}, test_envs: [lab], concurrency: 3}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	st := decode[settingsResp](t, e.do("GET", "/_palamar/api/settings", "", api))
 	c := st.Config
-	c.Tools = []string{"aaa"}
+	c.Helmfile = shared.Helmfile{File: "~/y.yaml", ProdConfirmation: new(bool), Environments: map[string]shared.HelmfileEnv{"live": {Test: true}}}
 	body, _ := json.Marshal(map[string]any{"sha": st.SHA, "config": c})
 	got := decode[settingsResp](t, e.do("PUT", "/_palamar/api/settings", string(body), api)).Config.Helmfile
-	if got.TestKey != "stage" || strings.Join(got.TestValues, ",") != "nonprod" || strings.Join(got.TestEnvs, ",") != "dev" || got.Concurrency != 3 {
+	if got.File != "~/y.yaml" || got.ProdConfirmation != nil || len(got.Environments) != 1 || !got.Environments["dev"].Test || len(got.TestEnvs) != 1 {
 		t.Fatalf("saved: %+v", got)
 	}
 }

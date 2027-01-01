@@ -8,8 +8,6 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
-
-	"github.com/ruchany13/kube-palamar/internal/core/shared"
 )
 
 func eq(t *testing.T, got, want any, what string) {
@@ -41,21 +39,6 @@ func TestDefinitionsAndInstallations(t *testing.T) {
 	eq(t, insts["c1"].Envs, []string{"a-tst", "a-stage"}, "c1 envs")
 	eq(t, insts["c1"].Prod, false, "c1 prod")
 	eq(t, insts["c2"].Prod, true, "c2 prod")
-}
-
-func TestTestEnvsSkipProdConfirmation(t *testing.T) {
-	e := newEnv(t)
-	e.state.TestRule = func() TestRule { return NewTestRule(shared.Helmfile{TestEnvs: []string{"b-prod"}}) }
-	snap, err := e.state.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if snap.IsProd("b-prod") {
-		t.Fatal("test_envs must win over tier")
-	}
-	if snap.IsProd("a-tst") || !snap.IsProd("other") {
-		t.Fatal("tier: test still counts, and an unknown env is prod")
-	}
 }
 
 func TestSelectorDisambiguatesSameName(t *testing.T) {

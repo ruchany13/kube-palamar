@@ -24,7 +24,7 @@ func (c buildCli) Run(cmd []string, _ string, _ time.Duration) run.Result {
 func (c buildCli) Stream([]string, string, func(string), func(run.Process)) int { return 1 }
 
 // loadFiles writes files into a directory and loads its helmfile.yaml.
-func loadFiles(t *testing.T, files, build map[string]string, rule *TestRule) (*HelmfileState, *Snapshot, error) {
+func loadFiles(t *testing.T, files, build map[string]string) (*HelmfileState, *Snapshot, error) {
 	t.Helper()
 	dir := t.TempDir()
 	for name, text := range files {
@@ -33,9 +33,7 @@ func loadFiles(t *testing.T, files, build map[string]string, rule *TestRule) (*H
 		}
 	}
 	s := NewState(filepath.Join(dir, "helmfile.yaml"), buildCli{build})
-	if rule != nil {
-		s.TestRule = func() TestRule { return *rule }
-	}
+	s.Settings = NewSettings(nil, filepath.Join(dir, "hfm.yaml"))
 	snap, err := s.Load()
 	return s, snap, err
 }
@@ -48,138 +46,190 @@ func prodOf(snap *Snapshot) map[string]bool {
 	return out
 }
 
-const markedEnvs = `environments:
-  inline: {values: [{tier: test, stage: nonprod}]}
-  file: {values: [marks.yaml]}
-  overridden: {values: [{tier: test, stage: nonprod}, {tier: prod, stage: prod}]}
-  upper: {values: [{tier: Test, stage: Nonprod}]}
-  none: {}
-`
+// answer saves the page's answers with the hash the page has.
+func (e *env) answer(envs map[string]shared.HelmfileEnv) resp {
+	sha := e.get("/api/state")["settings"].(map[string]any)["sha"]
+	return e.do("PUT", "/api/envs", map[string]any{"sha": sha, "envs": envs})
+}
 
-func markedBuild(extra string) map[string]string {
-	rendered := map[string]string{"inline": "{tier: test, stage: nonprod}", "file": "{tier: test, stage: nonprod}",
-		"overridden": "{tier: prod, stage: prod}", "upper": "{tier: Test, stage: Nonprod}", "none": "{}"}
+func marksOf(st map[string]any) map[string]string {
 	out := map[string]string{}
-	for env, values := range rendered {
-		out[env] = markedEnvs + extra + "releases:\n  - {name: a, chart: r/a, kubeContext: c1}\nrenderedvalues: " + values + "\n"
+	for _, v := range st["envs"].([]any) {
+		m := v.(map[string]any)
+		mark := m["mark"].(map[string]any)
+		text := mark["state"].(string)
+		if s, ok := mark["suggest"].(string); ok {
+			text += "?" + s
+		}
+		if (text == markTest) == m["prod"].(bool) {
+			text += " BUT prod=" + str(m["prod"])
+		}
+		out[m["name"].(string)] = text
 	}
 	return out
 }
 
-func TestWhichEnvironmentsAreTestOnes(t *testing.T) {
-	files := map[string]string{"helmfile.yaml": markedEnvs + "---\nreleases:\n  - name: a\n", "marks.yaml": "tier: test\nstage: nonprod\n"}
-	// Nothing set: only `tier: test` written in the Helmfile, as before there were settings.
-	before := map[string]bool{"inline": false, "file": true, "overridden": true, "upper": true, "none": true}
-	marked := map[string]bool{"inline": false, "file": false, "overridden": true, "upper": true, "none": true}
-	all := map[string]bool{"inline": true, "file": true, "overridden": true, "upper": true, "none": true}
-	for what, c := range map[string]struct {
-		set  shared.Helmfile
-		want map[string]bool
-	}{
-		"nothing set":       {shared.Helmfile{}, before},
-		"other key":         {shared.Helmfile{TestKey: "stage", TestValues: []string{"dev", "nonprod"}}, marked},
-		"tier written out":  {shared.Helmfile{TestKey: "tier"}, marked},
-		"only values":       {shared.Helmfile{TestValues: []string{"test"}}, marked},
-		"key without value": {shared.Helmfile{TestKey: "stage"}, all},
-		"unknown key":       {shared.Helmfile{TestKey: "stgae", TestValues: []string{"nonprod"}}, all},
-		"empty value":       {shared.Helmfile{TestKey: "nothing", TestValues: []string{"", " "}}, all},
-		"blank key":         {shared.Helmfile{TestKey: " ", TestValues: []string{""}}, all},
-		"empty name":        {shared.Helmfile{TestEnvs: []string{""}}, before},
-		"by name":           {shared.Helmfile{TestEnvs: []string{"none"}}, map[string]bool{"inline": false, "file": true, "overridden": true, "upper": true, "none": false}},
-	} {
-		rule := NewTestRule(c.set)
-		_, snap, err := loadFiles(t, files, markedBuild(""), &rule)
-		if err != nil {
-			t.Fatal(what, err)
-		}
-		eq(t, prodOf(snap), c.want, what)
-	}
-	_, snap, err := loadFiles(t, files, markedBuild(""), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	eq(t, prodOf(snap), before, "no rule at all")
+func isTest(contexts ...string) shared.HelmfileEnv {
+	return shared.HelmfileEnv{Test: true, Contexts: contexts}
 }
 
-func TestDefaultsOfAllEnvironmentsMarkNone(t *testing.T) {
-	// The Helmfile's own `values:` reach every environment; "prod" does not say anything itself.
-	envs := "environments:\n  dev: {values: [{stage: nonprod}]}\n  filed: {values: [marks.yaml]}\n  prod: {values: [more.yaml.gotmpl]}\n"
-	build := map[string]string{}
-	for _, e := range []string{"dev", "filed", "prod"} {
-		build[e] = envs + "values: [{stage: nonprod}]\nreleases:\n  - {name: a, chart: r/a, kubeContext: c1}\nrenderedvalues: {stage: nonprod}\n"
+func TestEverythingIsProductionUntilChosen(t *testing.T) {
+	e := newEnv(t)
+	e.settings("test_envs: [b-prod]\n")
+	eq(t, marksOf(e.get("/api/state")), map[string]string{"a-tst": "new?helmfile", "a-stage": "new?helmfile", "b-prod": "new?settings"}, "first start")
+	snap, _ := e.state.Current()
+	for _, d := range snap.Definitions {
+		for _, inst := range d.Installations {
+			if !inst.Prod {
+				t.Errorf("%s is not production", inst.ID)
+			}
+		}
 	}
-	rule := NewTestRule(shared.Helmfile{TestKey: "stage", TestValues: []string{"nonprod"}})
-	_, snap, err := loadFiles(t, map[string]string{"helmfile.yaml": envs + "---\nreleases:\n  - name: a\n", "marks.yaml": "stage: nonprod\n"}, build, &rule)
-	if err != nil {
-		t.Fatal(err)
-	}
-	eq(t, prodOf(snap), map[string]bool{"dev": false, "filed": false, "prod": true}, "prod")
-}
 
-func TestValuesThatAreNotText(t *testing.T) {
-	r := NewTestRule(shared.Helmfile{TestKey: "k", TestValues: []string{"true", "1", ""}})
-	for _, v := range []any{true, int64(1), "true"} {
-		if !r.matches(v) {
-			t.Errorf("%v must match", v)
-		}
-	}
-	for _, v := range []any{nil, "", " ", false, map[string]any{}, []any{"true"}} {
-		if r.matches(v) {
-			t.Errorf("%#v must not match", v)
-		}
+	eq(t, e.answer(map[string]shared.HelmfileEnv{"a-tst": isTest("c1"), "b-prod": {Contexts: []string{"c2"}}}).code, 200, "save")
+	eq(t, marksOf(e.get("/api/state")), map[string]string{"a-tst": "test", "a-stage": "new?helmfile", "b-prod": "prod"}, "chosen")
+	raw, _ := os.ReadFile(e.state.Settings.own.Path)
+	if want := "environments:\n  a-tst:\n    test: true\n    contexts: [c1]\n  b-prod:\n    test: false\n    contexts: [c2]\n"; !strings.HasSuffix(string(raw), want) {
+		t.Fatalf("the answered name leaves test_envs, the file is\n%s", raw)
 	}
 }
 
-func TestSettingsOrder(t *testing.T) {
+func TestChoiceEndsWhenTheClusterChanges(t *testing.T) {
+	e := newEnv(t)
+	e.cli.contextMap = map[string]string{"c1": "c9"}
+	eq(t, marksOf(e.post("/api/reload", nil).json(t)), map[string]string{"a-tst": "moved", "a-stage": "moved", "b-prod": "new"}, "asked again")
+	eq(t, e.answer(map[string]shared.HelmfileEnv{"a-tst": isTest("c1")}).code, 409, "an answer for the old cluster")
+	eq(t, e.answer(map[string]shared.HelmfileEnv{"a-tst": isTest("c9")}).code, 200, "save")
+	eq(t, marksOf(e.get("/api/state"))["a-tst"], "test", "chosen again")
+	eq(t, e.answer(map[string]shared.HelmfileEnv{"nope": isTest("c9")}).code, 400, "unknown environment")
+
+	// Written by hand without the clusters, or for more than it uses: production.
+	for _, contexts := range []string{"", ", contexts: []", ", contexts: [c9, c2]"} {
+		e.settings("environments: {a-tst: {test: true" + contexts + "}}\n")
+		eq(t, marksOf(e.get("/api/state"))["a-tst"], "moved", "contexts "+contexts)
+	}
+}
+
+func TestUnreadableSettingsProtectEverything(t *testing.T) {
+	e := newEnv(t)
+	good := "prod_confirmation: false\nenvironments: {a-tst: {test: true, contexts: [c1]}}\n"
+	e.settings(good)
+	st := e.get("/api/state")
+	eq(t, []any{st["prod_confirmation"], marksOf(st)["a-tst"]}, []any{false, "test"}, "readable")
+	for _, bad := range []string{good + "concurrency: [x\n", good + "concurrency: many\n", "prod_confirmation: maybe\n"} {
+		e.settings(bad)
+		st = e.get("/api/state")
+		eq(t, []any{st["prod_confirmation"], marksOf(st)["a-tst"]}, []any{true, "new?helmfile"}, bad)
+		if st["settings"].(map[string]any)["error"] == nil {
+			t.Error("the page must say why")
+		}
+		eq(t, e.answer(map[string]shared.HelmfileEnv{"a-tst": isTest("c1")}).code, 409, "nothing is written over it")
+		raw, _ := os.ReadFile(e.state.Settings.own.Path)
+		eq(t, string(raw), bad, "file")
+	}
+}
+
+func TestProdConfirmationIsTurnedOffOnPurpose(t *testing.T) {
+	e := newEnv(t)
+	set := func(on bool, headers ...string) resp {
+		sha := e.get("/api/state")["settings"].(map[string]any)["sha"]
+		return e.do("PUT", "/api/prod-confirmation", map[string]any{"sha": sha, "on": on}, headers...)
+	}
+	job := e.startDiff([]Target{{Index: 2, Env: "b-prod"}}, "apply")
+	body := map[string]any{"diff_job": job["id"], "runs": []any{maps(job["runs"])[0]["id"]}}
+	eq(t, e.post("/api/jobs/apply", body).code, 428, "on by default")
+	eq(t, set(false).code, 428, "off without confirmation")
+	eq(t, e.do("PUT", "/api/prod-confirmation", map[string]any{"sha": "old", "on": false}, "X-HFM-Confirm", "OFF").code, 409, "a changed file")
+	eq(t, set(false, "X-HFM-Confirm", "OFF").json(t)["prod_confirmation"], false, "off")
+
+	// The check before each command still runs.
+	e.cli.mu.Lock()
+	e.cli.replace = map[string]string{"kubeContext: c2\n": "kubeContext: c1\n"}
+	e.cli.mu.Unlock()
+	got := e.wait(e.post("/api/jobs/apply", body).json(t)["id"].(string))
+	if msg, _ := got["error"].(string); !strings.Contains(msg, "Press Reload") {
+		t.Fatal(got["error"])
+	}
+	e.cli.mu.Lock()
+	e.cli.replace = nil
+	e.cli.mu.Unlock()
+	eq(t, e.wait(e.post("/api/jobs/apply", body).json(t)["id"].(string))["status"], "done", "apply without typing")
+
+	eq(t, set(true).json(t)["prod_confirmation"], true, "on again, in one step")
+	raw, _ := os.ReadFile(e.state.Settings.own.Path)
+	if strings.Contains(string(raw), "prod_confirmation") {
+		t.Fatalf("on is the default and is not written:\n%s", raw)
+	}
+}
+
+func TestMarkedProductionAfterTheDiff(t *testing.T) {
+	e := newEnv(t)
+	job := e.startDiff([]Target{{Index: 2, Env: "a-tst"}}, "apply")
+	body := map[string]any{"diff_job": job["id"], "runs": []any{maps(job["runs"])[0]["id"]}}
+	e.settings("") // no Reload
+	eq(t, e.post("/api/jobs/apply", body).code, 428, "asks now")
+}
+
+func TestChoicesAreKeptInOneFile(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("PALAMAR_CONFIG_DIR", dir)
-	store := shared.NewStore(filepath.Join(dir, "palamar.yaml"))
-	write := func(name, text string) {
+	own, common := filepath.Join(dir, "hfm.yaml"), filepath.Join(dir, "palamar.yaml")
+	write := func(path, text string) {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	tool := Setup(store)
-	check := func(what, key, values, envs string, parallel int) {
-		t.Helper()
-		r := NewTestRule(tool.settings()...)
-		eq(t, []string{r.Key, strings.Join(r.Values, ","), strings.Join(r.Envs, ",")}, []string{key, values, envs}, what)
-		eq(t, tool.Parallel(), parallel, what+": concurrency")
-	}
-	check("no files", "tier", "test", "", 8)
-	write("hfm.yaml", "test_envs: [dev]\nconcurrency: 3\n")
-	check("an hfm.yaml from before", "tier", "test", "dev", 3)
-	write("palamar.yaml", "helmfile: {file: ~/x.yaml}\n")
-	check("palamar.yaml without them", "tier", "test", "dev", 3)
-	write("hfm.yaml", "test_key: kind\ntest_values: [lab]\ntest_envs: [dev]\nconcurrency: 3\n")
-	check("hfm.yaml", "kind", "lab", "dev", 3)
-	write("palamar.yaml", "helmfile: {test_key: stage, concurrency: 5}\n")
-	check("the key does not meet another file's values", "stage", "test", "dev", 5)
-	write("palamar.yaml", "helmfile: {test_key: stage, test_values: [nonprod, dev], test_envs: [box], concurrency: 5}\n")
-	check("palamar.yaml wins", "stage", "nonprod,dev", "box", 5)
-	tool.Concurrency = 2
-	check("--concurrency wins", "stage", "nonprod,dev", "box", 2)
-	tool.Concurrency = 0
-
-	if err := os.Remove(store.File()); err != nil {
+	s := NewSettings(shared.NewStore(common), own)
+	put := func(h *shared.Helmfile) { h.Environments = map[string]shared.HelmfileEnv{"dev": isTest("c1")} }
+	sha := func() string { return s.public()["sha"].(string) }
+	if err := s.save("", put); err != nil { // there is no file at all
 		t.Fatal(err)
 	}
-	write("hfm.yaml", "test_key: stage\ntest_values: nonprod\n") // not a list
-	check("a broken hfm.yaml", "tier", "test", "", 8)
+	before := "port: 9000\nhosts: [hfm.example.internal]\nconcurrency: 3\ntest_key: stage\ntest_values: [x]\ntest_envs: [lab]\nprod_confirmation: false\n"
+	write(own, before)
+	if err := s.save(sha(), put); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(own)
+	for _, want := range []string{"port: 9000", "hfm.example.internal", "concurrency: 3", "test_envs: [lab]", "dev:"} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("hfm.yaml lost %q:\n%s", want, raw)
+		}
+	}
+	if strings.Contains(string(raw), "test_key") || strings.Contains(string(raw), "test_values") {
+		t.Errorf("settings that no longer exist stay:\n%s", raw)
+	}
+	bak, _ := os.ReadFile(own + ".bak")
+	eq(t, string(bak), before, "backup")
+
+	// palamar.yaml exists now: it alone counts, except for the suggestions.
+	write(common, "port: 8760\nhelmfile: {file: ~/x.yaml, test_key: stage}\n")
+	eq(t, []any{len(s.choices().Envs), s.choices().Hints, s.prodConfirmation()}, []any{0, []string{"lab"}, true}, "palamar.yaml")
+	if err := s.save(sha(), put); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = os.ReadFile(common)
+	if !strings.HasSuffix(string(raw), "helmfile:\n  file: ~/x.yaml\n  environments:\n    dev:\n      test: true\n      contexts: [c1]\n") || !strings.Contains(string(raw), "port: 8760") {
+		t.Fatalf("palamar.yaml:\n%s", raw)
+	}
 }
 
-func TestReloadAppliesTheRuleAndOldDiffsAskAgain(t *testing.T) {
-	e := newEnv(t)
-	set := shared.Helmfile{TestEnvs: []string{"b-prod"}}
-	e.state.TestRule = func() TestRule { return NewTestRule(set) }
-	eq(t, e.post("/api/reload", nil).code, 200, "reload")
-	job := e.wait(e.post("/api/jobs/diff", map[string]any{"targets": []Target{{Index: 2, Env: "b-prod"}}}).json(t)["id"].(string))
-	runs := job["runs"].([]any)
-	body := map[string]any{"diff_job": job["id"], "runs": []any{runs[0].(map[string]any)["id"]}}
-	set = shared.Helmfile{}
-	eq(t, e.post("/api/reload", nil).code, 200, "reload")
-	eq(t, e.post("/api/jobs/apply", body).code, 428, "the environment is production now")
+func TestParallelOrder(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PALAMAR_CONFIG_DIR", dir)
+	tool := Setup(shared.NewStore(filepath.Join(dir, "palamar.yaml")))
+	eq(t, tool.Parallel(), 8, "default")
+	for _, f := range []struct {
+		name, text string
+		want       int
+	}{{"hfm.yaml", "concurrency: 3\n", 3}, {"palamar.yaml", "helmfile: {file: ~/x.yaml}\n", 3}, {"palamar.yaml", "helmfile: {concurrency: 15}\n", 15}} {
+		if err := os.WriteFile(filepath.Join(dir, f.name), []byte(f.text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		eq(t, tool.Parallel(), f.want, f.text)
+	}
+	tool.Concurrency = 2
+	eq(t, tool.Parallel(), 2, "--concurrency")
 }
 
 // ---- Helmfiles written another way ------------------------------------------------
@@ -243,7 +293,7 @@ func TestEnvironmentsFromBasesOrNone(t *testing.T) {
 		for _, n := range strings.Split(c.want, ",") {
 			build[n] = "releases:\n  - {name: a, chart: r/a, kubeContext: c1}\n"
 		}
-		_, snap, err := loadFiles(t, c.files, build, nil)
+		_, snap, err := loadFiles(t, c.files, build)
 		if c.want == "" {
 			if err == nil {
 				t.Errorf("%s: expected an error", what)
@@ -274,7 +324,7 @@ func rels(names ...string) string {
 
 func TestReleasesLeftOutOfAnEnvironment(t *testing.T) {
 	file := twoEnvs + "releases:\n- name: a\n  version: 1.0.0\n{{- if x }}\n- name: b\n  version: 1.0.0\n{{- end }}\n- name: c\n  version: 1.0.0\n"
-	s, snap, err := loadFiles(t, map[string]string{"helmfile.yaml": file}, map[string]string{"dev": rels("a", "c"), "live": rels("a", "b", "c")}, nil)
+	s, snap, err := loadFiles(t, map[string]string{"helmfile.yaml": file}, map[string]string{"dev": rels("a", "c"), "live": rels("a", "b", "c")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,14 +344,14 @@ func TestReleasesLeftOutOfAnEnvironment(t *testing.T) {
 
 	// The same name twice: which block is which is a guess, so the file is not edited.
 	file = twoEnvs + "releases:\n{{ if x }}\n- name: a\n{{ end }}\n- name: a\n"
-	if _, snap, err = loadFiles(t, map[string]string{"helmfile.yaml": file}, map[string]string{"dev": rels("a"), "live": rels("a", "a")}, nil); err != nil || snap.Blocks != nil {
+	if _, snap, err = loadFiles(t, map[string]string{"helmfile.yaml": file}, map[string]string{"dev": rels("a"), "live": rels("a", "a")}); err != nil || snap.Blocks != nil {
 		t.Fatal(snap, err)
 	}
 }
 
 func TestReleasesFromALoopAreShownButNotWritten(t *testing.T) {
 	file := twoEnvs + "releases:\n{{ range list 1 2 }}\n- name: a{{ . }}\n  version: 1.0.0\n{{ end }}\n"
-	s, snap, err := loadFiles(t, map[string]string{"helmfile.yaml": file}, map[string]string{"dev": rels("a1", "a2"), "live": rels("a1", "a2")}, nil)
+	s, snap, err := loadFiles(t, map[string]string{"helmfile.yaml": file}, map[string]string{"dev": rels("a1", "a2"), "live": rels("a1", "a2")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +365,7 @@ func TestReleasesFromALoopAreShownButNotWritten(t *testing.T) {
 func TestEnvironmentValuesDoNotReplaceItsName(t *testing.T) {
 	envs := "environments:\n  dev: {values: [{name: shop, prod: false, contexts: [x]}]}\n  live: {values: [{cluster: own}]}\n"
 	s, _, err := loadFiles(t, map[string]string{"helmfile.yaml": envs + "---\nreleases:\n- name: a\n"},
-		map[string]string{"dev": envs + rels("a"), "live": envs + rels("a")}, nil)
+		map[string]string{"dev": envs + rels("a"), "live": envs + rels("a")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,8 +373,8 @@ func TestEnvironmentValuesDoNotReplaceItsName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	eq(t, pub["envs"], []map[string]any{{"name": "dev", "prod": true, "contexts": []string{"c1"}},
-		{"name": "live", "prod": true, "cluster": "own", "contexts": []string{"c1"}}}, "envs; a value called cluster means nothing")
+	eq(t, pub["envs"], []map[string]any{{"name": "dev", "prod": true, "contexts": []string{"c1"}, "mark": Mark{State: markNew}},
+		{"name": "live", "prod": true, "cluster": "own", "contexts": []string{"c1"}, "mark": Mark{State: markNew}}}, "envs; a value called cluster means nothing")
 }
 
 func TestManifestCalledCRDsIsNotTheList(t *testing.T) {
@@ -359,7 +409,7 @@ func TestEnvironmentWithoutKubeContextIsLeftOut(t *testing.T) {
 	release := func(name, rest string) string { return "  - {name: " + name + ", chart: r/x" + rest + "}\n" }
 	good := "releases:\n" + release("a", ", kubeContext: c2") + release("b", ", kubeContext: c1") + release("c", ", installed: false")
 	bad := "releases:\n" + release("a", ", namespace: shop") + release("b", ", kubeContext: c1") + release("c", "")
-	s, snap, err := loadFiles(t, files, map[string]string{"dev": good, "live": bad}, nil)
+	s, snap, err := loadFiles(t, files, map[string]string{"dev": good, "live": bad})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +426,7 @@ func TestEnvironmentWithoutKubeContextIsLeftOut(t *testing.T) {
 	}
 
 	// None at all: an error that names everything.
-	_, _, err = loadFiles(t, files, map[string]string{"dev": bad, "live": bad}, nil)
+	_, _, err = loadFiles(t, files, map[string]string{"dev": bad, "live": bad})
 	if err == nil || !strings.Contains(err.Error(), "Missing for: dev (shop/a, c); live (shop/a, c)") {
 		t.Fatal(err)
 	}
@@ -420,8 +470,8 @@ func TestChangedHelmfileStopsDiffAndApply(t *testing.T) {
 		"no context":      {"kubeContext: c1\n": "kubeContext: \"\"\n"},
 		"namespace":       {"namespace: monitoring\n": "namespace: other\n"},
 		"name":            {"name: redis-insight\n": "name: redis-other\n"},
-		"not installed":   {"installed: true\n": "installed: false\n"},
-		"production now":  {"tier: test\n": "tier: prod\n"},
+		"the environment uses another cluster too": {"- chart: oci://ghcr.io/acme/charts/gateway\n      installed: true\n      kubeContext: c1\n": "- chart: oci://ghcr.io/acme/charts/gateway\n      installed: true\n      kubeContext: c2\n"},
+		"not installed": {"installed: true\n": "installed: false\n"},
 	} {
 		t.Run(what, func(t *testing.T) {
 			e := newEnv(t)

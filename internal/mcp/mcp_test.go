@@ -256,6 +256,9 @@ func TestStatusScanAndDiff(t *testing.T) {
 	}
 
 	e.ok("hfm_status", map[string]any{"env": "b-prod", "only_problems": true}, &st)
+	if len(st.Environments) != 2 || !st.Environments[0].Prod || st.Environments[0].Why != "not chosen yet" || st.ConfirmOff {
+		t.Fatalf("tier: test alone must not make a test environment: %+v", st.Environments)
+	}
 	if st.Total != 1 {
 		t.Fatalf("status: %+v", st)
 	}
