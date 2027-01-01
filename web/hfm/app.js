@@ -654,7 +654,7 @@ function renderDiffJob(job, running) {
     h("button", { class: "btn", onclick: () => startDiff(job.intent, job.runs.map((r) => ({ index: r.index, env: r.env }))) }, T("Re-run diff")),
     h("button", { class: "btn primary", disabled: !selected.length, onclick: () => confirmApply(job, selected) }, T`Apply (${applyCount})`)));
 
-  out.push(h("h3", {}, T("Diff'ler")));
+  out.push(h("h3", {}, T("Diffs")));
   for (const g of job.groups) {
     const rid = g.runs[0];
     const open = S.openRuns.has(rid);
