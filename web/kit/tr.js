@@ -1,8 +1,9 @@
 // Turkish. The key is the English text; see "Two languages, always" in CLAUDE.md.
 (window.trTexts ||= []).push({
+  "Prod": "Prod",
   "Language": "Dil",
-  "⚙ Shared settings": "⚙ Ortak ayarlar",
-  "⚙ Settings": "⚙ Ayarlar",
+  "Shared settings": "Ortak ayarlar",
+  "Settings": "Ayarlar",
   "ready": "hazır",
   "loading": "başlatılıyor",
   "error": "hata",

@@ -160,17 +160,17 @@ On the first run the page opens **Set up palamar**. Tick the tools you use; next
 shows whether the commands it runs (`helmfile`, `az` …) are on your `PATH`. Then pick what the settings
 start from: the tools' own files if you used them before, the earlier ops config, or nothing. Setup
 writes `~/.config/palamar/palamar.yaml`, and palamar shows only the tools you picked. You can turn tools on
-and off later under **Tools** on the **⚙ Shared settings** page, without a restart. **Skip for now**
+and off later under **Tools** on the **Shared settings** page, without a restart. **Skip for now**
 keeps all of them on, each with its own file.
 
 The portal at http://127.0.0.1:8760 shows a card per tool. Each tool starts in the background, so the
 page is there at once; hfm takes a little longer because it renders every environment of your helmfile
-first. A tool that cannot start (hfm without a helmfile, say) shows why on its card, and **↻ Retry**
+first. A tool that cannot start (hfm without a helmfile, say) shows why on its card, and **Retry**
 tries again once you have fixed it, without restarting palamar.
 
 If a command is missing, see [Requirements](#requirements).
 
-Then open **⚙ Shared settings** (top right) and tell palamar about your products, unless setup already
+Then open **Shared settings** (top right) and tell palamar about your products, unless setup already
 brought them over from your earlier files. The guides walk
 through each tool: [hfm](docs/hfm.md), [kvm](docs/kvm.md), [pgp](docs/pgp.md), [bgm](docs/bgm.md).
 
@@ -237,13 +237,13 @@ pgp:
 
 The vault you enter for an environment is what kvm compares and writes to, and where pgp stores the
 connection strings. `prod: true` makes both ask for confirmation before writing. You rarely edit the
-file by hand: **⚙ Shared settings** edits products, environments and hfm's helmfile, kvm's Settings page
+file by hand: **Shared settings** edits products, environments and hfm's helmfile, kvm's Settings page
 edits which vaults are production and its filters, and pgp's Settings page edits the PostgreSQL servers and
 the service list. All of them write the same file, keep the previous one as `palamar.yaml.bak`, and
 refuse to save if someone else changed it in the meantime. kvm and pgp pick changes up right away, hfm on
 **Reload**.
 
-The pages are in English and in Turkish: pick one under **Language** on the **⚙ Shared settings** page. It changes
+The pages are in English and in Turkish: pick one under **Language** on the **Shared settings** page. It changes
 every tool at once and is remembered by the browser. Logs, the command line and what Azure, Helm or kubectl say stay
 in English. A tool that runs on its own has the switch in its top bar.
 
@@ -252,7 +252,7 @@ of the names, the shared scope and the prefixes of infrastructure secrets. Witho
 [kvm's guide](docs/kvm.md#your-own-names).
 
 `tools:` lists the tools palamar shows; without it all of them are on, except pgp, which is on only when it has
-settings. Turn it on under **Tools** on the **⚙ Shared settings** page. A tool that is off is not started
+settings. Turn it on under **Tools** on the **Shared settings** page. A tool that is off is not started
 and leaves the portal and the top bar, and its settings stay in the file.
 
 When the file doesn't exist yet, setup and the Settings page offer to build it from what you already have: the
@@ -322,6 +322,7 @@ hardened HTTP server, settings files, Key Vault client) and `web/` the embedded 
 add one entry to the tool list in `cmd/palamar/main.go` with its name, title, a one-line description
 and the commands it needs. The portal, the top bar, Alt+N, setup and the Tools list are built from that
 list.
+How the pages look and speak is in [DESIGN.md](DESIGN.md); `go test ./web` guards it.
 
 Work happens on feature branches that are merged into `dev`; `dev` is merged into `main` for a release.
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`,

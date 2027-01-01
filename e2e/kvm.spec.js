@@ -50,11 +50,9 @@ test("a vault is production until it is marked as a test one", async ({ page }) 
   await expect(ask(page)).toContainText("Until you save, it counts as production.");
   await expect(ask(page).getByRole("radio", { name: "Test" })).toBeChecked(); // from the vault's name
   await expect(page.locator("#vault-mark")).toHaveText("Prod");
-  await expect(page.locator("#prod-banner")).toBeVisible();
   await ask(page).getByRole("button", { name: "Save" }).click();
   await expect(ask(page)).toBeHidden();
   await expect(page.locator("#vault-mark")).toHaveText("Test");
-  await expect(page.locator("#prod-banner")).toBeHidden();
   await openVault(page, "kv-demo-test-01");
   await expect(ask(page)).toBeHidden();
 
@@ -67,7 +65,7 @@ test("a vault is production until it is marked as a test one", async ({ page }) 
   // An environment that is production in palamar.yaml is not asked about.
   await page.locator("#sub-select").selectOption({ label: "demo-prod" });
   await page.locator("#vault-list li", { hasText: "kv-demo-prod-01" }).click();
-  await expect(page.locator("#prod-banner")).toBeVisible();
+  await expect(page.locator("#vault-mark")).toHaveText("Prod");
   await expect(ask(page)).toBeHidden();
 
   await openSettings(page);
@@ -76,6 +74,23 @@ test("a vault is production until it is marked as a test one", async ({ page }) 
   await expect(row("kv-demo-prod-01")).toContainText("shop/prod is marked as production");
   await expect(row("kv-demo-prod-01").getByRole("radio", { name: "Test" })).toBeDisabled();
   await expect(row("kv-demo-stage-01")).toContainText("not chosen yet, counts as production");
+});
+
+test("the list works from the keyboard, with a ring around what has the focus", async ({ page }) => {
+  await openVault(page, "kv-demo-test-01");
+  await page.locator("#select-all").focus();
+  await page.keyboard.press("Tab"); // the header that sorts by name
+  await expect(page.locator("#secret-table th").nth(1)).toHaveCSS("outline-style", "solid");
+  const first = await rows(page).first().innerText();
+  await page.keyboard.press("Enter");
+  await expect(rows(page).first()).not.toHaveText(first);
+  await rows(page).first().focus();
+  await page.keyboard.press("Tab"); // its checkbox
+  await page.keyboard.press("Tab"); // the next row
+  await expect(rows(page).nth(1)).toBeFocused();
+  await expect(rows(page).nth(1)).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#drawer h3")).toHaveText(await rows(page).nth(1).locator(".name").innerText());
 });
 
 test("create, read, delete, recover and purge a secret", async ({ page }) => {
@@ -127,12 +142,13 @@ test("a production vault asks for its name", async ({ page }) => {
   await page.goto("/kvm/");
   await page.locator("#sub-select").selectOption({ label: "demo-prod" });
   await page.locator("#vault-list li", { hasText: "kv-demo-prod-01" }).click();
-  await expect(page.locator("#prod-banner")).toBeVisible();
+  await expect(page.locator("#vault-mark")).toHaveText("Prod");
   await openSecret(page, "worker--Queue");
   await page.locator("#drawer").getByRole("button", { name: "Disable" }).click();
   const modal = page.locator("#modal-root .modal");
   const ok = modal.locator(".actions button").last();
   await expect(ok).toBeDisabled();
+  await expect(modal.locator(".target")).toHaveText("kv-demo-prod-01Prod");
   await modal.locator("input").fill("kv-demo-prod-01");
   await ok.click();
   await expect(page.locator("#secret-table tbody tr")).toContainText("disabled");
@@ -155,7 +171,7 @@ test("the protection of production is turned off and on", async ({ page }) => {
   await expect(bar).toBeVisible();
   await openSecret(page, "worker--Queue");
   await page.locator("#drawer").getByRole("button", { name: /^(Enable|Disable)$/ }).click();
-  await expect(modal(page)).toContainText("Protection is off");
+  await expect(modal(page)).toContainText("kv-demo-prod-01Prod");
   await expect(modal(page).locator("input")).toHaveCount(0);
   await modal(page).getByRole("button", { name: "Cancel" }).click();
 
@@ -217,7 +233,7 @@ test("filter buttons are found, named, hidden and turned off", async ({ page }) 
   await expect(row(0).locator(".filter-match")).toHaveValue("mail-"); // the hidden one; no * to type or see
   await row(1).getByTitle("Remove").click();
   await row(0).getByTitle("Remove").click();
-  await page.getByRole("button", { name: "+ Filter" }).click();
+  await page.getByRole("button", { name: "Add filter" }).click();
   await row(0).locator(".filter-match").fill("rep");
   await saveSettings(page);
   await expect(chip(page, "rep")).toContainText("1");
@@ -357,7 +373,7 @@ test("every app can have names of its own", async ({ page }) => {
   // A new app: kvm finds its names, asks how they are built, and makes its button.
   await expect(chip(page, "platform")).toHaveCount(0);
   await openSettings(page);
-  await page.getByRole("button", { name: "+ App" }).click();
+  await page.getByRole("button", { name: "Add app" }).click();
   const card = page.locator("#set-layout .set-card").last();
   await card.locator(".app-in").fill("platform");
   await expect(card.locator(".vault-in").first()).toHaveValue("kv-demo-test-01"); // as the other apps have it

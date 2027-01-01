@@ -14,22 +14,6 @@ const S = {
 };
 
 // ---- helpers ---------------------------------------------------------------
-function h(tag, attrs, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v === null || v === undefined || v === false) continue;
-    if (k === "class") el.className = v;
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k in el && typeof v !== "string") el[k] = v;
-    else el.setAttribute(k, v === true ? "" : v);
-  }
-  for (const kid of kids.flat()) {
-    if (kid === null || kid === undefined || kid === false) continue;
-    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
-  }
-  return el;
-}
-
 async function api(path, opts = {}) {
   const headers = { "X-HFM": "1", ...(opts.headers || {}) };
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
@@ -43,17 +27,11 @@ async function api(path, opts = {}) {
   return data;
 }
 
-function toast(msg, err = false) {
-  const t = h("div", { class: "toast" + (err ? " err" : "") }, msg);
-  $("toasts").append(t);
-  setTimeout(() => t.remove(), err ? 9000 : 4000);
-}
-
 function modal(build, cls = "") {
   return new Promise((resolve) => {
     $("modal").className = "modal" + (cls ? " " + cls : "");
     const close = (v) => { $("modal-bg").hidden = true; $("modal").replaceChildren(); $("modal").className = "modal"; resolve(v); };
-    $("modal").replaceChildren(...build(close).filter((x) => x !== null && x !== undefined && x !== false));
+    fill($("modal"), build(close));
     $("modal-bg").hidden = false;
   });
 }
@@ -134,7 +112,7 @@ function renderEnvSetup() {
     h("h2", {}, T("Which environments are for testing?")),
     h("p", {}, on ? T("Mark the ones you can change freely as Test. Everything else counts as production: hfm asks you to type PROD before it applies anything there.")
       : T("Mark the ones you can change freely as Test. Everything else counts as production and is shown in red. hfm does not ask before it changes them, because protection is off.")),
-    h("div", { class: "env-picker" }, byContexts(askable()).map((envs) => h("div", { class: "env-card" },
+    h("div", { class: "env-picker" }, byContexts(askable()).map((envs) => h("div", { class: "card env-card" },
       h("div", { class: "env-card-head" }, contextHead(envs[0].contexts),
         h("div", { class: "env-all" }, h("button", { class: "btn sm", onclick: () => pick(envs, true) }, T("All test")),
           h("button", { class: "btn sm", onclick: () => pick(envs, false) }, T("All prod")))),
@@ -166,7 +144,7 @@ function renderProtection() {
   const box = $("unprotected");
   box.hidden = S.state.prod_confirmation;
   box.replaceChildren(...(box.hidden ? [] : [
-    h("span", {}, h("strong", {}, T("⚠ Production is not protected.")), " ", T("An apply changes production without asking for PROD.")),
+    h("span", {}, T("Production is not protected.")),
     h("button", { class: "btn sm", onclick: () => setProtection(true) }, T("Turn protection on"))]));
 }
 
@@ -176,7 +154,7 @@ async function setProtection(on) {
     if (on) S.state = await api("/api/state");
     S.state = await api("/api/prod-confirmation", { method: "PUT", body: { sha: S.state.settings.sha, on }, headers: on ? {} : { "X-HFM-Confirm": "OFF" } });
     renderState();
-    toast(on ? T("Protection is on: a production apply asks for PROD.") : T("Protection is off."));
+    if (on) toast(T("Protection is on: a production apply asks for PROD.")); // off: the bar says so
   } catch (e) { toast(e.message, true); loadState(); }
 }
 
@@ -201,7 +179,7 @@ function renderEnvFailures() {
   const failed = S.state.failed_envs || [];
   box.hidden = !failed.length;
   box.replaceChildren(...(failed.length ? [
-    h("div", {}, h("strong", { class: "warn-text" }, T`⚠ ${failed.length} environment(s) cannot be used and are hidden: `),
+    h("div", {}, h("strong", { class: "warn-text" }, T`${failed.length} environment(s) cannot be used and are hidden: `),
       failed.map((f) => f.name).join(", "), h("span", { class: "muted" }, T(". Fix the Helmfile, then press Reload."))),
     ...failed.map((f) => h("details", { open: !!f.no_context }, h("summary", {}, f.no_context ? T`${f.name}: kube context not found` : `helmfile -e ${f.name} build`),
       h("pre", { class: "mono small" }, M(f.error)))),
@@ -210,18 +188,18 @@ function renderEnvFailures() {
 
 // ---- cluster status (helm list) ---------------------------------------------
 const LIVE = {
-  ok: [T("in sync"), "ok", "✓"], unknown: [T("installed"), "ok", "✓"], drift: [T("out of sync"), "warn", "⚠"],
-  missing: [T("missing on cluster"), "err", "✗"], failed: [T("helm failed"), "err", "✗"], unreachable: [T("unreachable"), "err", "?"],
-  error: [T("status error"), "err", "?"],
-  pending: [T("not scanned"), "", "…"],
+  ok: [T("in sync"), "ok", "check"], unknown: [T("installed"), "ok", "check"], drift: [T("out of sync"), "warn", "alert"],
+  missing: [T("missing on cluster"), "err", "x-circle"], failed: [T("helm failed"), "err", "x-circle"], unreachable: [T("unreachable"), "err", "circle-slash"],
+  error: [T("status error"), "err", "x-circle"],
+  pending: [T("not scanned"), ""],
 };
 const OUT_OF_SYNC = new Set(["drift", "missing", "failed"]);
 const liveOf = (index) => S.live.definitions[index];
 const liveInst = (index, id) => liveOf(index)?.installations.find((x) => x.id === id);
 const isVersionStale = (index) => (liveOf(index)?.installations || []).some((i) => OUT_OF_SYNC.has(i.state));
 function liveBadge(state, text) {
-  const [label, cls, icon] = LIVE[state] || [state, "", ""];
-  return badge(`${icon} ${text || label}`, cls);
+  const [label, cls, sign] = LIVE[state] || [state, ""];
+  return badge([sign && icon(sign), text || label], cls + " with-icon");
 }
 
 function instLine(i) {
@@ -247,8 +225,8 @@ function versionStaleTargets(index) {
 // ---- Releases sync state: latest `helmfile diff` result per installation ------
 // Rescan runs `helmfile diff` for every active env target; manual diffs and applies update it too.
 const SYNC = {
-  changes: [T("out of sync"), "warn", "⚠"], no_changes: [T("in sync"), "ok", "✓"], applied: ["applied", "ok", "✓"],
-  error: [T("diff error"), "err", "✗"], scanning: [T("diffing…"), "", "…"], none: [T("not diffed"), "", "—"],
+  changes: [T("out of sync"), "warn", "alert"], no_changes: [T("in sync"), "ok", "check"], applied: ["applied", "ok", "check"],
+  error: [T("diff error"), "err", "x-circle"], scanning: [T("diffing…"), ""], none: [T("not diffed"), ""],
 };
 const SYNC_ORDER = ["error", "changes", "scanning", "none", "applied", "no_changes"];
 const syncInst = (id) => S.live.sync?.[id];
@@ -263,8 +241,8 @@ function defSync(d) {
 }
 const isOutOfSync = (index) => S.state.definitions[index].installations.some((i) => syncInst(i.id)?.status === "changes");
 function syncBadge(state) {
-  const [label, cls, icon] = SYNC[state] || [state, "", ""];
-  return badge(`${icon} ${label}`, cls);
+  const [label, cls, sign] = SYNC[state] || [state, ""];
+  return badge([sign && icon(sign), label], cls + " with-icon");
 }
 function syncLine(i) {
   const sy = syncInst(i.id);
@@ -364,11 +342,12 @@ function statusCell(d) {
 function envStateChip(d, env) {
   const t = d.targets[env];
   const sy = t && syncInst(t.installation_id);
-  // Bad only when this env's own diff showed changes / failed (not just another env of the same installation).
-  const bad = sy && ["changes", "error"].includes(sy.status) && sy.envs.includes(env);
+  // The color says test or production, the icon what this env's own diff showed (not that of another env of the same installation).
+  const [label, , sign] = (sy && ["changes", "error"].includes(sy.status) && sy.envs.includes(env) && SYNC[sy.status])
+    || (t && liveInst(d.index, t.installation_id)?.state === "unreachable" && LIVE.unreachable) || [];
   const inst = t && d.installations.find((i) => i.id === t.installation_id);
-  return h("span", { class: `badge ${envInfo(env).prod ? "prod" : "test"}${bad ? " bad" : ""}`, title: inst ? syncLine(inst) : env },
-    env, bad ? ` ${SYNC[sy.status][2]}` : "");
+  return h("span", { class: `badge ${envInfo(env).prod ? "prod" : "test"} with-icon`, title: inst ? syncLine(inst) : env },
+    env, sign && icon(sign, label));
 }
 
 function renderReleases() {
@@ -409,20 +388,20 @@ function renderActionPanel() {
       h("b", {}, T`${S.sel.size} release${S.sel.size > 1 ? "s" : ""} selected`),
       h("span", { class: "muted" }, T("· choose target environments")), h("div", { class: "spacer" }),
       h("button", { class: "btn ghost sm", onclick: () => { S.sel.clear(); renderReleases(); } }, T("Clear selection"))),
-    h("p", { class: "muted small env-help" }, T("Each box is a kube context from your kubeconfig, that is, one Kubernetes cluster. The rows in it are the Helmfile environments installed on that cluster; an environment that uses several has a box naming all of them. PROD marks production: an apply there asks you to type PROD.")),
+    h("p", { class: "muted small env-help" }, T("Each box is a kube context from your kubeconfig, that is, one Kubernetes cluster. The rows in it are the Helmfile environments installed on that cluster; an environment that uses several has a box naming all of them. Before an apply to production hfm asks you to type PROD.")),
     h("div", { class: "env-picker" }, byContexts(avail).map((envs) => {
       // A cluster can have both kinds: then each production environment carries the mark, not the card.
       const isProd = envs.every((e) => e.prod);
-      return h("div", { class: "env-card" + (isProd ? " prod" : "") },
-        h("div", { class: "env-card-head" }, contextHead(envs[0].contexts), isProd ? badge("PROD", "prod") : null),
+      return h("div", { class: "card env-card" },
+        h("div", { class: "env-card-head" }, contextHead(envs[0].contexts), isProd ? prodBadge() : null),
         envs.map((e) => {
           const n = defs.filter((d) => d.targets[e.name]?.installed).length;
-          return h("label", { class: "env-opt" + (e.prod ? " prod" : "") + (S.envs.has(e.name) ? " on" : "") },
+          return h("label", { class: "env-opt" + (S.envs.has(e.name) ? " on" : "") },
             h("input", { type: "checkbox", checked: S.envs.has(e.name),
               onchange: (ev) => { ev.target.checked ? S.envs.add(e.name) : S.envs.delete(e.name); renderActionPanel(); } }),
             h("span", { class: "mono" }, e.name),
-            e.prod && !isProd ? badge("PROD", "prod") : null,
-            stale.has(e.name) ? h("span", { class: "warn-text", title: T("Has out-of-sync installations") }, "⚠") : null,
+            e.prod && !isProd ? prodBadge() : null,
+            stale.has(e.name) ? h("span", { class: "warn-text", title: T("Has out-of-sync installations") }, icon("alert", T("Has out-of-sync installations"))) : null,
             defs.length > 1 ? h("span", { class: "muted small" }, `${n}/${defs.length}`) : null);
         }));
     })),
@@ -437,7 +416,7 @@ function renderActionPanel() {
       t.list.length ? h("span", {}, h("b", {}, T`${t.list.length} target${t.list.length > 1 ? "s" : ""}`),
         h("span", { class: "muted" }, T` → ${t.installs} installation${t.installs > 1 ? "s" : ""}`))
         : h("span", { class: "muted" }, T("No environment selected")),
-      prod ? h("span", { class: "prod-banner sm" }, "PROD") : null,
+      prod ? prodBadge() : null,
       h("button", { class: "btn", disabled: !t.list.length, onclick: () => startDiff("diff") }, T("Diff")),
       h("button", { class: "btn primary", disabled: !t.list.length, onclick: () => startDiff("apply") }, T("Diff → Apply"))));
 }
@@ -464,7 +443,7 @@ function renderDrawer() {
   const values = firstEnv ? d.targets[firstEnv].values : [];
   dr.replaceChildren(...[
     h("div", { class: "row" }, h("h3", {}, d.label), h("div", { class: "spacer" }),
-      h("button", { class: "btn ghost sm", title: T("Close"), onclick: () => { S.open = null; renderReleases(); renderDrawer(); } }, "✕")),
+      xButton(T("Close"), () => { S.open = null; renderReleases(); renderDrawer(); })),
     d.comment ? h("div", { class: "muted" }, d.comment) : null,
     h("div", { class: "summary-line" },
       d.active ? syncBadge(defSync(d)) : badge(T("not installed")),
@@ -498,7 +477,7 @@ function renderDrawer() {
         h("dt", {}, "installed"), h("dd", { class: "mono" }, d.installed_expr || "–"),
         h("dt", {}, "needs"), h("dd", { class: "mono" }, d.needs.join(", ") || "—")),
       values.length ? h("div", {}, h("div", { class: "muted small" }, T`Values (${firstEnv})`),
-        h("div", { class: "list-box" }, values.map((v) => h("div", {}, v)))) : null),
+        h("div", { class: "box" }, values.map((v) => h("div", {}, v)))) : null),
   ].filter(Boolean));
 }
 
@@ -514,7 +493,7 @@ async function loadJobs() {
 
 function renderJobList() {
   $("job-list").replaceChildren(...(S.jobs.length ? S.jobs.map((j) => h("div", {
-    class: "job-item" + (j.id === S.jobId ? " active" : ""), onclick: () => openJob(j.id) },
+    class: j.id === S.jobId ? "active" : "", onclick: () => openJob(j.id) },
     h("div", { class: "row" }, h("b", {}, j.kind === "apply" ? T("Apply") : j.intent === "apply" ? T("Diff → Apply") : j.intent === "scan" ? T("Sync scan") : T("Diff")),
       h("div", { class: "spacer" }), statusBadge(j.status)),
     h("div", { class: "muted small" }, `${fmtTime(j.created)} · ${Object.entries(j.counts).map(([k, v]) => `${(STATUS[k] || [k])[0]}: ${v}`).join(", ")}`)))
@@ -582,7 +561,7 @@ function restoreLogPanes(root) {
 function outputBox(runId) {
   const cache = S.outputs[runId];
   if (!cache?.status) return h("div", { class: "muted" }, T("loading…"));
-  const pre = logPane(`run:${S.jobId}:${runId}`, ["pending", "running"].includes(cache.status), h("pre", { class: "diff" }, cache.lines.map((l) => {
+  const pre = logPane(`run:${S.jobId}:${runId}`, ["pending", "running"].includes(cache.status), h("pre", { class: "box diff" }, cache.lines.map((l) => {
     const cls = /^(\+\+\+|---) /.test(l) ? "" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del"
       : / has (changed|been added|been removed)/.test(l) || l.startsWith("diff -u ") ? "hdr"
       : /^(Comparing|Building|Listing|Upgrading|Release ".*" has been upgraded|UPDATED RELEASES|Affected releases)/.test(l) ? "info"
@@ -618,7 +597,7 @@ function renderJob() {
   if (job.error) parts.push(h("div", { class: "note err" }, M(job.error)));
   if (job.log.length) {
     const prep = h("details", { class: "prep", open: !!S.prepOpen[job.id] }, h("summary", { class: "muted" }, T("Preparation")),
-      logPane(`prep:${job.id}`, running, h("pre", { class: "diff" }, job.log.join("\n"))));
+      logPane(`prep:${job.id}`, running, h("pre", { class: "box diff" }, job.log.join("\n"))));
     prep.addEventListener("toggle", () => { S.prepOpen[job.id] = prep.open; if (prep.open) restoreLogPanes(prep); });
     parts.push(prep);
   }
@@ -676,7 +655,7 @@ function renderDiffJob(job, running) {
     h("button", { class: "btn", onclick: () => startDiff(job.intent, job.runs.map((r) => ({ index: r.index, env: r.env }))) }, T("Re-run diff")),
     h("button", { class: "btn primary", disabled: !selected.length, onclick: () => confirmApply(job, selected) }, T`Apply (${applyCount})`)));
 
-  out.push(h("h3", {}, T("Diff'ler")));
+  out.push(h("h3", {}, T("Diffs")));
   for (const g of job.groups) {
     const rid = g.runs[0];
     const open = S.openRuns.has(rid);
@@ -687,7 +666,7 @@ function renderDiffJob(job, running) {
           onclick: (ev) => { ev.stopPropagation(); toggleGroup(job, g, ev.target.checked); } }),
         h("span", { class: "caret" }, open ? "▾" : "▸"), h("b", { class: "name" }, g.label), statusBadge(g.status),
         g.kind === "crds" ? h("span", { title: T("kubectl --server-side, from crds.yaml; applied before the releases") }, badge("CRD · kubectl")) : null,
-        groupProd(g) ? h("span", { class: "prod-banner sm" }, "PROD") : null,
+        groupProd(g) ? prodBadge() : null,
         conflict ? badge(T("installation has differing diffs"), "warn") : null,
         h("span", { class: "mono small" }, summaryText(g.summary)), h("div", { class: "spacer" }),
         g.envs.map(envChip), g.envs.length > 1 ? h("span", { class: "muted small" }, T("same diff")) : null),
@@ -717,10 +696,9 @@ async function confirmApply(job, selected) {
     input.addEventListener("input", () => { go.disabled = input.value !== "PROD"; });
     return [h("h3", {}, T("Confirm apply")),
       h("p", { class: "muted" }, T`${count} installation(s) will be applied sequentially (envs sharing the same diff run once per installation). On error, the rest are skipped; installations on an unreachable cluster fail first and the others still run.`),
-      h("div", { class: "list-box" }, selected.map((g) => h("div", {}, `${g.label} [${g.envs.join(", ")}] ${summaryText(g.summary)} → ${g.targets.join(" · ")}`,
-        groupProd(g) ? " · PROD" : ""))),
-      prod ? h("div", { class: "note err" }, ask ? T("Includes PROD installations. Type PROD to confirm.") : T("This changes production. Protection is off, so nothing else is asked.")) : null,
-      ask ? input : null,
+      h("div", { class: "box" }, selected.map((g) => h("div", {}, `${g.label} [${g.envs.join(", ")}] ${summaryText(g.summary)} → ${g.targets.join(" · ")}`,
+        groupProd(g) ? [" ", prodBadge()] : null))),
+      ask ? [h("label", { class: "f" }, T("To change production, type "), h("b", { class: "mono" }, "PROD")), input] : null,
       h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(false) }, T("Cancel")), go)];
   });
   if (!ok) return;
@@ -879,7 +857,7 @@ async function openValuesDiff(index, to) {
       { open: false, note: d.subcharts.length ? T`Subcharts: ${d.subcharts.join(", ")}` : null }),
     h("details", { class: "vd" }, h("summary", { class: "muted small" }, T`Values files (${d.files.length})`,
       skipped.length ? h("span", { class: "warn-text" }, T` · ${skipped.length} not read`) : null),
-      h("div", { class: "list-box" }, d.files.map((f) => h("div", {}, f.file, "  ",
+      h("div", { class: "box" }, d.files.map((f) => h("div", {}, f.file, "  ",
         f.status === "ok" ? h("span", { class: "muted" }, f.envs.join(", "))
           : h("span", { class: "warn-text" }, f.status === "templated" ? T("templated (.gotmpl), not read")
             : f.status === "missing" ? T("file not found") : T`error: ${M(f.error)}`))))),
@@ -893,7 +871,7 @@ async function writeVersions() {
   if (!changes.length) return;
   const ok = await modal((close) => [h("h3", {}, T("Update Helmfile versions")),
     h("p", { class: "muted" }, T("Only the version line of each release block changes. You can start a diff afterwards.")),
-    h("div", { class: "list-box" }, changes.map((c) => h("div", {}, `${c.label}: ${c.from} → ${c.to}${c.major ? "  (MAJOR)" : ""}`))),
+    h("div", { class: "box" }, changes.map((c) => h("div", {}, `${c.label}: ${c.from} → ${c.to}${c.major ? "  (MAJOR)" : ""}`))),
     h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => close(false) }, T("Cancel")),
       h("button", { class: "btn primary", onclick: () => close(true) }, T("Write")))]);
   if (!ok) return;

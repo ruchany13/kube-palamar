@@ -9,7 +9,7 @@ context'lerinizle çalıştırır. Sayfa sizi selector yazmaktan, diff çıktıs
 
 Bu rehber hfm ile sıradan bir günü anlatıyor.
 
-Rehber, Türkçe arayüzdeki adları kullanır. Arayüz İngilizce açılır; dili **⚙ Shared settings** sayfasındaki **Language**
+Rehber, Türkçe arayüzdeki adları kullanır. Arayüz İngilizce açılır; dili **Shared settings** sayfasındaki **Language**
 bölümünden, araç tek başına çalışıyorsa kendi üst çubuğundan değiştirebilirsiniz.
 
 ## Kurulum
@@ -119,12 +119,15 @@ Durum sütunu her kurulumun helmfile ile karşılaştırmasını gösterir:
 
 | Durum | Anlamı |
 |-------|--------|
-| ✓ senkron | `helmfile diff` değişecek bir şey bulmadı |
-| ⚠ senkron değil | diff değişiklik buldu: biri cluster'da bir şey değiştirmiş ya da helmfile ilerlemiş |
-| ✗ cluster'da yok | helm o cluster'da bu release'i tanımıyor |
-| ✗ helm hatası | release üzerindeki son helm işlemi başarısız olmuş |
-| ? erişilemiyor | o context ile cluster 5 saniye içinde cevap vermedi |
-| ? durum okunamadı | cluster cevap verdi ama `helm list` orada başarısız oldu (örneğin yetki yok) |
+| senkron | `helmfile diff` değişecek bir şey bulmadı |
+| senkron değil | diff değişiklik buldu: biri cluster'da bir şey değiştirmiş ya da helmfile ilerlemiş |
+| cluster'da yok | helm o cluster'da bu release'i tanımıyor |
+| helm hatası | release üzerindeki son helm işlemi başarısız olmuş |
+| erişilemiyor | o context ile cluster 5 saniye içinde cevap vermedi |
+| durum okunamadı | cluster cevap verdi ama `helm list` orada başarısız oldu (örneğin yetki yok) |
+
+**Kurulu olduğu ortamlar** sütununda adın rengi test mi prod mu olduğunu söyler. Yanındaki ikon o ortamın diff'inde değişiklik ya da hata
+olduğunu, ya da cluster'ına erişilemediğini gösterir; ayrıntı için üzerine gelin.
 
 **Cluster'ları yeniden tara** her kurulum için salt okunur bir diff çalıştırır ve kurulu versiyonları tazeler.
 Yalnızca ilgilenmeniz gerekenleri görmek için **Yalnızca senkron olmayanlar**'ı, release, chart, namespace veya
@@ -204,7 +207,7 @@ Dosyada listelenen bir release'in diff'ini aldığınızda hfm, release kartlar�
 (*CRD · kubectl* rozeti) ekler:
 
 - CRD'ler cluster-scoped olduğu için kart ortam başına değil, kube context başına birdir: aynı
-  cluster'daki iki ortam tek kartı paylaşır. O ortamlardan biri prod ise kart PROD olarak işaretlenir.
+  cluster'daki iki ortam tek kartı paylaşır. O ortamlardan biri prod ise kart **Prod** olarak işaretlenir.
 - Kart `kubectl --context <ctx> diff --server-side -f <kaynak> …` çalıştırır, değişen ve yeni eklenen
   nesneleri gösterir. Server-side apply kullanılır, çünkü büyük CRD'ler client-side apply'ın yazdığı
   annotation'a sığmaz.
@@ -265,7 +268,7 @@ concurrency: 8                                    # paralel diff sayısı
 hosts: [hfm.mybox.internal]                       # arayüz için ek host adları
 ```
 
-`file` ve `concurrency` ortak `palamar.yaml`'daki `helmfile:` bölümüne de yazılabilir; **⚙ Ortak ayarlar** sayfası
+`file` ve `concurrency` ortak `palamar.yaml`'daki `helmfile:` bölümüne de yazılabilir; **Ortak ayarlar** sayfası
 onları orada düzenler ve bu dosya `hfm.yaml`'dan önce gelir. `--concurrency` iki dosyadan da önce gelir. hfm'nin
 sayfasında seçtikleriniz `palamar.yaml`'daki `helmfile:` altına, `palamar.yaml` yoksa `hfm.yaml`'a kaydedilir.
 Yalnızca o dosya geçerlidir; okunamazsa her ortam prod sayılır. hfm servisini daha eski bir sürümle kurduysanız `hfm service install`

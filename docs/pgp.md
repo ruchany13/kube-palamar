@@ -24,7 +24,7 @@ This guide walks through both.
 
 pgp ships inside `palamar` (see the [README](../README.md)), where it runs under
 http://127.0.0.1:8760/pgp/ next to the other tools. It is optional: on a new installation turn it on during setup or under **Tools** on the
-**⚙ Shared settings** page.
+**Shared settings** page.
 Releases carry only palamar. To run pgp on its own, build it with Go 1.26 or newer:
 
 ```bash
@@ -52,7 +52,7 @@ pgp talks to PostgreSQL directly; it does not need `psql` or any other tool.
 
 ## Setting it up
 
-Open **⚙ Settings**. It edits `~/.config/palamar/pgp.yaml`, or pgp's part of the shared `palamar.yaml`
+Open **Settings**. It edits `~/.config/palamar/pgp.yaml`, or pgp's part of the shared `palamar.yaml`
 when that file exists. If you used the earlier Python tool, **Import** reads
 `~/.config/ops/config.yaml` for you. Nothing is written until you press **Save**, and the previous file is
 kept as `.bak`. [examples/pgp.yaml](../examples/pgp.yaml) shows every field. A file in the earlier format

@@ -20,13 +20,13 @@ ve yetkiler yeniden uygulanır. Rotate seçilmedikçe mevcut parolalar korunur. 
 
 Bu rehber ikisini de anlatıyor.
 
-Rehber, Türkçe arayüzdeki adları kullanır. Arayüz İngilizce açılır; dili **⚙ Shared settings** sayfasındaki **Language**
+Rehber, Türkçe arayüzdeki adları kullanır. Arayüz İngilizce açılır; dili **Shared settings** sayfasındaki **Language**
 bölümünden, araç tek başına çalışıyorsa kendi üst çubuğundan değiştirebilirsiniz.
 
 ## Kurulum
 
 pgp, `palamar`'ın içinde gelir ([README](../README_TR.md)); orada diğer araçların yanında
-http://127.0.0.1:8760/pgp/ altında çalışır. İsteğe bağlıdır: yeni kurulumda onu kurulum sırasında ya da **⚙ Ortak ayarlar** sayfasındaki
+http://127.0.0.1:8760/pgp/ altında çalışır. İsteğe bağlıdır: yeni kurulumda onu kurulum sırasında ya da **Ortak ayarlar** sayfasındaki
 **Araçlar** bölümünden açın.
 Release'lerde yalnızca palamar var. pgp'yi tek başına çalıştırmak için Go 1.26 veya daha yenisiyle
 derleyin:
@@ -56,7 +56,7 @@ pgp PostgreSQL ile doğrudan konuşur; `psql` ya da başka bir araca ihtiyaç du
 
 ## Kurmak
 
-**⚙ Ayarlar**'ı açın. `~/.config/palamar/pgp.yaml`'ı, ortak `palamar.yaml` varsa da onun pgp kısmını
+**Ayarlar**'ı açın. `~/.config/palamar/pgp.yaml`'ı, ortak `palamar.yaml` varsa da onun pgp kısmını
 düzenler. Önceki Python aracını kullandıysanız **İçe aktar** `~/.config/ops/config.yaml`'ı sizin için okur.
 **Kaydet**'e basana kadar hiçbir şey yazılmaz; önceki dosya `.bak` olarak saklanır. Bütün alanlar
 [examples/pgp.yaml](../examples/pgp.yaml)'da. Eski biçimdeki bir dosya (`product:`, `services:`,
@@ -254,7 +254,7 @@ Parolalara ne olur:
   Yeni parola ayarlandıktan sonra vault'a yazma başarısız olursa pgp kalan bağlantı cümlelerini sayfada
   gösterir. Adım içindeki başka hatalar kısmi değişiklik bırakabilir; tekrar denemeden çalıştırmayı inceleyin.
 - **Key Vault kapalı.** Yeni bir rol yeni bir parola alır; bağlantı cümleleri çalıştırmanın
-  **🔑 üretilen değer** kutusunda görünür: **Göster**, **Kopyala**, sakladıktan sonra da **Temizle**. Yalnızca pgp'nin
+  **üretilen değer** kutusunda görünür: **Göster**, **Kopyala**, sakladıktan sonra da **Temizle**. Yalnızca pgp'nin
   belleğinde dururlar ve çalıştırmadan 15 dakika sonra kendiliğinden silinirler. Var olan bir rol
   parolasını korur (pgp onu bilemez); yenisi için rotate edin.
 

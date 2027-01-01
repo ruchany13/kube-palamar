@@ -4,17 +4,6 @@ const S = { all: [], subs: [], months: Number(localStorage.getItem("bgm-months")
 
 // ---- helpers --------------------------------------------------------------
 const $ = (sel) => document.querySelector(sel);
-function h(tag, attrs = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v === null || v === undefined || v === false) continue;
-    if (k === "class") el.className = v;
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else el.setAttribute(k, v === true ? "" : v);
-  }
-  el.append(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
-  return el;
-}
 async function api(path) {
   const r = await fetch(path, { headers: { "X-BGM": "1" } });
   const data = r.headers.get("content-type")?.includes("json") ? await r.json() : null;
@@ -167,7 +156,7 @@ function render() {
   renderHead(kind, item);
   renderTiles(item?.cost || kind?.cost || d.months.map((_, m) => sum(d.kinds.map((k) => k.cost[m]))));
   $("#kind-notes").replaceChildren(
-    ...(kind?.warning ? [h("div", { class: "note" }, `⚠ ${M(kind.warning)}`)] : []),
+    ...(kind?.warning ? [h("div", { class: "note" }, M(kind.warning))] : []),
     ...(kind?.info ? [h("p", { class: "muted" }, M(kind.info))] : []));
   $("#gone-note").hidden = !!kind || !d.kinds.some((k) => k.unlisted);
   $("#table").hidden = !!item;
@@ -182,7 +171,7 @@ function renderHead(kind, item) {
   $("#title").hidden = !!kind;
   $(".filters").hidden = !!item;
   if (!kind) return;
-  $("#back").textContent = item ? `← ${M(kind.label)}` : T("← All resources");
+  fill($("#back"), icon("arrow-left"), item ? M(kind.label) : T("All resources"));
   $("#page-title").textContent = item ? item.name : M(kind.label);
   $("#page-badges").replaceChildren(...(item ? badges(item) : []));
 }
@@ -398,7 +387,7 @@ function renderItem(i) {
       h("div", {}, card(T("Cost per month"), chart(i.cost)), ...(i.usage && !i.pools ? [usageCard(i)] : [])),
       card(T("Properties"), h("dl", { class: "kv" }, facts.map(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]).flat()),
         id && h("details", { class: "id" }, h("summary", {}, T("Azure resource ID")), h("p", {}, id),
-          h("button", { class: "btn sm", onclick: (e) => copy(e.target, id) }, T("Copy"))))),
+          h("button", { class: "btn sm", onclick: (e) => copy(e.target, id) }, icon("copy"), T("Copy"))))),
     ...(i.pools?.length ? [poolsCard(i)] : []),
     ...(i.parts?.length ? [partsCard(i)] : []));
 }
@@ -591,7 +580,7 @@ function renderReport() {
   const costs = (x) => [...c.range, c.cur].some((m) => Math.abs(x.cost[m]) >= 0.005);
   const free = kinds.filter((k) => !costs(k));
   const clusters = r.items.filter((i) => i.pools?.length), servers = r.items.filter((i) => i.usage && !i.pools);
-  box.replaceChildren(
+  fill(box,
     h("header", {}, h("h1", {}, T("Azure cost report")),
       h("p", {}, h("b", {}, period), " · ", r.subscriptions.map((x) => x.name).join(", ")),
       h("p", { class: "muted" }, T`Written ${date(r.generated)} · ${$("#status").textContent} · Actual cost before tax`)),

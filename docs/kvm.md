@@ -49,9 +49,9 @@ values are read when you ask for one.
 - The search box matches part of a name. Tick **regex** for a regular expression.
 - The buttons above the list are [filters](#filter-buttons).
 - The status filter shows enabled or disabled secrets.
-- kvm keeps the list in memory. Changes made elsewhere (the portal, the CLI) show up after **↻ Refresh**.
+- kvm keeps the list in memory. Changes made elsewhere (the portal, the CLI) show up after **Refresh**.
 
-Click a secret to open its details: its versions, its tags and its content type. **👁 Show value** reads the
+Click a secret to open its details: its versions, its tags and its content type. **Show value** reads the
 current value and hides it again after 30 seconds.
 
 ## Test or production?
@@ -61,7 +61,7 @@ Until you do, and whenever you are not sure, the vault counts as production.
 
 In a production vault kvm asks you to type the vault's name before it changes anything. Click **Test** or **Prod** next
 to the vault's name to change your answer, or go through all your vaults in Settings. A vault whose environment is
-marked `prod` on palamar's **⚙ Shared settings** page is always production here.
+marked `prod` on palamar's **Shared settings** page is always production here.
 
 You can turn the question off under **Your vaults** in Settings. kvm then shows a red bar until you turn it on again, and
 still asks before it deletes a secret for good. Only kvm is affected.
@@ -70,16 +70,16 @@ still asks before it deletes a secret for good. Only kvm is affected.
 
 kvm looks at the beginnings many of your secret names share (at least 5 secrets and 5% of the vault) and makes up to
 eight buttons, such as **mail** for `mail-host` and
-`mail-port`. Press ✎ on a button to give it another name or to hide it. The secrets in the vault keep their names.
+`mail-port`. Press the pencil on a button to give it another name or to hide it. The secrets in the vault keep their names.
 
-For a button of your own, search for something and press **☆ Save as filter**. In Settings you can add one by
+For a button of your own, search for something and press **Save as filter**. In Settings you can add one by
 the text the names start with.
 
 **Hide filters** next to the buttons turns all of them off; **Show filters** brings them back with your names.
 
 ## Creating and updating secrets
 
-**+ New secret** asks for a name and a value. It warns about a name that exists already, the name of a deleted
+**New secret** asks for a name and a value. It warns about a name that exists already, the name of a deleted
 secret, and a value with leading or trailing spaces.
 
 To change a value, open the secret and set a new value; Key Vault keeps the old one as a previous
@@ -113,14 +113,14 @@ kvm then reads the names as:
 ```
 
 Names that do not fit keep their ordinary filter buttons. You get a button for each app and environment, a column for the service, and a note on which value overrides which.
-**+ New secret** builds the name from its parts and can create it in several environments at once, each with its own
+**New secret** builds the name from its parts and can create it in several environments at once, each with its own
 value. It refuses a name it could not read back. **Outside environments and scopes** at the top of the form is for any other name.
 
 For several environments and for the comparison, tell kvm which vault each environment uses, on the same page.
 
 ### Comparing environments
 
-**⇄ Compare envs** answers "what does prod lack that test has?". Pick an app and a *base* environment.
+**Compare envs** answers "what does prod lack that test has?". Pick an app and a *base* environment.
 kvm takes every secret of the base environment and looks its scope and key up in the other environments'
 vaults. Each cell shows whether the secret exists there, is disabled or is
 missing. Only names are compared, never values.
