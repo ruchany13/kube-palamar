@@ -136,7 +136,7 @@
   "naming: the regex needs a group (?P<name>…) for each part of the template and no other; look at %s.": "naming: regex'te şablonun her parçası için bir (?P<name>…) grubu olmalı, başkası olmamalı; {0} grubuna bakın.",
   "naming: template has no {%s}; it needs {app} and {key}.": "naming: template içinde {{0}} yok; {app} ve {key} gerekli.",
   "Choose what %q is.": "\"{0}\" parçasının ne olduğunu seçin.",
-  "Two parts have the same meaning. If they belong together, choose \"same as before\" for %q.": "İki parça aynı anlamda. Birlikteyseler \"{0}\" için \"öncekiyle birleşik\" seçin.",
+  "Two parts have the same meaning. If they belong together, choose \"same as before\" for %q.": "İki parça aynı anlamda. Birlikteyseler \"{0}\" için \"öncekinin devamı\" seçin.",
   "Choose which part is the app and which is the key. The environment and the service may be missing.": "Hangi parçanın uygulama, hangisinin anahtar olduğunu seçin. Ortam ve servis olmayabilir.",
   "kvm cannot tell where one part ends and the next begins in such names.": "kvm böyle adlarda bir parçanın nerede bitip diğerinin nerede başladığını anlayamaz.",
   "With only single dashes and no environment, every name with a dash would look like an app's.": "Yalnızca tek tire varken ortam da yoksa, içinde tire olan her ad bir uygulamanınmış gibi görünür.",

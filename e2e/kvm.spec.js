@@ -298,12 +298,12 @@ test("apps and environments are a view that can be turned on", async ({ page }) 
 test("the user shows with one name how the names are built", async ({ page }) => {
   await openVault(page, "kv-demo-test-01");
   await openSettings(page);
-  const open = page.getByRole("button", { name: "Show kvm how your names are built…" });
-  await open.click();
+  await page.getByLabel("Show apps and environments").check();
+  await saveSettings(page);
+  await openSettings(page);
+  await page.locator("#set-layout .set-card", { has: page.locator(".app-names", { hasText: "shop-test--" }) }).getByRole("button", { name: "Change…" }).click();
   // kvm picked a real name and knows its parts; there is no template to read or write.
   const piece = (text) => modal(page).getByRole("combobox", { name: text, exact: true });
-  await expect(modal(page).getByLabel("Example name")).toHaveValue("platform--grafana--admin"); // not read yet
-  await modal(page).getByLabel("Example name").fill("shop-test--api--ConnectionStrings--Default");
   await expect(piece("shop")).toHaveValue("app");
   await expect(piece("test")).toHaveValue("env");
   await expect(piece("api")).toHaveValue("scope");

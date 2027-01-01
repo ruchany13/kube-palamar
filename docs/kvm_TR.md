@@ -69,7 +69,7 @@ Prod bir vault'ta kvm, bir şeyi değiştirmeden önce vault'un adını yazmanı
 **Test** ya da **Prod** yazısına tıklayarak ya da Ayarlar'daki vault listesinden değiştirebilirsiniz. palamar'ın
 **⚙ Ortak ayarlar** sayfasında ortamı `prod` olarak işaretli bir vault burada her zaman prod'dur.
 
-Bu soruyu Ayarlar'daki **Vault'larınız** bölümünden kapatabilirsiniz. Yeniden açana kadar kvm kırmızı bir şerit gösterir ve
+Bu soruyu Ayarlar'daki **Vault'lar** bölümünden kapatabilirsiniz. Yeniden açana kadar kvm kırmızı bir şerit gösterir ve
 bir secret'ı kalıcı olarak silmeden önce yine sorar. Yalnızca kvm etkilenir.
 
 ## Filtre düğmeleri
@@ -103,7 +103,7 @@ koruması yoksa **Kalıcı sil** ile kalıcı olarak silebilirsiniz. Purge geri 
 ## Kubernetes
 
 Cluster'ınız secret'ları [External Secrets Operator](https://external-secrets.io) ile Key Vault'tan okuyorsa bir secret'ı
-açıp **Kümede bul**'a basın. kvm onu okuyan ExternalSecret'ları, yazdıkları Kubernetes secret'ını ve durumlarını gösterir.
+açıp **Cluster'da bul**'a basın. kvm onu okuyan ExternalSecret'ları, yazdıkları Kubernetes secret'ını ve durumlarını gösterir.
 **Force-sync** yenileme aralığını beklemeden hemen sync eder; uygulamanızın yine de yeniden başlaması gerekebilir.
 
 kvm bir cluster'a yalnızca düğmeye bastığınızda bağlanır. Vault'u birden fazla cluster okuyorsa hangisine bakacağını bir
@@ -111,7 +111,7 @@ kez sorar; **Başka bir cluster'a bak** bunu değiştirir. kubectl yoksa bu böl
 
 ## Uygulamalar ve ortamlar
 
-Secret adlarınız `shop-test--api--ConnectionStrings--Default` gibiyse Ayarlar'dan **Uygulamalar ve ortamlar**'ı açın. kvm
+Secret adlarınız `shop-test--api--ConnectionStrings--Default` gibiyse Ayarlar'dan **Uygulama ve ortam görünümünü** açın. kvm
 adları şöyle okur:
 
 ```text
@@ -121,7 +121,7 @@ adları şöyle okur:
 
 Uymayan adların sıradan filtre düğmeleri kalır. Her uygulama ve ortam için bir düğme, servis için bir sütun ve hangi değerin hangisinin yerine geçtiği bilgisi gelir.
 **+ Yeni secret** adı parçalarından kurar ve onu birkaç ortamda aynı anda, her birinde ayrı değerle oluşturabilir. Geri
-okuyamayacağı bir adı kabul etmez. Başka adlar için formun üstünde **Ortam ve scope dışında ekle** vardır.
+okuyamayacağı bir adı kabul etmez. Başka adlar için formun üstünde **Ortam ve scope dışına ekle** vardır.
 
 Birden fazla ortam ve karşılaştırma için her ortamın hangi vault'u kullandığını aynı sayfada belirtin.
 
@@ -141,16 +141,15 @@ Karşılaştırmanın her ortamın vault'unu bilmesi gerekir; Ayarlar bunun içi
 
 ### Kendi adlarınız
 
-Ekibiniz adları başka türlü kuruyorsa Ayarlar'da **Adlarınızın nasıl kurulduğunu gösterin…** düğmesine basın. kvm açık
+Bir uygulamanın adları farklıysa Ayarlar'da o uygulamanın yanındaki **Düzenle…** bağlantısına basın. kvm açık
 vault'tan bir ad alır ve her parçasının ne olduğunu sorar: uygulama, ortam, servis ya da anahtar. Başka bir ad seçebilir ya
 da yazabilirsiniz. Altında, kvm'nin o vault'taki adları nasıl okuyacağını görürsünüz.
 
 Ortam ve servis olmayabilir, `shop--Key` adındaki gibi. Adlarda ortam yoksa kvm onu vault'tan anlar; bu yüzden bir
 uygulamanın iki ortamı aynı vault'u kullanamaz. Seçim belirsizse kvm nedenini söyler ve kaydetmez.
 
-Her uygulamanın kendi adlandırması olabilir: seçiminizi **Yalnızca** o uygulamaya ya da bütün uygulamalara uygulayın.
-Uygulama listesindeki **Değiştir…** aynı soruyu tek bir uygulama için açar; adlarını henüz okuyamadığı bir uygulama
-eklediğinizde kvm bunu kendiliğinden sorar. Cevaplayana kadar, adı uygulamanın adıyla başlayan secret'lar için bir filtre
+Her uygulamanın kendi adlandırma kuralı olabilir: kuralı **yalnızca** o uygulamaya ya da bütün uygulamalara uygulayın.
+Adlarını henüz okuyamadığı bir uygulama eklediğinizde kvm kuralı kendiliğinden sorar. Cevaplayana kadar, adı uygulamanın adıyla başlayan secret'lar için bir filtre
 düğmesi çıkar.
 
 kvm cevabı `palamar.yaml` (ya da `kvm.yaml`) dosyasının `naming:` bölümünde saklar; bunu elle de yazabilirsiniz:
@@ -202,7 +201,7 @@ keyvault:                        # kvm.yaml'da bu anahtarlar en üst düzeydedir
     - {match: "*url*"}                       # içinde url geçen adlar
     - {match: tmp-, hidden: true}
   use_naming: false              # uygulamalar ve ortamlar
-  external_secrets: true         # Kümede bul
+  external_secrets: true         # Cluster'da bul
   kube_contexts: {kv-shop-prod-01: shop-prod}   # bakılacak cluster
 ```
 

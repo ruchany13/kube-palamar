@@ -147,14 +147,7 @@ func (c Config) withLayout(vault string, pieces []eso.Piece, own bool) (Config, 
 func (c Config) previewLayout(req layoutRequest, names []string) layoutPreview {
 	out := layoutPreview{Name: req.Name, Pieces: req.Pieces, Samples: []builtName{}}
 	if out.Name == "" {
-		// With apps in the settings, the names kvm cannot read yet are the ones to explain.
-		if conv, err := c.Naming.Resolve(); err == nil && len(c.Apps) > 0 && req.App == "" {
-			conv = conv.In(req.Vault, c.targets())
-			out.Name = c.exampleOf(slices.DeleteFunc(slices.Clone(names), func(n string) bool { return conv.Parse(n).Kind != eso.KindOther }), "")
-		}
-		if out.Name == "" {
-			out.Name = c.exampleOf(names, req.App)
-		}
+		out.Name = c.exampleOf(names, req.App)
 	}
 	if out.Name == "" {
 		return out
