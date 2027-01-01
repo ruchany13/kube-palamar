@@ -22,7 +22,7 @@ Secrets Operator naming convention. Search, create, update, disable, delete, rec
 one or in bulk; compare which secrets exist in test, stage and prod; find the ExternalSecrets that read a
 secret and make them sync now.
 
-**pgp, the PG Provision Manager.** Creates the PostgreSQL role and database of each service (and of each
+**pgp, the PG Provision Manager** (optional, for teams with many services). Creates the PostgreSQL role and database of each service (and of each
 instance, for services split into cells or tenants) across several products and servers, plus
 per-server roles for monitoring or CDC, with the right grants, and builds their connection strings. With
 Azure Key Vault turned on it reads the admin password from the vault and stores the connection strings
@@ -247,7 +247,8 @@ The pages are in English and in Turkish: pick one under **Language** on the **âš
 every tool at once and is remembered by the browser. Logs, the command line and what Azure, Helm or kubectl say stay
 in English. A tool that runs on its own has the switch in its top bar.
 
-`tools:` lists the tools palamar shows; without it all of them are on. A tool that is off is not started
+`tools:` lists the tools palamar shows; without it all of them are on, except pgp, which is on only when it has
+settings. Turn it on under **Tools** on the **âš™ Shared settings** page. A tool that is off is not started
 and leaves the portal and the top bar, and its settings stay in the file.
 
 When the file doesn't exist yet, setup and the Settings page offer to build it from what you already have: the

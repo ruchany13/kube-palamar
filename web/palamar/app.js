@@ -175,9 +175,9 @@ function helmfileBox(f) {
     h("p", { class: "muted small" }, T("An empty field uses the same setting of hfm.yaml first, if there is one.")));
 }
 
-// The tools palamar shows; an empty list in the file means all of them.
+// The tools palamar shows; without a list in the file the server says which are on.
 function toolsBox(c) {
-  const on = (name) => !c.tools.length || c.tools.includes(name);
+  const on = (name) => (c.tools.length ? c.tools.includes(name) : S.tools.find((t) => t.name === name).on);
   const toggle = (name) => (e) => {
     const next = S.tools.map((t) => t.name).filter((n) => (n === name ? e.target.checked : on(n)));
     if (!next.length) { e.target.checked = true; toast(T("Keep at least one tool on."), true); return; }
@@ -232,6 +232,7 @@ async function save() {
     S.set = await api("/_palamar/api/settings", "PUT", { sha: S.set.sha, config: cleanDraft(S.draft) });
     S.draft = normalize(S.set.config);
     S.dirty = false;
+    S.tools = await api("/_palamar/api/tools");
     drawSettings();
     toast(T`Saved ${S.set.file}. The tools use it from their next request; hfm on Reload.`);
     pollHealthOnce();
@@ -245,7 +246,7 @@ async function loadSetup() {
   if (!st.needed) { fill($("setup-body"), h("p", {}, T("palamar is set up: "), h("code", {}, st.file), T(". Change the tools on the "), h("a", { href: "#settings" }, T("⚙ Shared settings")), T(" page."))); return; }
   const seeded = seedSummary(st.seed);
   S.pick = {
-    tools: new Set(st.tools.map((t) => t.name)),
+    tools: new Set(st.tools.filter((t) => t.on).map((t) => t.name)),
     start: seeded.length ? "tools" : st.legacy ? "legacy" : "empty",
     helmfile: (st.seed && st.seed.helmfile && st.seed.helmfile.file) || "",
   };
@@ -282,6 +283,7 @@ function drawSetup() {
         drawSetup();
       } }), `${t.icon} ${t.title}`),
       h("div", { class: "d" }, M(t.about) || ""),
+      t.for ? h("div", { class: "d small" }, M(t.for)) : null,
       t.needs.length ? h("ul", { class: "needs" }, t.needs.map(needLine)) : null);
   };
   const missing = st.tools.filter((t) => p.tools.has(t.name)).flatMap((t) => t.needs.filter((n) => !n.path && !n.optional).map((n) => n.cmd));
@@ -307,7 +309,7 @@ function drawSetup() {
     h("p", { class: "muted small" }, T("This creates "), h("code", {}, st.file), T(". From then on hfm, kvm and pgp read it instead of their own files.")),
     h("div", { class: "actions" },
       h("button", { class: "btn primary", disabled: !p.tools.size, onclick: finishSetup }, T`Create ${st.file.split("/").pop()}`),
-      h("button", { class: "btn", title: T("All tools stay on and use their own files; the portal offers setup again"),
+      h("button", { class: "btn", title: T("Until then the tools use their own files; the portal offers setup again"),
         onclick: () => { localStorage.setItem(SKIP, "1"); location.hash = ""; } }, T("Skip for now"))));
 }
 
