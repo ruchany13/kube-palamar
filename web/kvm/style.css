@@ -132,6 +132,14 @@ body { display: flex; flex-direction: column; }
 .danger-text { color: var(--danger); }
 .set-cols .f { display: block; margin-bottom: 6px; font-weight: 600; }
 
+.modal.wide { width: 820px; }
+.pieces { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
+.piece { display: flex; flex-direction: column; gap: 6px; }
+.piece .mono { font-size: 14px; } .piece.joined { opacity: .6; } .piece select { width: auto; }
+.naming-preview table { width: 100%; border-collapse: collapse; }
+.naming-preview td { padding: 4px 12px 4px 0; vertical-align: top; overflow-wrap: anywhere; }
+.naming-preview .f { margin-bottom: 4px; color: var(--muted); }
+
 /* ---- test or production, as in hfm ---- */
 .seg { display: inline-flex; flex: none; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .seg label { padding: 4px 14px; cursor: pointer; color: var(--muted); }

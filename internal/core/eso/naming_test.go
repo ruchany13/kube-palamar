@@ -195,15 +195,15 @@ func TestANameThatReadsBackDifferentlyIsRefused(t *testing.T) {
 	if got, err := c.AppSecret("platform", "test", "api", "Key"); err == nil || !strings.Contains(err.Error(), "group platform") {
 		t.Errorf("%q %v", got, err)
 	}
-	if err := n.Check([]AppEnv{{"shop", "test"}}); err != nil {
+	if err := n.Check([]AppEnv{{App: "shop", Env: "test"}}); err != nil {
 		t.Error(err)
 	}
-	if err := n.Check([]AppEnv{{"shop", "test"}, {"platform", "test"}}); err == nil {
+	if err := n.Check([]AppEnv{{App: "shop", Env: "test"}, {App: "platform", Env: "test"}}); err == nil {
 		t.Error("Check must find the app that is called like a group")
 	}
 	// Too long only with the real names.
 	n = parse(t, `naming: {template: "`+strings.Repeat("x", 90)+`-{app}-{env}--{scope}--{key}"}`)
-	if err := n.Check([]AppEnv{{"shop", "test"}}); err == nil || !strings.Contains(err.Error(), "127") {
+	if err := n.Check([]AppEnv{{App: "shop", Env: "test"}}); err == nil || !strings.Contains(err.Error(), "127") {
 		t.Errorf("long: %v", err)
 	}
 }
@@ -219,7 +219,7 @@ func TestNamingIsChecked(t *testing.T) {
 		`{groups: [{prefix: shop-test}]}`:              "could not be told apart",
 		`{template: "{env}-{app}--{scope}--{key}", groups: [{prefix: test-shop}]}`: "could not be told apart",
 		`{groups: [{prefix: infra, label: "a\nb"}]}`:                               "one line",
-		`{template: "{app}-{env}--{key}"}`:                                         "no {scope}",
+		`{template: "{env}--{scope}--{key}"}`:                                      "no {app}",
 		`{template: "{app}-{env}--{scope}--{key}--{app}"}`:                         "twice",
 		`{template: "{app}-{env}--{service}--{key}"}`:                              "{service} is not a placeholder",
 		`{template: "{app}{env}--{scope}--{key}"}`:                                 "separated",
@@ -227,7 +227,7 @@ func TestNamingIsChecked(t *testing.T) {
 		`{template: "{app}-_-{env}--{scope}--{key}"}`:                              "letters, digits and '-'",
 		`{template: "{app}-{env}--{scope}--{key"}`:                                 "no {key}",
 		`{template: "{key}-{app}-{scope}-x-{env}", regex: "("}`:                    "regex",
-		`{regex: "(?P<app>a)"}`:                                                    "no group called env",
+		`{regex: "(?P<app>a)"}`:                                                    "look at env",
 		`{regex: "(?P<app>a)(?!b)"}`:                                               "regex",
 	} {
 		_, err := parse(t, "naming: "+doc).Resolve()

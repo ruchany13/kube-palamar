@@ -339,7 +339,7 @@ func (c Config) Validate() error {
 			return err
 		}
 		for _, e := range p.Envs {
-			targets = append(targets, eso.AppEnv{App: p.Name, Env: e.Name})
+			targets = append(targets, eso.AppEnv{App: p.Name, Env: e.Name, Vault: e.Vault})
 		}
 	}
 	for _, list := range [][]string{c.Keyvault.ProdVaults, c.Keyvault.NonProdVaults} {

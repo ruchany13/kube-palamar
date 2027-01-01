@@ -11,7 +11,7 @@ import (
 // DefaultTemplate is the layout of an app's secret names without a `naming:` section.
 const DefaultTemplate = "{app}-{env}--{scope}--{key}"
 
-// The parts of an app's secret name. A template and a regex need all of them.
+// The parts of an app's secret name. app and key are always in it; env and scope may be missing.
 var fields = []string{"app", "env", "scope", "key"}
 
 const (
@@ -56,12 +56,30 @@ func match(re *regexp.Regexp, name string) (parts, bool) {
 	if m == nil {
 		return parts{}, false
 	}
-	p := parts{m[re.SubexpIndex("app")], m[re.SubexpIndex("env")], m[re.SubexpIndex("scope")], m[re.SubexpIndex("key")]}
-	return p, p.app != "" && p.env != "" && p.scope != "" && p.key != ""
+	var v [4]string
+	for i, f := range fields {
+		if at := re.SubexpIndex(f); at >= 0 {
+			if v[i] = m[at]; v[i] == "" {
+				return parts{}, false
+			}
+		}
+	}
+	return parts{v[0], v[1], v[2], v[3]}, true
 }
+
+// has reports whether the names say field.
+func (l *layout) has(field string) bool {
+	return slices.ContainsFunc(l.pieces, func(x piece) bool { return x.field == field })
+}
+
+// loose: single dashes only. Then any name with enough dashes would read as an app's.
+func (l *layout) loose() bool { return l.read == l.derived && !strings.Contains(l.template, "--") }
 
 // label names an app's environment the way the template writes it (shop-test), or app/env when they are apart.
 func (l *layout) label(app, env string) string {
+	if !l.has("env") {
+		return app
+	}
 	for i, x := range l.pieces {
 		if x.field != "app" && x.field != "env" {
 			continue
@@ -159,8 +177,8 @@ func newLayout(template, regex string) (*layout, error) {
 		return nil, fmt.Errorf("naming: regex: %v", err)
 	}
 	for _, f := range fields {
-		if re.SubexpIndex(f) < 0 {
-			return nil, fmt.Errorf("naming: regex has no group called %s; it needs (?P<app>…), (?P<env>…), (?P<scope>…) and (?P<key>…).", f)
+		if (re.SubexpIndex(f) >= 0) != l.has(f) {
+			return nil, fmt.Errorf("naming: the regex needs a group (?P<name>…) for each part of the template and no other; look at %s.", f)
 		}
 	}
 	l.read = re
@@ -192,8 +210,8 @@ func (l *layout) split() error {
 		seen[field], at = true, m[1]
 	}
 	for _, f := range fields {
-		if !seen[f] {
-			return fmt.Errorf("naming: template has no {%s}; it needs {app}, {env}, {scope} and {key}.", f)
+		if !seen[f] && (f == "app" || f == "key") {
+			return fmt.Errorf("naming: template has no {%s}; it needs {app} and {key}.", f)
 		}
 	}
 	if tail := t[at:]; tail != "" {
@@ -232,6 +250,9 @@ func (l *layout) derive(pattern map[string]string) {
 // reversible builds names from parts that are easily mistaken for each other and reads them back.
 func (l *layout) reversible(pattern map[string]string) bool {
 	values := func(field string, dashed ...string) []string {
+		if !l.has(field) {
+			return []string{""}
+		}
 		v := []string{"a", "shop", "b2"}
 		if pattern[field] == words {
 			v = append(v, dashed...)

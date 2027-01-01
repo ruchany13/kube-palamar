@@ -122,6 +122,7 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 			if conv, err = naming(); err != nil {
 				return nil, err
 			}
+			conv = conv.In(vault, cfg().targets())
 		}
 		at, items, err := backend.ListSecrets(vault, r.URL.Query().Get("refresh") == "true")
 		if err != nil {
@@ -407,6 +408,7 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 			if err != nil {
 				return nil, err
 			}
+			conv = conv.In(vault, cfg().targets())
 			out["eso"], out["related"] = conv.Parse(name), Related(conv, name, backend.CachedNames(vault))
 		}
 		return out, nil
@@ -547,11 +549,42 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 			if t.Group != "" {
 				out = append(out, built(conv)(conv.GroupSecret(t.Group, body.Scope, body.Key)))
 			} else {
-				out = append(out, built(conv)(conv.AppSecret(t.App, t.Env, body.Scope, body.Key)))
+				b := built(conv)(conv.AppSecret(t.App, t.Env, body.Scope, body.Key))
+				if b.ESO != nil {
+					b.ESO.Env = t.Env // also when the name does not say it
+				}
+				out = append(out, b)
 			}
 		}
 		return map[string]any{"names": out}, nil
 	})
+	// Explaining the layout of the names with an example: a preview of the choices, and saving them.
+	h("POST /api/layout", func(r *http.Request) (any, error) {
+		var body layoutRequest
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		_, items, err := backend.ListSecrets(body.Vault, false)
+		if err != nil {
+			return nil, err
+		}
+		names := make([]string, len(items))
+		for i, s := range items {
+			names[i] = s.Name
+		}
+		return cfg().previewLayout(body, names), nil
+	})
+	h("PUT /api/layout", func(r *http.Request) (any, error) {
+		var body layoutRequest
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		if err := saveLayout(store, body); err != nil {
+			return nil, err
+		}
+		return state()
+	})
+
 	// ---- soft-deleted ----------------------------------------------------
 	h("GET /api/vaults/{vault}/deleted", func(r *http.Request) (any, error) { return backend.ListDeleted(r.PathValue("vault")) })
 	h("POST /api/vaults/{vault}/deleted/{name}/recover", func(r *http.Request) (any, error) {

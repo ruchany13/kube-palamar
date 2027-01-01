@@ -134,8 +134,14 @@ The comparison needs to know each environment's vault, which is what Settings is
 
 ### Your own names
 
-If your team names its secrets differently, describe it in the `naming:` section of `palamar.yaml` (`kvm.yaml` when kvm runs without the shared file). Everything is optional, and
-what you leave out keeps the value shown here:
+If your team builds its names differently, press **Show kvm how your names are built…** in Settings. kvm takes a name from
+the open vault and asks what each part is: app, environment, service or key. You can pick or type another name. Below it
+you see how kvm would then read names of that vault.
+
+The environment and the service may be missing, as in `shop--Key`. Without an environment in the names, kvm takes it from
+the vault, so two environments of an app cannot share one. If a choice is not clear, kvm says why and does not save it.
+
+kvm keeps the answer in the `naming:` section of `palamar.yaml` (or `kvm.yaml`), which you can also write by hand:
 
 ```yaml
 naming:
@@ -145,12 +151,12 @@ naming:
   groups: []                     # e.g. [{prefix: platform, label: Infra}]
 ```
 
-- **`template`** is the layout of an app's secrets. New names are always built from it. It needs `{app}`,
-  `{env}`, `{scope}` and `{key}`, each once and separated by at least a dash, for example
+- **`template`** is the layout of an app's secrets. New names are always built from it. It needs `{app}`
+  and `{key}`, and may have `{env}` and `{scope}` (the service), each once and separated by at least a dash, for example
   `{env}-{app}--{scope}--{key}`. An app or environment may contain single dashes (`my-shop`) only when
   nothing but `--` stands next to it, as in `{app}--{env}--{scope}--{key}`.
-- **`regex`** is for names the template alone cannot read. It needs the named groups `app`, `env`, `scope` and
-  `key`, must match the whole name, and uses
+- **`regex`** is for names the template alone cannot read. It needs a named group for each part of the
+  template, must match the whole name, and uses
   [Go's syntax](https://pkg.go.dev/regexp/syntax), which has no lookahead. It only changes how names are
   read: `(?P<app>shop|web)-(?P<env>test|prod)--(?P<scope>.+?)--(?P<key>.+)`.
 - **`shared_scope`** is the scope whose values every service of the app gets.

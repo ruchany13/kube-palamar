@@ -23,7 +23,7 @@ func sp(s string) *string { return &s }
 func Related(conv eso.Convention, name string, all map[string]bool) map[string]any {
 	p := conv.Parse(name)
 	out := map[string]any{"overrides": nil, "overridden_by": []string{}}
-	if p.Kind != eso.KindApp {
+	if p.Kind != eso.KindApp || !conv.Has("scope") {
 		return out
 	}
 	by := []string{}
@@ -45,7 +45,12 @@ func Related(conv eso.Convention, name string, all map[string]bool) map[string]a
 // scopeKey is a secret of an app without the environment: what a comparison matches.
 type scopeKey struct{ scope, path string }
 
-func (k scopeKey) String() string { return k.scope + "--" + k.path }
+func (k scopeKey) String() string {
+	if k.scope == "" { // the names have none
+		return k.path
+	}
+	return k.scope + "--" + k.path
+}
 
 // envKeys maps scope and path -> enabled for the secrets of one vault that belong to an app's environment.
 func envKeys(conv eso.Convention, app, env string, items []SecretProps) map[scopeKey]bool {
@@ -83,12 +88,18 @@ type CompareEnv struct {
 // never read). Rows are keyed by scope and path, whatever the layout of the names. Cells: ok | disabled |
 // missing | error (vault could not be listed).
 func CompareEnvs(conv eso.Convention, app string, envs []CompareEnv, base, scope string) map[string]any {
+	var targets []eso.AppEnv
+	for _, e := range envs {
+		targets = append(targets, eso.AppEnv{App: app, Env: e.Env, Vault: e.Vault})
+	}
 	keys := map[string]map[scopeKey]bool{}
 	scopeSet := map[string]bool{}
 	for _, e := range envs {
-		keys[e.Env] = envKeys(conv, app, e.Env, e.Items)
+		keys[e.Env] = envKeys(conv.In(e.Vault, targets), app, e.Env, e.Items)
 		for k := range keys[e.Env] {
-			scopeSet[k.scope] = true
+			if k.scope != "" {
+				scopeSet[k.scope] = true
+			}
 		}
 	}
 	if scope != "" {
