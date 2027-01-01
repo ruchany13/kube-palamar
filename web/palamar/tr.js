@@ -53,7 +53,7 @@
   "Test environments: value ": "Test ortamları: değer adı ",
   "is one of ": "şunlardan biriyse: ",
   "or the environment is ": "ya da ortam şuysa: ",
-  "The value is a top-level one of the Helmfile's environment. Every environment that is not marked this way is production, and an apply there asks for PROD. Separate several entries with commas; empty fields use hfm.yaml, then tier = test.": "Bu, Helmfile'daki ortamın en üst düzey değerlerinden biridir. Böyle işaretlenmemiş her ortam prod sayılır ve apply öncesinde PROD yazmanız istenir. Birden fazla değeri virgülle ayırın. Boş alanlarda önce hfm.yaml, sonra tier = test geçerlidir.",
+  "The value is a top-level one of the Helmfile's environment. What you enter replaces the default rule tier = test and is not added to it: environments marked only with tier = test become production. Environments listed by name are test ones as well. Every other environment is production, and an apply there asks for PROD. Separate several entries with commas; empty fields use hfm.yaml, then the default.": "Bu, Helmfile'daki ortamın en üst düzey değerlerinden biridir. Buraya yazdığınız kural, varsayılan tier = test kuralına eklenmez, onun yerine geçer: yalnızca tier = test ile işaretli ortamlar prod olur. Adıyla yazdığınız ortamlar da test sayılır. Diğer her ortam prod'dur ve apply öncesinde PROD yazmanız istenir. Birden fazla değeri virgülle ayırın. Boş alanlarda önce hfm.yaml, sonra varsayılan geçerlidir.",
   "Parallel diffs ": "Paralel diff sayısı ",
   "applies always run one at a time": "apply'lar her zaman tek tek çalışır",
   "Other parts": "Diğer bölümler",

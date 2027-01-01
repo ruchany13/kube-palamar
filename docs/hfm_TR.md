@@ -244,6 +244,8 @@ helmfile:
   test_envs: [sandbox]         # değerleri ne olursa olsun test sayılacak ortamlar
 ```
 
+- `test_key` ve `test_values` varsayılan kurala eklenmez, onun yerine geçer. Yukarıdaki örnekte yalnızca
+  `tier: test` yazan bir ortam prod sayılır. `test_envs` ise hangi kural geçerliyse ona eklenir.
 - `test_key` en üst düzeydeki bir değerdir ve birebir karşılaştırılır: `Nonprod`, `nonprod` ile aynı değildir.
 - `test_key` ya da `test_values` yazılıysa hfm, helmfile'ın hesapladığı son değere bakar. Değer bu yüzden ortamın
   bir values dosyasından da gelebilir. `test_key: tier` yazdığınızda da böyledir.

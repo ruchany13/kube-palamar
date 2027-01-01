@@ -239,6 +239,8 @@ helmfile:
   test_envs: [sandbox]         # test environments by name, whatever their values say
 ```
 
+- `test_key` and `test_values` replace the default rule, they are not added to it. With the example above, an
+  environment that only says `tier: test` is production. `test_envs` comes on top of whichever rule applies.
 - `test_key` is a top-level value, compared exactly: `Nonprod` is not `nonprod`.
 - With `test_key` or `test_values` set, hfm looks at the value helmfile ends up with, so it may also come from
   a values file of the environment. That holds for `test_key: tier` too.

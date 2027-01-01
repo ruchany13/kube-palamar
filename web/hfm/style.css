@@ -169,7 +169,7 @@ details.prep summary { cursor: pointer; margin: 6px 0; }
 .env-opt { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 4px; cursor: pointer; }
 .env-opt:hover { background: var(--panel2); }
 .env-opt.on { background: #23324d; }
-.env-card.prod .env-opt.on { background: #3a1f1f; }
+.env-opt.prod.on { background: #3a1f1f; }
 .env-opt .small { margin-left: auto; }
 .summary-line { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; flex-wrap: wrap; }
 .actions-row { margin-top: 10px; }
