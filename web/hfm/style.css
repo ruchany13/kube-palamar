@@ -5,7 +5,6 @@
 .count { background: var(--warn); color: var(--bg); border-radius: var(--r-full); padding: 0 var(--s2); margin-left: var(--s2); font-size: var(--fs-xs); font-weight: 600; }
 .main { padding-bottom: 40px; }
 .layout:has(.drawer:not([hidden])) .grid .opt { display: none; }
-.badge.bad { --c: var(--warn); border-style: dashed; border-color: var(--warn); }
 
 /* releases */
 .grid tr.inactive td { opacity: .5; }

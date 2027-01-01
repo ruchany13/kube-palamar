@@ -221,7 +221,7 @@ function renderProtection() {
   const box = $("#unprotected");
   box.hidden = S.state.prod_confirmation;
   box.replaceChildren();
-  if (!box.hidden) add(box, h("span", {}, T("⚠ Production is not protected.")),
+  if (!box.hidden) add(box, h("span", {}, T("Production is not protected.")),
     h("button", { class: "btn sm", onclick: () => setProtection(true) }, T("Turn protection on")));
 }
 
@@ -295,7 +295,7 @@ function renderPresets() {
     ...p.map((x) => {
       const button = chip(presetKey(x), x.kind === "other" ? M(x.label) : x.label, x.count);
       return x.match ? h("span", { class: "chip-box" }, button,
-        h("button", { class: "chip-edit", title: T`Change the button ${x.label}`, "aria-label": T`Change the button ${x.label}`, onclick: () => editFilter(x) }, "✎")) : button;
+        h("button", { class: "chip-edit", title: T`Change the button ${x.label}`, "aria-label": T`Change the button ${x.label}`, onclick: () => editFilter(x) }, icon("pencil"))) : button;
     }));
 }
 
@@ -456,15 +456,15 @@ function renderDrawer(det) {
   const valueBox = h("div", { class: "box value-box", hidden: true });
   let hideTimer = null;
   const showBtn = h("button", { class: "btn", onclick: async () => {
-    if (!valueBox.hidden) { valueBox.hidden = true; valueBox.textContent = ""; showBtn.textContent = T("👁 Show value"); return; }
+    if (!valueBox.hidden) { valueBox.hidden = true; valueBox.textContent = ""; fill(showBtn, icon("eye"), T("Show value")); return; }
     try {
       const { value } = await api("GET", vpath(`/secrets/${enc(p.name)}/value`));
       valueBox.textContent = value; valueBox.hidden = false; showBtn.textContent = T("Hide");
       clearTimeout(hideTimer);
-      hideTimer = setTimeout(() => { valueBox.hidden = true; valueBox.textContent = ""; showBtn.textContent = T("👁 Show value"); }, VALUE_HIDE_MS);
+      hideTimer = setTimeout(() => { valueBox.hidden = true; valueBox.textContent = ""; fill(showBtn, icon("eye"), T("Show value")); }, VALUE_HIDE_MS);
     } catch (err) { toast(err.message, true); }
-  } }, T("👁 Show value"));
-  const copyBtn = h("button", { class: "btn", onclick: () => copyValue(p.name) }, T("📋 Copy"));
+  } }, icon("eye"), T("Show value"));
+  const copyBtn = h("button", { class: "btn", onclick: () => copyValue(p.name) }, icon("copy"), T("Copy"));
 
   const esoBox = h("div", { id: "eso-box" });
   const esoSection = !S.state.external_secrets ? null : h("section", {},
@@ -475,7 +475,7 @@ function renderDrawer(det) {
   d.replaceChildren();
   add(d,
     h("div", { class: "row" }, h("h3", {}, p.name), h("div", { class: "spacer" }),
-      h("button", { class: "btn ghost", onclick: closeDrawer, title: T("Close") }, "✕")),
+      xButton(T("Close"), closeDrawer)),
     h("div", { class: "row" }, e && scopeBadge(e), stateBadge(p.enabled), p.managed ? h("span", { class: "badge" }, T("managed")) : null),
     h("section", {},
       h("dl", { class: "kv" },
@@ -493,10 +493,10 @@ function renderDrawer(det) {
       e?.kind === "other" ? h("div", { class: "note" }, T("The name does not follow the ESO naming convention; ExternalSecret regexes may not match it.")) : null),
     h("section", {}, h("div", { class: "row" }, showBtn, copyBtn), valueBox),
     h("section", {}, h("div", { class: "row" },
-      h("button", { class: "btn primary", onclick: () => newVersion(p) }, T("✎ New version")),
+      h("button", { class: "btn primary", onclick: () => newVersion(p) }, icon("pencil"), T("New version")),
       h("button", { class: "btn", onclick: () => toggleEnabled(p) }, p.enabled ? T("Disable") : T("Enable")),
       h("div", { class: "spacer" }),
-      h("button", { class: "btn danger", onclick: () => deleteOne(p.name) }, T("🗑 Delete")))),
+      h("button", { class: "btn danger", onclick: () => deleteOne(p.name) }, icon("trash"), T("Delete")))),
     esoSection,
     h("section", {}, h("b", {}, T`Versions (${versions.length})`),
       h("table", { class: "versions" }, versions.map((v, i) => h("tr", {},
@@ -536,7 +536,7 @@ async function showVersion(name, version) {
     add(box, h("h3", {}, T("Version value")), h("div", { class: "mono muted" }, version),
       h("div", { class: "box value-box" }, value),
       h("div", { class: "actions" },
-        h("button", { class: "btn", onclick: () => copyValue(name, version) }, T("📋 Copy")),
+        h("button", { class: "btn", onclick: () => copyValue(name, version) }, icon("copy"), T("Copy")),
         h("button", { class: "btn primary", autofocus: true, onclick: () => close() }, T("Close"))));
     setTimeout(() => close(), VALUE_HIDE_MS);
   });
@@ -650,7 +650,7 @@ async function newSecret() {
     const envCards = new Map();
     const mapHint = h("div", { class: "note small", hidden: true },
       T("To create this secret in every environment of the app at once, map the app's vaults in Settings. "),
-      h("button", { class: "btn sm", type: "button", onclick: () => { close(null); openSettings(); } }, T("⚙ Settings")));
+      h("button", { class: "btn sm", type: "button", onclick: () => { close(null); openSettings(); } }, icon("gear"), T("Settings")));
     const scopeField = h("div", {}, h("label", { class: "f" }, "Scope"), scope, scopeManual);
     const esoFields = h("div", {},
       h("label", { class: "f" }, [T("App-env"), ...(naming?.groups || []).map((g) => g.prefix)].join(" / ")), prefix,
@@ -950,7 +950,7 @@ const CELL = {
   missing: () => h("span", { class: "miss" }, T("✗ missing")),
   error: () => h("span", { class: "muted", title: T("Vault could not be listed") }, "?"),
 };
-const CELL_MD = { ok: "✓", disabled: T("⚠ disabled"), missing: T("❌ missing"), error: "?" };
+const CELL_MD = { ok: "✓", disabled: T("disabled"), missing: T("✗ missing"), error: "?" };
 
 async function openCompare() {
   if (S.settings && !(await leaveSettings())) return;
@@ -962,7 +962,7 @@ async function openCompare() {
     $("#cmp-app").replaceChildren(); $("#cmp-base").replaceChildren(); $("#cmp-summary").replaceChildren();
     $("#cmp-body").replaceChildren(h("div", { class: "note" },
       h("p", {}, T("No apps are set up yet. The comparison needs to know which vault each environment of an app uses.")),
-      h("button", { class: "btn primary", onclick: () => openSettings() }, T("⚙ Open Settings"))));
+      h("button", { class: "btn primary", onclick: () => openSettings() }, icon("gear"), T("Open Settings"))));
     return;
   }
   const lastApp = localStorage.getItem("kvm-cmp-app");
@@ -1288,7 +1288,7 @@ function renderSettings() {
     h("input", { type: "text", class: "env-in wide filter-label", value: f.label || "", placeholder: T("name of the button"), "aria-label": T("Name of the button"),
       oninput: (e) => { f.label = e.target.value; changed(); } }),
     h("label", { class: "check" }, h("input", { type: "checkbox", checked: !f.hidden, onchange: (e) => { f.hidden = !e.target.checked; changed(); } }), T("Show")),
-    h("button", { class: "btn ghost sm", title: T("Remove"), onclick: () => { d.filters = filters.filter((_, k) => k !== i); rerender(); } }, "✕"));
+    xButton(T("Remove"), () => { d.filters = filters.filter((_, k) => k !== i); rerender(); }));
 
   // ---- apps
   const exampleName = (app) => (d.naming?.regex && !d.naming.apps?.[app.app] ? T("as the settings file says")
@@ -1307,9 +1307,9 @@ function renderSettings() {
       h("span", { class: "muted" }, "→"),
       h("input", { type: "text", class: "vault-in", value: env.vault, placeholder: T("Key Vault name"), list: "vault-names",
         oninput: (e) => { env.vault = e.target.value.trim(); changed(); } }),
-      h("button", { class: "btn ghost sm", title: T("Move up"), disabled: ei === 0,
-        onclick: () => { [app.envs[ei - 1], app.envs[ei]] = [app.envs[ei], app.envs[ei - 1]]; rerender(); } }, "↑"),
-      h("button", { class: "btn ghost sm", title: T("Remove environment"), onclick: () => { app.envs.splice(ei, 1); rerender(); } }, "✕"));
+      h("button", { class: "btn ghost sm", title: T("Move up"), "aria-label": T("Move up"), disabled: ei === 0,
+        onclick: () => { [app.envs[ei - 1], app.envs[ei]] = [app.envs[ei], app.envs[ei - 1]]; rerender(); } }, icon("arrow-up")),
+      xButton(T("Remove environment"), () => { app.envs.splice(ei, 1); rerender(); }));
     const line = h("summary");
     const fill = () => line.replaceChildren(h("b", {}, app.app || T("new app")), h("span", { class: "mono muted" }, app.app && exampleName(app)),
       h("span", { class: "muted" }, app.envs.map((e) => e.env).filter(Boolean).join(" · ")));
@@ -1324,7 +1324,7 @@ function renderSettings() {
       st.saved.apps.some((a) => a.app === app.app) ? h("div", { class: "set-row app-names" }, h("span", { class: "muted small" }, T("Names: ")),
         h("button", { class: "link", onclick: () => explainNames(app.app) }, T("Change…"))) : null,
       app.envs.map(envRow),
-      h("button", { class: "btn sm", onclick: () => { app.envs.push({ env: "", vault: "" }); rerender(); } }, T("+ Environment")));
+      h("button", { class: "btn sm", onclick: () => { app.envs.push({ env: "", vault: "" }); rerender(); } }, icon("plus"), T("Add environment")));
   };
 
   view.replaceChildren();
@@ -1332,7 +1332,7 @@ function renderSettings() {
     h("div", { class: "vault-head" },
       h("div", { class: "vault-id" }, h("h2", {}, T("Settings")), h("div", { class: "muted small mono" }, st.file || T("read-only"))),
       h("div", { class: "spacer" }), discard, save,
-      h("button", { class: "btn ghost", onclick: closeSettings }, T("✕ Close"))),
+      h("button", { class: "btn ghost", onclick: closeSettings }, T("Close"))),
     !st.writable ? h("div", { class: "note err" }, T("These settings are read-only here.")) : null,
     legacy,
     vaultOptions(),
@@ -1341,14 +1341,14 @@ function renderSettings() {
     section("set-filters", T("Filter buttons"), T("kvm makes buttons from the beginnings your secret names share. Here you can rename or hide them, and add your own by the text the names start with."),
       toggle("show_filters", T("Show filter buttons")),
       on("show_filters") ? [filters.map(filterRow),
-        h("button", { class: "btn sm", onclick: () => { d.filters = [...filters, { match: "", label: "" }]; rerender(); } }, T("+ Filter"))] : null),
+        h("button", { class: "btn sm", onclick: () => { d.filters = [...filters, { match: "", label: "" }]; rerender(); } }, icon("plus"), T("Add filter"))] : null),
     section("set-layout", T("Apps and environments"), T("For secret names such as shop-test--api--Key. kvm then sorts them by app, environment and service, and compares environments."),
       toggle("use_naming", T("Show apps and environments")),
       on("use_naming") ? [
         h("h4", {}, T("Which vault does each environment use?")),
         d.apps.map(appCard),
         h("button", { class: "btn", onclick: () => { const app = { app: "", envs: ["test", "prod"].map((env) => ({ env, vault: usualVault(env) })) };
-          d.apps.push(app); openApps.add(app); rerender(); } }, T("+ App")),
+          d.apps.push(app); openApps.add(app); rerender(); } }, icon("plus"), T("Add app")),
         d.naming?.regex || d.naming?.shared_scope ? h("p", { class: "muted small custom-naming" }, T("Your settings file describes your own way of naming secrets (naming:). kvm uses it.")) : null] : null),
     section("set-kubernetes", "Kubernetes", T("If your cluster reads secrets from Key Vault (External Secrets Operator), kvm can find where a secret is used and sync it. It goes to a cluster only when you press the button."),
       toggle("external_secrets", T("Show Find in cluster"))),

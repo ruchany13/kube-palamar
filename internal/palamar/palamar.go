@@ -31,7 +31,6 @@ const APIHeader = "X-Palamar"
 type Tool struct {
 	Name  string // path segment: hfm, kvm, pgp
 	Title string
-	Icon  string
 	About string // one line for the portal and the setup page
 	Needs []Need // the command-line tools it runs, checked on the setup page
 	For   string // who an optional tool is for, shown on the setup page
@@ -197,7 +196,6 @@ func (s *Server) on(m *mount, cfg shared.Config) bool {
 type ToolHealth struct {
 	Name  string `json:"name"`
 	Title string `json:"title"`
-	Icon  string `json:"icon"`
 	About string `json:"about,omitempty"`
 	State string `json:"state"`
 	Error string `json:"error,omitempty"`
@@ -212,7 +210,7 @@ func (s *Server) health() []ToolHealth {
 			continue
 		}
 		state, err, _ := m.get()
-		out = append(out, ToolHealth{Name: m.Name, Title: m.Title, Icon: m.Icon, About: m.About, State: state, Error: err})
+		out = append(out, ToolHealth{Name: m.Name, Title: m.Title, About: m.About, State: state, Error: err})
 	}
 	return out
 }
@@ -221,7 +219,6 @@ func (s *Server) health() []ToolHealth {
 type ToolInfo struct {
 	Name  string  `json:"name"`
 	Title string  `json:"title"`
-	Icon  string  `json:"icon"`
 	About string  `json:"about,omitempty"`
 	For   string  `json:"for,omitempty"`
 	On    bool    `json:"on"`
@@ -238,7 +235,7 @@ func (s *Server) toolList() []ToolInfo {
 	out := []ToolInfo{}
 	cfg := s.config()
 	for _, m := range s.mounts {
-		ti := ToolInfo{Name: m.Name, Title: m.Title, Icon: m.Icon, About: m.About, For: m.For, On: m.on(cfg), Needs: []Check{}}
+		ti := ToolInfo{Name: m.Name, Title: m.Title, About: m.About, For: m.For, On: m.on(cfg), Needs: []Check{}}
 		for _, n := range m.Needs {
 			path, _ := exec.LookPath(n.Cmd)
 			ti.Needs = append(ti.Needs, Check{Need: n, Path: path})
@@ -330,7 +327,7 @@ func (s *Server) notReady(w http.ResponseWriter, r *http.Request, m *mount, stat
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	title := html.EscapeString(m.Icon + " " + m.Title)
+	title := html.EscapeString(m.Title)
 	var b strings.Builder
 	b.WriteString(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>` + html.EscapeString(m.Title) + `</title>`)
 	b.WriteString(`<link rel="stylesheet" href="/_palamar/kit/base.css"><link rel="stylesheet" href="/_palamar/static/style.css">`)
@@ -339,10 +336,10 @@ func (s *Server) notReady(w http.ResponseWriter, r *http.Request, m *mount, stat
 	}
 	b.WriteString(barTags + `</head><body><main class="portal"><h1>` + title + `</h1>`)
 	// Like the pages of the tools: the texts are English here and i18n.js translates them.
-	const end = `</main><script src="/_palamar/kit/tr.js"></script><script src="/_palamar/static/tr.js"></script><script src="/_palamar/kit/i18n.js"></script></body></html>`
+	const end = `</main><script src="/_palamar/kit/tr.js"></script><script src="/_palamar/static/tr.js"></script><script src="/_palamar/kit/i18n.js"></script><script src="/_palamar/kit/ui.js"></script></body></html>`
 	switch state {
 	case "off":
-		b.WriteString(`<p>It is turned off. Turn it on under Tools on the <a href="/#settings">⚙ Shared settings</a> page.</p>`)
+		b.WriteString(`<p>It is turned off. Turn it on under Tools on the <a href="/#settings">Shared settings</a> page.</p>`)
 		b.WriteString(end)
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte(b.String()))
@@ -351,7 +348,7 @@ func (s *Server) notReady(w http.ResponseWriter, r *http.Request, m *mount, stat
 		fmt.Fprintf(&b, `<p class="muted">Starting… (%ds). This page reloads by itself.</p>`, int(time.Since(m.since).Seconds()))
 	default:
 		b.WriteString(`<p>It could not start:</p><pre class="box err-text">` + html.EscapeString(msg) + `</pre>`)
-		b.WriteString(`<p class="muted">Fix the settings (<a href="/#settings">⚙ Settings</a>) or the tool's own file, then press Retry on the <a href="/">portal</a>.</p>`)
+		b.WriteString(`<p class="muted">Fix the settings (<a href="/#settings">Settings</a>) or the tool's own file, then press Retry on the <a href="/">portal</a>.</p>`)
 	}
 	b.WriteString(end)
 	w.WriteHeader(http.StatusServiceUnavailable)

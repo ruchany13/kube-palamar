@@ -9,7 +9,7 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">Helmfile Manager</div>
+    <div class="brand" data-icon="hfm">Helmfile Manager</div>
     <nav class="tabs" id="views">
       <button class="tab active" data-view="releases">Releases</button>
       <button class="tab" data-view="updates">Updates</button>
@@ -18,7 +18,7 @@
     <div class="spacer"></div>
     <span class="muted mono file" id="file"></span>
     <button class="btn sm" id="env-open">Environments</button>
-    <button class="btn sm" id="reload" title="Reload Helmfile (helmfile build) and rescan clusters">Reload</button>
+    <button class="btn sm" id="reload" data-icon="sync" title="Reload Helmfile (helmfile build) and rescan clusters">Reload</button>
   </header>
 
   <div class="unprotected" id="unprotected" role="alert" hidden></div>

@@ -4,7 +4,6 @@ body { overflow: auto; }
 .portal h1 { font-size: var(--fs-2xl); margin: 0 0 var(--s2); }
 .portal h2 { font-size: var(--fs-lg); margin: var(--s6) 0 var(--s3); }
 .portal a:not(.card, .btn) { color: var(--accent); }
-.portal .btn { text-decoration: none; color: var(--text); }
 .head { display: flex; align-items: center; gap: var(--s3); }
 .mt { margin-top: var(--s3); }
 input.wide { width: 520px; }

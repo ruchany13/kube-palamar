@@ -54,7 +54,7 @@ func New(o Options) (*palamar.Server, error) {
 	}
 	store := shared.NewStore(filepath.Join(o.Dir, "palamar.yaml"))
 	tools := []palamar.Tool{
-		{Name: "hfm", Title: "Helmfile Manager", Icon: "⎈", About: "Demo helmfile and clusters.",
+		{Name: "hfm", Title: "Helmfile Manager", About: "Demo helmfile and clusters.",
 			Build: func(hosts []string) (http.Handler, error) {
 				state := hfm.NewState(helmfile, cli)
 				// The demo's own files, never this computer's hfm.yaml.
@@ -64,13 +64,13 @@ func New(o Options) (*palamar.Server, error) {
 				}
 				return hfm.NewServer(state, cli, hfm.Options{Hosts: hosts, Registry: cli}), nil
 			}},
-		{Name: "kvm", Title: "KV Manager", Icon: "🔐", About: "Demo Key Vaults.",
+		{Name: "kvm", Title: "KV Manager", About: "Demo Key Vaults.",
 			Build: func(hosts []string) (http.Handler, error) {
 				src := kvm.NewSource(filepath.Join(o.Dir, "kvm.yaml"), store)
 				kube := kubectl{kvm.NewKubectl(cli, func() map[string]string { return src.Get().KubeContexts })}
 				return kvm.NewServer(vaults, kube, src.Get, hosts, src), nil
 			}},
-		{Name: "bgm", Title: "Budget Manager", Icon: "💰", About: "Demo resources and costs.",
+		{Name: "bgm", Title: "Budget Manager", About: "Demo resources and costs.",
 			Build: func(hosts []string) (http.Handler, error) {
 				kube := &bgm.Kube{Runner: cli, Contexts: func() []string { return bgm.Contexts(store) }}
 				return bgm.NewServer(bgm.NewService(costs, kube, ""), hosts), nil

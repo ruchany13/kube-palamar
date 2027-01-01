@@ -56,7 +56,7 @@ test("PostgreSQL opens into servers with their usage", async ({ page }) => {
   await expect(page.locator("#page-title")).toHaveText("PostgreSQL");
   await expect(page.locator("#search")).toHaveValue("psql");
   await expect(item).toBeHidden();
-  await page.getByRole("button", { name: "← All resources" }).click();
+  await page.getByRole("button", { name: "All resources" }).click();
   await expect(page.locator("#title")).toBeVisible();
   await expect(page.locator("#search")).toHaveValue("");
 });
@@ -68,7 +68,7 @@ test("PVCs show their claim, and a cluster what it is made of", async ({ page })
   await expect(rows(page).filter({ hasText: "data-kafka-0" })).not.toContainText("Bound");
   await expect(rows(page).filter({ hasText: "reports" })).toContainText("shop-test");
   await expect(rows(page).filter({ hasText: "reports" })).toContainText("aks-demo-test");
-  await page.getByRole("button", { name: "← All resources" }).click();
+  await page.getByRole("button", { name: "All resources" }).click();
   await rows(page).getByRole("link", { name: "AKS" }).click();
   await rows(page).filter({ hasText: "aks-demo-test" }).click();
   const item = page.locator("#item");
@@ -105,7 +105,7 @@ test("reservations show what they cover, and a warning when the login may not re
   await expect(row).toContainText("61%");
   await expect(page.locator("#kind-notes")).toContainText("may be used by another one");
   await expect(page.locator("#kind-notes")).not.toContainText("Reservations Reader");
-  await page.getByRole("button", { name: "← All resources" }).click();
+  await page.getByRole("button", { name: "All resources" }).click();
   await expect(page.locator("#kind-notes")).toBeEmpty();
 
   await open(page, "demo-prod");
@@ -128,7 +128,7 @@ test("subscriptions are shown together and one by one", async ({ page }) => {
   await expect(rows(page).filter({ hasText: "PostgreSQL" }).locator("td").nth(1)).toHaveText("3");
   await rows(page).getByRole("link", { name: "PostgreSQL" }).click();
   await expect(rows(page).filter({ hasText: "psql-demo-prod" })).toContainText("demo-prod ·");
-  await page.getByRole("button", { name: "← All resources" }).click();
+  await page.getByRole("button", { name: "All resources" }).click();
 
   // What was picked is still there after a reload.
   await page.reload();
@@ -167,7 +167,7 @@ test("the report says what was spent and what changed", async ({ page }) => {
   await page.getByRole("button", { name: "1 month" }).click();
   await expect(report).toContainText("The largest costs of", { timeout: 15_000 });
   await expect(report).not.toContainText("The last 6 months");
-  await page.getByRole("button", { name: "← All resources" }).click();
+  await page.getByRole("button", { name: "All resources" }).click();
   await expect(report).toBeHidden();
   await expect(page.locator("#title")).toBeVisible();
 });
@@ -177,7 +177,7 @@ test("after the report every page has its own numbers", async ({ page }) => {
   await page.getByRole("button", { name: "Report" }).click();
   await expect(page.locator("#report-body .tiles")).toContainText("5,506", { timeout: 15_000 });
   await expect(page.locator("#tiles")).toHaveCount(1); // no second one in the report
-  await page.getByRole("button", { name: "← All resources" }).click();
+  await page.getByRole("button", { name: "All resources" }).click();
   await rows(page).getByRole("link", { name: "AKS" }).click();
   await rows(page).filter({ hasText: "aks-demo-test" }).click();
   await expect(page.locator("#page-title")).toHaveText("aks-demo-test");

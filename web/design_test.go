@@ -120,6 +120,40 @@ func TestScriptsHaveNoColors(t *testing.T) {
 	}
 }
 
+// Symbols that a system may draw as colored emoji, or not at all. The arrows, ✓ and ✗ of a sentence are fine.
+var symbol = regexp.MustCompile(`[⚙⚠⏳⤓⎈☆★✎✏✔✕✖❌↻⇄←\x{FE0F}\x{1F000}-\x{1FAFF}]|"\+ [\p{L} ]+"\)|>\+ `)
+
+func TestIconsComeFromTheKit(t *testing.T) {
+	ui := read(t, "kit/ui.js")
+	_, list, _ := strings.Cut(ui, "const ICONS = {")
+	list, _, _ = strings.Cut(list, "};")
+	all := strings.Replace(ui, list, "", 1)
+	for _, tool := range tools {
+		for _, name := range []string{"index.html", "app.js", "tr.js"} {
+			page := read(t, tool+"/"+name)
+			all += page
+			for i, line := range strings.Split(page, "\n") {
+				if m := symbol.FindString(line); m != "" && !strings.Contains(line, "__manual") && !strings.Contains(line, `"+ new scope…"`) {
+					t.Errorf("%s/%s:%d: %q: use icon() or data-icon (see DESIGN.md)", tool, name, i+1, m)
+				}
+			}
+		}
+	}
+	all += read(t, "palamar/bar.js")
+	icons := map[string]bool{"hfm": true, "kvm": true, "pgp": true, "bgm": true}
+	for _, m := range regexp.MustCompile(`(?m)^  "?([\w-]+)"?: "M`).FindAllStringSubmatch(list, -1) {
+		icons[m[1]] = true
+		if !strings.Contains(all, `"`+m[1]+`"`) {
+			t.Errorf("kit/ui.js: no page uses the icon %q", m[1])
+		}
+	}
+	for _, m := range regexp.MustCompile(`(?:\bicon\(|data-icon=)"([\w-]+)"`).FindAllStringSubmatch(all, -1) {
+		if !icons[m[1]] {
+			t.Errorf("kit/ui.js has no icon %q", m[1])
+		}
+	}
+}
+
 func TestTextCanBeRead(t *testing.T) {
 	vars, _ := values(t)
 	for _, p := range textPairs {

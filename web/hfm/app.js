@@ -144,7 +144,7 @@ function renderProtection() {
   const box = $("unprotected");
   box.hidden = S.state.prod_confirmation;
   box.replaceChildren(...(box.hidden ? [] : [
-    h("span", {}, T("⚠ Production is not protected.")),
+    h("span", {}, T("Production is not protected.")),
     h("button", { class: "btn sm", onclick: () => setProtection(true) }, T("Turn protection on"))]));
 }
 
@@ -179,7 +179,7 @@ function renderEnvFailures() {
   const failed = S.state.failed_envs || [];
   box.hidden = !failed.length;
   box.replaceChildren(...(failed.length ? [
-    h("div", {}, h("strong", { class: "warn-text" }, T`⚠ ${failed.length} environment(s) cannot be used and are hidden: `),
+    h("div", {}, h("strong", { class: "warn-text" }, T`${failed.length} environment(s) cannot be used and are hidden: `),
       failed.map((f) => f.name).join(", "), h("span", { class: "muted" }, T(". Fix the Helmfile, then press Reload."))),
     ...failed.map((f) => h("details", { open: !!f.no_context }, h("summary", {}, f.no_context ? T`${f.name}: kube context not found` : `helmfile -e ${f.name} build`),
       h("pre", { class: "mono small" }, M(f.error)))),
@@ -188,18 +188,18 @@ function renderEnvFailures() {
 
 // ---- cluster status (helm list) ---------------------------------------------
 const LIVE = {
-  ok: [T("in sync"), "ok", "✓"], unknown: [T("installed"), "ok", "✓"], drift: [T("out of sync"), "warn", "⚠"],
-  missing: [T("missing on cluster"), "err", "✗"], failed: [T("helm failed"), "err", "✗"], unreachable: [T("unreachable"), "err", "?"],
-  error: [T("status error"), "err", "?"],
-  pending: [T("not scanned"), "", "…"],
+  ok: [T("in sync"), "ok", "check"], unknown: [T("installed"), "ok", "check"], drift: [T("out of sync"), "warn", "alert"],
+  missing: [T("missing on cluster"), "err", "x-circle"], failed: [T("helm failed"), "err", "x-circle"], unreachable: [T("unreachable"), "err", "circle-slash"],
+  error: [T("status error"), "err", "x-circle"],
+  pending: [T("not scanned"), ""],
 };
 const OUT_OF_SYNC = new Set(["drift", "missing", "failed"]);
 const liveOf = (index) => S.live.definitions[index];
 const liveInst = (index, id) => liveOf(index)?.installations.find((x) => x.id === id);
 const isVersionStale = (index) => (liveOf(index)?.installations || []).some((i) => OUT_OF_SYNC.has(i.state));
 function liveBadge(state, text) {
-  const [label, cls, icon] = LIVE[state] || [state, "", ""];
-  return badge(`${icon} ${text || label}`, cls);
+  const [label, cls, sign] = LIVE[state] || [state, ""];
+  return badge([sign && icon(sign), text || label], cls + " with-icon");
 }
 
 function instLine(i) {
@@ -225,8 +225,8 @@ function versionStaleTargets(index) {
 // ---- Releases sync state: latest `helmfile diff` result per installation ------
 // Rescan runs `helmfile diff` for every active env target; manual diffs and applies update it too.
 const SYNC = {
-  changes: [T("out of sync"), "warn", "⚠"], no_changes: [T("in sync"), "ok", "✓"], applied: ["applied", "ok", "✓"],
-  error: [T("diff error"), "err", "✗"], scanning: [T("diffing…"), "", "…"], none: [T("not diffed"), "", "—"],
+  changes: [T("out of sync"), "warn", "alert"], no_changes: [T("in sync"), "ok", "check"], applied: ["applied", "ok", "check"],
+  error: [T("diff error"), "err", "x-circle"], scanning: [T("diffing…"), ""], none: [T("not diffed"), ""],
 };
 const SYNC_ORDER = ["error", "changes", "scanning", "none", "applied", "no_changes"];
 const syncInst = (id) => S.live.sync?.[id];
@@ -241,8 +241,8 @@ function defSync(d) {
 }
 const isOutOfSync = (index) => S.state.definitions[index].installations.some((i) => syncInst(i.id)?.status === "changes");
 function syncBadge(state) {
-  const [label, cls, icon] = SYNC[state] || [state, "", ""];
-  return badge(`${icon} ${label}`, cls);
+  const [label, cls, sign] = SYNC[state] || [state, ""];
+  return badge([sign && icon(sign), label], cls + " with-icon");
 }
 function syncLine(i) {
   const sy = syncInst(i.id);
@@ -342,11 +342,12 @@ function statusCell(d) {
 function envStateChip(d, env) {
   const t = d.targets[env];
   const sy = t && syncInst(t.installation_id);
-  // Bad only when this env's own diff showed changes / failed (not just another env of the same installation).
-  const bad = sy && ["changes", "error"].includes(sy.status) && sy.envs.includes(env);
+  // The color says test or production, the icon what this env's own diff showed (not that of another env of the same installation).
+  const [label, , sign] = (sy && ["changes", "error"].includes(sy.status) && sy.envs.includes(env) && SYNC[sy.status])
+    || (t && liveInst(d.index, t.installation_id)?.state === "unreachable" && LIVE.unreachable) || [];
   const inst = t && d.installations.find((i) => i.id === t.installation_id);
-  return h("span", { class: `badge ${envInfo(env).prod ? "prod" : "test"}${bad ? " bad" : ""}`, title: inst ? syncLine(inst) : env },
-    env, bad ? ` ${SYNC[sy.status][2]}` : "");
+  return h("span", { class: `badge ${envInfo(env).prod ? "prod" : "test"} with-icon`, title: inst ? syncLine(inst) : env },
+    env, sign && icon(sign, label));
 }
 
 function renderReleases() {
@@ -400,7 +401,7 @@ function renderActionPanel() {
               onchange: (ev) => { ev.target.checked ? S.envs.add(e.name) : S.envs.delete(e.name); renderActionPanel(); } }),
             h("span", { class: "mono" }, e.name),
             e.prod && !isProd ? prodBadge() : null,
-            stale.has(e.name) ? h("span", { class: "warn-text", title: T("Has out-of-sync installations") }, "⚠") : null,
+            stale.has(e.name) ? h("span", { class: "warn-text", title: T("Has out-of-sync installations") }, icon("alert", T("Has out-of-sync installations"))) : null,
             defs.length > 1 ? h("span", { class: "muted small" }, `${n}/${defs.length}`) : null);
         }));
     })),
@@ -442,7 +443,7 @@ function renderDrawer() {
   const values = firstEnv ? d.targets[firstEnv].values : [];
   dr.replaceChildren(...[
     h("div", { class: "row" }, h("h3", {}, d.label), h("div", { class: "spacer" }),
-      h("button", { class: "btn ghost sm", title: T("Close"), onclick: () => { S.open = null; renderReleases(); renderDrawer(); } }, "✕")),
+      xButton(T("Close"), () => { S.open = null; renderReleases(); renderDrawer(); })),
     d.comment ? h("div", { class: "muted" }, d.comment) : null,
     h("div", { class: "summary-line" },
       d.active ? syncBadge(defSync(d)) : badge(T("not installed")),

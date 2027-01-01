@@ -60,6 +60,34 @@ contrast of 4.5.
 Look here first. When nothing fits, add the part to `web/kit/base.css` and to this table, so the next page has it too.
 A tool's `style.css` is only for its layout.
 
+## Icons
+
+Icons come from one set, GitHub's Octicons (MIT), in one color and ordinary: no emoji, no decoration. They are in `ui.js`;
+`icon("gear")` in a script, `data-icon="gear"` in a page's HTML.
+
+| Icon | Stands for |
+|---|---|
+| `gear` | settings |
+| `sync` | read again, try again |
+| `plus` | add, new |
+| `pencil` | change |
+| `trash` | delete |
+| `copy`, `download` | copy, save as a file |
+| `eye` | show a secret value |
+| `git-compare` | compare |
+| `arrow-left`, `arrow-up` | back, move up |
+| `x` | close or take out, without a text: `xButton()` |
+| `check`, `alert`, `x-circle`, `circle-slash` | a state: fine, changed, failed, cannot be reached |
+| `key` in a badge | values that were generated |
+| `icon("hfm")`, `kvm`, `pgp`, `bgm` | the tools, in the bar, on their card and in their heading |
+
+- The word comes first. An action that is not in the list has no icon; the same action always has the same one.
+- An icon stands before the text, 6px away (`--s2`), is 1.1em big, just above the text, and has its color and its middle line.
+- The text is not repeated for a screen reader. An icon that stands alone has a label: `icon("alert", T("out of sync"))`, and
+  an icon-only button has an `aria-label`.
+- The environments in hfm's list: the color says test or production, the icon after the name what the diff found.
+- No symbols in the texts, so that a translation is only words. Arrows, ✓ and ✗ may stay inside a sentence.
+
 ## Keyboard and small screens
 
 - Everything that can be clicked can be reached with Tab and shows the focus ring. `h()` does it for rows with an
