@@ -17,19 +17,8 @@ input.wide { width: 520px; }
 .needs .ok { color: var(--ok-text); } .needs .bad { color: var(--danger); }
 .choice { display: flex; gap: var(--s3); margin: var(--s2) 0; cursor: pointer; }
 .choice.dis { opacity: .55; cursor: default; }
-.product { margin: var(--s3) 0; }
-.product .row:first-child { margin-bottom: var(--s3); }
-.product .grid tr { cursor: default; }
-.product .grid tbody tr:hover { background: none; }
-.product .grid td { border: 0; padding: var(--s1) var(--s2); }
-.product .grid td input:not([type=checkbox]) { width: 100%; }
 .portal .actions { position: sticky; bottom: 0; justify-content: flex-start; background: var(--bg); padding: var(--s3) 0; }
-.fields { max-width: 640px; display: grid; gap: var(--s5); }
-.fields section { display: grid; gap: var(--s4); }
-.fields :is(h3, p) { margin: 0; }
-.field input[type=number] { width: 110px; }
 @media (max-width: 760px) {
   .portal { padding: var(--s5); }
-  .product { overflow-x: auto; }
   input.wide { width: 100%; }
 }

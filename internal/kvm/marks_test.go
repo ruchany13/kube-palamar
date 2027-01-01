@@ -1,13 +1,16 @@
 package kvm
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/ruchany13/kube-palamar/internal/core/server"
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
+	"github.com/ruchany13/kube-palamar/internal/pgp"
 )
 
 // files is kvm on real settings files; body is the shared file, "" for none.
@@ -87,23 +90,149 @@ keyvault: {prod_vaults: [kv-listed-a], non_prod_vaults: [kv-listed-b, kv-shop-03
 		eq(t, got, want, vault)
 		eq(t, prod, want.State != markTest, vault)
 	}
-	// The flag in palamar.yaml is pgp's too: kvm says where to change it.
-	if r := c.req("PUT", "/api/vault-marks", map[string]any{"vaults": map[string]string{"kv-shop-02": "test"}}, hd); r.code != 409 || !strings.Contains(string(r.body), "shop/live") {
-		t.Errorf("%d %s", r.code, r.body)
+	// Giving the environment another vault keeps it production, even a test one.
+	for _, vault := range []string{"kv-shop-new", "kv-listed-b"} {
+		cfg := src.Get()
+		cfg.Apps[0].Envs[1].Vault = vault
+		_, sha, _ := src.Raw()
+		if err := src.Save(cfg, sha); err != nil {
+			t.Fatal(err)
+		}
+		eq(t, src.Get().mark(vault), Mark{State: markProd, Env: "shop/live"}, "moved")
 	}
-	cfg := src.Get()
-	cfg.ProdVaults, cfg.NonProdVaults = nil, []string{"kv-shop-02"}
-	_, sha, _ := src.Raw()
-	if err := src.Save(cfg, sha); err == nil {
-		t.Error("nor through the Settings page")
+	// One answer does not touch the others: kv-shop-03 is listed as both, and stays production.
+	eq(t, c.req("PUT", "/api/vault-marks", map[string]any{"vaults": map[string]string{"kv-what-01": "test"}}, hd).code, 200, "another vault")
+	eq(t, src.Get().mark("kv-shop-03").State, markProd, "still production")
+}
+
+// The production flag of an environment in palamar.yaml is taken off in kvm. When pgp goes by it too, the vault's
+// name has to be typed, and the server checks that.
+func TestProductionEnvironmentBecomesTest(t *testing.T) {
+	const pg = "pgp: {servers: {s1: {admin_host: pg.example.internal, app_host: pg.example.internal, app_port: 5432}}}\n"
+	const product = `products:
+  shop:
+    environments:
+      live: {vault: kv-a-01, prod: true, namespace: shop, kube_context: c1%s}
+      twin: {vault: kv-a-01, prod: true}
+      other: {vault: kv-b-01, prod: true}%s
+`
+	const services = "\n    pgp: {services: [{role: orders}]}"
+	for _, x := range []struct {
+		name, body string
+		asks       bool
+	}{
+		{"no pgp", fmt.Sprintf(product, "", ""), false},
+		{"a server", fmt.Sprintf(product, ", postgres: s1", "") + pg, true},
+		{"a service", fmt.Sprintf(product, "", services), true},
+		{"pgp is off", "tools: [hfm, kvm]\n" + fmt.Sprintf(product, ", postgres: s1", services) + pg, false},
+		{"pgp is on", "tools: [kvm, pgp]\n" + fmt.Sprintf(product, ", postgres: s1", "") + pg, true},
+	} {
+		for _, page := range []bool{false, true} { // the button next to the vault, and the Settings page
+			c, src := files(t, x.body, newFake("a"), nil)
+			send := func(headers map[string]string) int {
+				if !page {
+					return c.req("PUT", "/api/vault-marks", map[string]any{"vaults": map[string]string{"kv-a-01": "test"}}, headers).code
+				}
+				_, sha, _ := src.Raw()
+				cfg := toSettingsJSON(src.Get())
+				cfg.ProdVaults, cfg.NonProdVaults = []string{"kv-b-01"}, []string{"kv-a-01"}
+				return c.req("PUT", "/api/settings", map[string]any{"sha": sha, "config": cfg}, headers).code
+			}
+			before, _, _ := src.Raw()
+			if x.asks {
+				for _, typed := range []string{"", "yes", "kv-b-01"} {
+					eq(t, send(with(map[string]string{"X-KVM-Confirm": typed})), 428, x.name+": not confirmed")
+				}
+				after, _, _ := src.Raw()
+				eq(t, string(after), string(before), x.name+": nothing written")
+				eq(t, src.Get().mark("kv-a-01").State, markProd, x.name+": still production")
+				eq(t, send(with(map[string]string{"X-KVM-Confirm": "kv-a-01"})), 200, x.name+": confirmed")
+			} else {
+				eq(t, send(hd), 200, x.name)
+			}
+			eq(t, src.Get().mark("kv-a-01"), Mark{State: markTest}, x.name)
+			eq(t, src.Get().mark("kv-b-01").State, markProd, x.name+": the other vault")
+			sc, _ := src.Shared.Get()
+			live, _ := sc.Products[0].Envs.Find("live")
+			if live.Prod || live.Namespace != "shop" || live.KubeContext != "c1" || (live.Postgres == "") == strings.Contains(x.body, "postgres: s1") {
+				t.Errorf("%s: %+v", x.name, live)
+			}
+		}
 	}
-	// Giving the environment another vault keeps it production.
-	cfg = src.Get()
-	cfg.Apps[0].Envs[1].Vault = "kv-shop-new"
-	if err := src.Save(cfg, sha); err != nil {
-		t.Fatal(err)
+}
+
+// Test and then Prod again is a complete undo: pgp counts the environments as production as before, also when it was off
+// meanwhile. An environment that shares the vault becomes production too, one with another vault does not.
+func TestProductionAgainUndoesTest(t *testing.T) {
+	const body = `products:
+  shop:
+    environments:
+      live: {vault: kv-a-01, prod: true, postgres: s1, namespace: shop}
+      other: {vault: kv-b-01}
+      later: {namespace: shop}
+  crm:
+    environments:
+      demo: {vault: kv-a-01, postgres: s1}
+keyvault: {prod_vaults: [kv-alone-01], non_prod_vaults: [kv-b-01]}
+pgp: {servers: {s1: {admin_host: pg.example.internal, app_host: pg.example.internal, app_port: 5432}}}
+`
+	for _, tools := range []string{"tools: [kvm, pgp]\n", "tools: [hfm, kvm]\n"} {
+		for _, page := range []bool{false, true} { // the button next to the vault, and the Settings page
+			c, src := files(t, tools+body, newFake("a"), nil)
+			name := fmt.Sprintf("%spage %v", tools, page)
+			pgpProd := func() string { // what pgp asks about, once it is on
+				t.Helper()
+				sc, _ := src.Shared.Get()
+				inv, err := pgp.Resolve(sc.PGPView(), "", true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var out []string
+				for _, p := range inv.Products {
+					for _, e := range p.Envs {
+						if e.Prod {
+							out = append(out, p.Name+"/"+e.Name)
+						}
+					}
+				}
+				return strings.Join(out, " ")
+			}
+			set := func(vault, m string) {
+				t.Helper()
+				headers := with(map[string]string{"X-KVM-Confirm": vault})
+				if !page {
+					r := c.req("PUT", "/api/vault-marks", map[string]any{"vaults": map[string]string{vault: m}}, headers)
+					eq(t, r.code, 200, name+string(r.body))
+					return
+				}
+				_, sha, _ := src.Raw()
+				cfg := toSettingsJSON(src.Get())
+				is := func(v string) bool { return v == vault }
+				cfg.ProdVaults, cfg.NonProdVaults = slices.DeleteFunc(cfg.ProdVaults, is), slices.DeleteFunc(cfg.NonProdVaults, is)
+				if m == markTest {
+					cfg.NonProdVaults = append(cfg.NonProdVaults, vault)
+				} else {
+					cfg.ProdVaults = append(cfg.ProdVaults, vault)
+				}
+				eq(t, c.req("PUT", "/api/settings", map[string]any{"sha": sha, "config": cfg}, headers).code, 200, name)
+			}
+
+			set("kv-alone-01", "prod") // nothing changes, so no other flag does
+			eq(t, pgpProd(), "shop/live", name+": before")
+			set("kv-a-01", "test")
+			eq(t, pgpProd(), "", name+": test")
+			set("kv-a-01", "prod")
+			eq(t, pgpProd(), "shop/live crm/demo", name+": production again")
+			eq(t, src.Get().mark("kv-a-01").State, markProd, name)
+			eq(t, src.Get().mark("kv-b-01").State, markTest, name+": the other vault")
+			sc, _ := src.Shared.Get()
+			eq(t, sc.Keyvault.ProdVaults, []string{"kv-alone-01"}, name+": only what no environment says")
+			set("kv-alone-01", "test")
+			set("kv-alone-01", "prod")
+			sc, _ = src.Shared.Get()
+			eq(t, sc.Keyvault.ProdVaults, []string{"kv-alone-01"}, name+": a vault of no environment")
+		}
 	}
-	eq(t, src.Get().mark("kv-shop-new"), Mark{State: markProd, Env: "shop/live"}, "moved")
 }
 
 func TestSuggestions(t *testing.T) {

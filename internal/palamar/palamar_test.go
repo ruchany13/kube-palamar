@@ -139,7 +139,7 @@ func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 func TestToolThatFailsOrIsLoading(t *testing.T) {
 	e := newEnv(t)
 	w := e.do("GET", "/bbb/", "", nil)
-	if w.Code != 503 || !strings.Contains(w.Body.String(), "no Helmfile found") || !strings.Contains(w.Body.String(), "Settings") {
+	if w.Code != 503 || !strings.Contains(w.Body.String(), "no Helmfile found") || !strings.Contains(w.Body.String(), "Retry") {
 		t.Fatalf("error page: %d %s", w.Code, w.Body)
 	}
 	if w := e.do("GET", "/bbb/api/state", "", nil); w.Code != 503 || !strings.Contains(w.Body.String(), "could not start") {
@@ -221,11 +221,11 @@ func TestSettingsCreateAndEdit(t *testing.T) {
 	if st.Exists || st.SHA != "" || st.LegacyExists {
 		t.Fatalf("fresh: %+v", st)
 	}
-	seed := decode[struct{ Config shared.Config }](t, e.do("GET", "/_palamar/api/settings/seed", "", api))
-	if len(seed.Config.Products) != 1 || seed.Config.Helmfile.File != "~/infra/helmfile.yaml" {
-		t.Fatalf("seed: %+v", seed.Config)
+	seed := decode[struct{ Seed shared.Config }](t, e.do("GET", "/_palamar/api/setup", "", api)).Seed
+	if len(seed.Products) != 1 || seed.Helmfile.File != "~/infra/helmfile.yaml" {
+		t.Fatalf("seed: %+v", seed)
 	}
-	body, _ := json.Marshal(map[string]any{"sha": "", "config": seed.Config})
+	body, _ := json.Marshal(map[string]any{"sha": "", "config": seed})
 	st = decode[settingsResp](t, e.do("PUT", "/_palamar/api/settings", string(body), api))
 	if !st.Exists || st.SHA == "" || !e.store.Active() {
 		t.Fatalf("created: %+v", st)

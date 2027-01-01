@@ -1,5 +1,5 @@
 # palamar shared settings: copy to ~/.config/palamar/palamar.yaml (or $PALAMAR_CONFIG).
-# palamar's setup page (on the first run) or its ⚙ Shared settings page can create this file from your kvm.yaml, pgp.yaml and hfm.yaml, or from
+# palamar's setup page can create this file from your kvm.yaml, pgp.yaml and hfm.yaml, or from
 # the earlier ~/.config/ops/config.yaml. Once it exists, hfm, kvm and pgp read it (also when they run on
 # their own) and their Settings pages edit their part of it. Edits apply without a restart.
 # Never put secret values here: only names and addresses.

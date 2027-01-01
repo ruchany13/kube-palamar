@@ -38,7 +38,8 @@ contrast of 4.5.
 | The one thing to do next | `btn primary`, one per area |
 | Any other action | `btn`; `btn sm` in a row or a card; `btn ghost` for closing and clearing |
 | Deleting | `btn danger`; the last step of a change to production is `btn primary danger-fill` |
-| A small action inside a text | `link` |
+| Anything that does something, also inside a text | `btn sm`, never underlined blue text |
+| Going somewhere: a guide, a page, the details of a name in a table | `link` or a plain `<a>` |
 | Switching the view | `tabs` with `tab`, `active` on the open one |
 | Picking one of a few values | `seg`; Test or Prod is a `seg` with `test` and `prod` |
 | Narrowing a list | `chip`; `check` for yes or no |
@@ -100,7 +101,8 @@ Icons come from one set, GitHub's Octicons (MIT), in one color and ordinary: no 
 
 - Short, everyday sentences. Say what happens, not how it works: "Everything else counts as production."
 - Every text in English and Turkish, in the same commit. How to write the Turkish one is in [`CLAUDE.md`](CLAUDE.md).
-- Buttons say what they do: "Turn protection on", not "OK".
+- Buttons say what they do: "Turn protection on", not "OK". Two buttons side by side never have the same name, in Turkish either:
+  "Keep editing" and "Discard changes".
 - No rules, templates or regular expressions on the main path. Show real names and let people pick.
 - An error says what to do next.
 

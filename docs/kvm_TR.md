@@ -66,8 +66,10 @@ Bir vault'u ilk açtığınızda kvm, test için mi prod mu olduğunu sorar. Bir
 kadar vault prod sayılır. Emin değilseniz prod'da bırakın.
 
 Prod bir vault'ta kvm, bir şeyi değiştirmeden önce vault'un adını yazmanızı ister. Cevabınızı vault adının yanındaki
-**Test** ya da **Prod** yazısına tıklayarak ya da Ayarlar'daki vault listesinden değiştirebilirsiniz. palamar'ın
-**Ortak ayarlar** sayfasında ortamı `prod` olarak işaretli bir vault burada her zaman prod'dur.
+**Test** ya da **Prod** yazısına tıklayarak ya da Ayarlar'daki vault listesinden değiştirebilirsiniz. Ortamı
+`palamar.yaml`'da `prod` olarak işaretli bir vault prod olarak başlar. Aynı işareti pgp de kullanıyorsa kvm bunu söyler
+ve vault'u test yapmadan önce adını yazmanızı ister. **Prod**'u seçmek, vault'u kullanan bütün ortamları
+`palamar.yaml`'da `prod` olarak işaretler. Böylece pgp de onay ister, yanlışlıkla seçilen **Test** de tamamen geri alınır.
 
 Bu soruyu Ayarlar'daki **Vault'lar** bölümünden kapatabilirsiniz. Yeniden açana kadar kvm kırmızı bir şerit gösterir ve
 bir secret'ı kalıcı olarak silmeden önce yine sorar. Yalnızca kvm etkilenir.
