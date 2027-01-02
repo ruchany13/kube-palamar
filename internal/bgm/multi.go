@@ -46,7 +46,21 @@ func (s *Service) Views(subscriptions []string, refresh bool) View {
 	for i, sub := range subscriptions {
 		views[i] = s.Inventory(sub, refresh)
 	}
-	return merge(views, s.name)
+	return s.merged(views)
+}
+
+func (s *Service) merged(views []View) View {
+	v := merge(views, s.name)
+	if v.coveredErr != "" {
+		for i := range v.Kinds {
+			if k := &v.Kinds[i]; k.Key == kindReservation {
+				k.Warning = strings.TrimSpace("What used them could not be read, so their price is not shared out: " + v.coveredErr + " " + k.Warning)
+			}
+		}
+	}
+	spread(&v, s.now())
+	sortByCost(&v)
+	return v
 }
 
 // merge adds subscriptions up. What cannot be added is left out and named: a subscription that could not be
@@ -202,7 +216,25 @@ func merge(views []View, name func(string) string) View {
 			out.Items = append(out.Items, it)
 		}
 	}
-	sort.SliceStable(out.Kinds, func(a, b int) bool { return total(out.Kinds[a].Cost) > total(out.Kinds[b].Cost) })
-	sort.SliceStable(out.Items, func(a, b int) bool { return total(out.Items[a].Cost) > total(out.Items[b].Cost) })
+	for _, v := range used {
+		if out.coveredErr == "" {
+			out.coveredErr = v.coveredErr
+		}
+		for m, rows := range v.covered {
+			if out.covered == nil {
+				out.covered = make([][]Covered, len(v.covered))
+			}
+			out.covered[m] = append(out.covered[m], rows...)
+		}
+	}
+	sortByCost(&out)
 	return out
+}
+
+func sortByCost(v *View) {
+	sort.SliceStable(v.Kinds, func(a, b int) bool { return total(v.Kinds[a].Cost) > total(v.Kinds[b].Cost) })
+	sort.SliceStable(v.Items, func(a, b int) bool { return total(v.Items[a].Cost) > total(v.Items[b].Cost) })
+	for _, it := range v.Items {
+		sort.SliceStable(it.Parts, func(a, b int) bool { return total(it.Parts[a].Cost) > total(it.Parts[b].Cost) })
+	}
 }

@@ -26,7 +26,7 @@ Azure CLI, `az login` ve abonelikte iki rol gerekir:
 | Rol | Ne için |
 |---|---|
 | Reader | kaynaklar, cluster'ların ve PostgreSQL sunucularının kullanımı |
-| Cost Management Reader | maliyetler. Yoksa kaynaklar tutarsız listelenir |
+| Cost Management Reader | maliyetler. Yoksa kaynaklar listelenir ama tutarları görünmez |
 | Reservations Reader (isteğe bağlı, tenant'ta) | [rezervasyonların](#rezervasyonlar) bitiş tarihi ve kullanımı |
 
 bgm, giriş yaptığınız tenant'ın aboneliklerini gösterir. Başka bir tenant için
@@ -66,39 +66,68 @@ açıklaması:
   account** satırındadırlar.
 - **Bir kaynağa bağlı değil**, Azure'un kaynak belirtmediği ücretlerdir (ör. marketplace).
 
-**Silinmiş** ve **büyük olasılıkla silinmiş**, Azure'un bu aylarda ücret yazdığı ama
-artık listelemediği kaynağı gösterir: para harcanmıştır, kaynak şu anda yoktur. Disklerde bu kesindir, çünkü Azure
-her diski listeler. Diğer türlerde bazılarını listelemeyebilir, bu yüzden *büyük olasılıkla* yazar.
+### Artık Azure'da olmayanlar
+
+Silinmiş kaynaklar için önceki aylarda ücret ödenmiştir. Bu yüzden toplamlara dahildirler ve rakamlar faturayla tutar,
+ama ilk bakışta görünmezler: her listenin sonunda **Artık Azure'da olmayanlar** adlı kapalı bir satırdadırlar. Satıra
+tıklayınca tek tek açılırlar, en son silinen en üsttedir. Yanlarında şunlardan biri yazar:
+
+- **silindi: 6 Kas 2026**: Azure günü hâlâ biliyorsa. Azure silme kayıtlarını 90 gün saklar; bgm bulduğu günleri bu
+  bilgisayarda tutar, böylece sonradan kaybolmazlar.
+- **son ücret: Eki 2026**: gün bilinmiyorsa. Kaynak, son ücretinden sonra bir süre daha durmuş olabilir. Bu durumda
+  **silinmiş** kesin demektir, çünkü Azure her diski listeler. **Büyük olasılıkla silinmiş** ise Azure'un o türdeki
+  bazı kaynakları listelemeyebileceğini anlatır.
 
 ## Detaylar
 
 Bir türe tıklayınca kaynakları açılır. Her adın altında ne olduğu yazar: PVC'de namespace, cluster ve boyut,
 PostgreSQL'de sürüm ve boyut. Küçük sütunlar aylarını gösterir, sonuncusu bitmemiş aydır; tutarlar için fareyi
 üzerinde tutun. Sarı etiket bakılması gereken bir durumdur. Örneğin **Unattached** diski hiçbir node kullanmıyordur
-ama ücreti işler. Silinmiş diskler tek satırda toplanır; tek tek görmek için o satıra tıklayın.
+ama ücreti işler.
 
 Bir kaynağa tıklayınca kendi sayfası açılır: her ayın maliyeti, özellikleri ve cluster ise türlerine göre
 parçaları. Parçaları tek tek görmek için türüne tıklayın. Geri dönmek için **Esc**, üstteki düğme ya da tarayıcının
 geri düğmesi kullanılır.
 
 Cluster sayfasında **node pool**'lar görünür: şu anki node sayısı ve autoscaler sınırları, son 30 günde node sayısının
-nasıl değiştiği, CPU ve bellek, node diskleriyle birlikte pool'un maliyeti. İçindekileri görmek için pool'a tıklayın.
+nasıl değiştiği, CPU ve bellek, node diskleriyle birlikte pool'un maliyeti. Ortalama ilk node'la
+başlar, böylece yeni açılmış bir pool olduğundan küçük görünmez.
+
+Pool'a tıklayınca makineleri (Azure onları bir scale set içinde tutar) ve node diskleri görünür. Sürüm yükseltmeleri ve
+autoscaler scale set'i değiştirmez. Pool silinip yeniden oluşturulduysa öncekiler, kendi diskleriyle birlikte **Eski
+scale set'ler** satırındadır.
 **Node diskleri** satırındaki sayı şu an var olan diskleri değil, okunan aylarda ücreti yazılan bütün diskleri sayar: her
 yeni node kendi OS diskiyle gelir, autoscaler ve sürüm yükseltmeleri de node'ları yeniler.
-Rezervasyonun karşıladığı node'lar burada çok az tutar ya da hiç tutmaz, çünkü rezervasyon ayrı bir maliyettir.
+Makinelerin maliyetine, onları karşılayan [rezervasyonlardan](#rezervasyonlar) düşen pay dahildir.
 
 PostgreSQL flexible server'larda son 30 günün CPU, bellek,
 disk ve bağlantı değerleri de görünür: ortalama (çubuk) ve herhangi bir saatteki en yüksek değer (çizgi).
 
 ## Rezervasyonlar
 
-Rezervasyonun ücreti tek bir aboneliğe yazılır, ama indirimini tenant'taki başka bir abonelik kullanıyor olabilir.
+Rezervasyon, bir makine ya da veritabanı türünü bir ya da üç yıl kullanacağınıza dair Azure'a verdiğiniz sözdür;
+karşılığında daha düşük fiyat ödersiniz. Ücreti kullansanız da kullanmasanız da her ay alınır, karşıladığı kaynaklar ise
+sıfır tutar. Bu yüzden portalda cluster ucuz, rezervasyon pahalı görünür.
+
+bgm ücreti kullanıldığı yere yazar. Azure, her kaynağın bir rezervasyonu kaç saat kullandığını faturada bildirir; bgm
+aylık ücreti bu saatlere böler. Böylece cluster, node pool ya da veritabanı gerçek maliyetiyle görünür, yanında bunun ne
+kadarının rezervasyondan geldiği yazar. Hiçbir kaynağın kullanmadığı kısım **Kullanılmayan rezervasyon** satırında kalır:
+bu, boşa ödenen paradır.
+
+- Hiçbir tutar eklenmez ya da kaybolmaz. Genel toplam da aboneliklerin toplamları da faturadakiyle aynıdır.
+- Bir VM boyutunun rezervasyonu önce kendi boyutunu, sonra aynı serinin diğer boyutlarını çekirdek sayısına göre karşılar.
+- Ücreti bir abonelik öderken başka bir abonelik kullanıyor olabilir. Kullanıldığı yerde görmek için ikisini birlikte
+  açın. Tek abonelikte, diğerlerinin kullandığı kısım kullanılmamış sayılır.
+- Bütün yılların ücreti peşin ödenmişse bölünmez, çünkü o ücret tek bir aya ait değildir. Henüz tek aylık ödemesi olan
+  rezervasyon da bölünmez.
+- Bitmemiş ayda kullanılmayan kısım bir iki günlük fazla görünür, çünkü Azure kullanımı gecikmeli bildirir.
+
 Azure rezervasyonları kaynak olarak listelemez; bgm maliyetlerde bulduğu siparişleri gösterir. Neyi kapsadıkları ve
 süreleri faturadan gelir, ek rol gerektirmez.
 
 Adet, bitiş tarihi, yenileme ve son 7 ile 30 günde ne kadarının kullanıldığı için tenant'ta **Reservations Reader**
 rolü ya da rezervasyon siparişinde Reader gerekir. Bu rolü orada Reservations Administrator veya User Access
-Administrator olan biri verebilir. Rol yoksa **Rezervasyon** sayfası neyin eksik olduğunu yazar, kalan her şey çalışır.
+Administrator olan biri verebilir. Rol yoksa **Kullanılmayan rezervasyon** sayfası neyin eksik olduğunu yazar, kalan her şey çalışır.
 
 ## Rapor
 
@@ -130,15 +159,16 @@ Dosyalarda kaynaklarınızın adları, ID'leri ve maliyetleri bulunur; kime gön
 ## Rakamlar doğru mu?
 
 bgm, vergiler hariç *gerçek maliyeti* (actual cost) fatura para biriminde gösterir. Karşılaştırmak için Azure
-portalında aynı abonelik ve ay için **Cost analysis**'i açıp **Actual cost**'u seçin. Rezervasyonlar satın
-alındıkları aya yazılır. Azure ücretleri gecikmeli ekler; içinde bulunulan ay ve biten ayın ilk günleri bu
+portalında aynı abonelik ve ay için **Cost analysis**'i açıp **Actual cost**'u seçin. Toplamlar aynıdır. Tek bir
+kaynak, [rezervasyonlardan](#rezervasyonlar) düşen payı kadar bgm'de daha pahalı görünebilir; sayfasında bu pay yazar. Azure ücretleri gecikmeli ekler; içinde bulunulan ay ve biten ayın ilk günleri bu
 yüzden değişebilir.
 
 ## Ne saklanır
 
 Maliyetler `~/.local/state/bgm/costs` (ya da `$XDG_STATE_HOME/bgm/costs`) altında, yalnızca sizin okuyabileceğiniz
 şekilde tutulur: kaynakların ID'leri ve aylık tutarları. Biten bir ay, sonraki ayın beşinci gününden sonra son bir
-kez okunur, bir daha okunmaz. Diğer aylar günde en fazla bir kez ya da **Yenile**'ye basınca okunur, ama 15 dakikadan
+kez okunur, bir daha okunmaz. Kaynakların silindiği günler ve kullandıkları
+rezervasyon saatleri de burada tutulur. Diğer aylar günde en fazla bir kez ya da **Yenile**'ye basınca okunur, ama 15 dakikadan
 sık okunmaz. Baştan başlamak için klasörü silin.
 
 ## Bir şey eksikse

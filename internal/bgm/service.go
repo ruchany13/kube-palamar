@@ -35,6 +35,11 @@ type View struct {
 	Months        []Month    `json:"months"`
 	Kinds         []KindRow  `json:"kinds"`
 	Items         []*Item    `json:"items"`
+	// Spread: the price of reservations is in the cost of what used them.
+	Spread bool `json:"spread"`
+
+	covered    [][]Covered // per month
+	coveredErr string
 }
 
 // scan is one reading of a subscription.
@@ -52,6 +57,9 @@ type scan struct {
 	done      bool
 
 	reservations *reservations // nil: not read, or no order was charged
+	deleted      map[string]deletion
+	covered      [][]Covered
+	coveredErr   string
 }
 
 // Service reads subscriptions in the background and keeps the last reading of each.
@@ -145,8 +153,10 @@ func (s *Service) start(subscription string, refresh bool) *scan {
 			defer wg.Done()
 			s.readCosts(ctx, sc, subscription, refresh)
 			s.readReservations(ctx, sc, subscription)
+			s.readCovered(ctx, sc, subscription, refresh)
 		}()
 		wg.Wait()
+		s.readDeleted(ctx, sc, subscription)
 		sc.mu.Lock()
 		sc.done = true
 		sc.mu.Unlock()
@@ -239,8 +249,24 @@ func (sc *scan) view(subscription string) View {
 			costs[i] = nil
 		}
 	}
+	v.covered, v.coveredErr = sc.covered, sc.coveredErr
+	for i, rows := range v.covered {
+		if costs[i] == nil {
+			continue
+		}
+		// What a reservation covers completely may cost nothing and be deleted by now: it needs a row all the same.
+		month := *costs[i]
+		month.Rows = append([]CostRow{}, month.Rows...)
+		for _, c := range rows {
+			if orderID(c.ID) == "" {
+				month.Rows = append(month.Rows, CostRow{ID: c.ID})
+			}
+		}
+		costs[i] = &month
+	}
 	v.Kinds, v.Items = group(sc.resources, sc.volumes, costs)
 	sc.reservations.describe(&v)
+	markDeleted(v.Items, sc.deleted)
 	return v
 }
 

@@ -81,6 +81,7 @@ input[type=search] { width: 240px; }
 .card .grid td.n { padding: var(--s3) 0 var(--s3) var(--s5); }
 .card .grid th.n { padding: var(--s2) 0 var(--s2) var(--s5); }
 .card .grid tr.child td:first-child { padding-left: 20px; overflow-wrap: anywhere; }
+.card .grid tr.deeper td:first-child { padding-left: 38px; }
 .card .grid tbody tr:hover { background: none; }
 .card .grid tbody tr:not(.flat):hover { background: var(--panel2); }
 .share > div { display: flex; align-items: center; gap: var(--s3); font-variant-numeric: tabular-nums; }

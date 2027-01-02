@@ -108,7 +108,12 @@ type Backend interface {
 	// NodePools is the usage of a cluster by the name of its node pools.
 	NodePools(ctx context.Context, clusterID string, from, to time.Time) (map[string]PoolUsage, error)
 	Reservations(ctx context.Context) ([]Reservation, error)
+	Covered(ctx context.Context, subscription string, first, last time.Time) ([]Covered, error)
 	Products(ctx context.Context, subscription string, first, last time.Time) (map[string]string, error)
+	// Deletions are those of the last days, by lowercase ID; Deleted looks further back for one resource and
+	// returns the zero time when nothing is known.
+	Deletions(ctx context.Context, subscription string) (map[string]time.Time, error)
+	Deleted(ctx context.Context, id string, from, to time.Time) (time.Time, error)
 }
 
 // Azure is the real Backend. Every request is a read; the queries are POST because of their bodies.
@@ -265,6 +270,15 @@ func (a *Azure) Subscriptions(ctx context.Context) ([]Subscription, error) {
 // Resources reads the subscription's resources from Resource Graph.
 func (a *Azure) Resources(ctx context.Context, subscription string) ([]Resource, error) {
 	out := []Resource{}
+	err := query(ctx, a, subscription, resourceQuery, func(r Resource) { out = append(out, r) })
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// query asks Resource Graph and hands over every row of every page.
+func query[T any](ctx context.Context, a *Azure, subscription, text string, row func(T)) error {
 	token := ""
 	for {
 		options := map[string]any{"resultFormat": "objectArray", "$top": 1000}
@@ -272,17 +286,19 @@ func (a *Azure) Resources(ctx context.Context, subscription string) ([]Resource,
 			options["$skipToken"] = token
 		}
 		var page struct {
-			Data      []Resource `json:"data"`
-			SkipToken string     `json:"$skipToken"`
+			Data      []T    `json:"data"`
+			SkipToken string `json:"$skipToken"`
 		}
 		err := a.call(ctx, http.MethodPost, "/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01",
-			map[string]any{"subscriptions": []string{subscription}, "query": resourceQuery, "options": options}, &page)
+			map[string]any{"subscriptions": []string{subscription}, "query": text, "options": options}, &page)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		out = append(out, page.Data...)
+		for _, r := range page.Data {
+			row(r)
+		}
 		if token = page.SkipToken; token == "" {
-			return out, nil
+			return nil
 		}
 	}
 }

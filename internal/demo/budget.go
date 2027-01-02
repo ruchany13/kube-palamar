@@ -32,7 +32,14 @@ type budgetResource struct {
 		CPU    [2]float64 `yaml:"cpu"`
 		Memory [2]float64 `yaml:"memory"`
 	} `yaml:"pool_usage"`
+	Covered *struct { // by reservations: how many machines on average, per month
+		Meter    string    `yaml:"meter"`
+		Machines []float64 `yaml:"machines"`
+	} `yaml:"covered"`
+	Meter       string    `yaml:"meter"`  // of a reservation order
+	Bought      float64   `yaml:"bought"` // how many it is for
 	Product     string    `yaml:"product"`
+	DeletedAgo  int       `yaml:"deleted_days_ago"` // 0: Azure does not know when
 	Reservation *struct { // nil: the login may not read this order
 		Name     string          `yaml:"name"`
 		Quantity int             `yaml:"quantity"`
@@ -136,6 +143,48 @@ func (b *budget) Products(_ context.Context, sub string, _, _ time.Time) (map[st
 		}
 	}
 	return out, nil
+}
+
+func (b *budget) Covered(_ context.Context, sub string, first, _ time.Time) ([]bgm.Covered, error) {
+	now := time.Now().UTC()
+	month := 6 - ((now.Year()-first.Year())*12 + int(now.Month()) - int(first.Month()))
+	end := first.AddDate(0, 1, 0)
+	if today := now.Truncate(24 * time.Hour); today.Before(end) {
+		end = today
+	}
+	hours := max(end.Sub(first).Hours(), 24)
+	out := []bgm.Covered{}
+	for _, s := range b.file.Subscriptions {
+		if s.ID != sub || month < 0 {
+			continue
+		}
+		for _, r := range s.Resources {
+			if c := r.Covered; c != nil && month < len(c.Machines) && c.Machines[month] > 0 {
+				out = append(out, bgm.Covered{ID: strings.ToLower(r.id(sub)), Meter: c.Meter, Quantity: c.Machines[month] * hours})
+			}
+		}
+		for _, r := range s.Charges {
+			if r.Meter != "" && month < len(r.Cost) && r.Cost[month] > 0 {
+				out = append(out, bgm.Covered{ID: strings.ToLower(r.id(sub)), Meter: r.Meter, Quantity: r.Bought, Cost: r.Cost[month]})
+			}
+		}
+	}
+	return out, nil
+}
+
+func (b *budget) Deletions(context.Context, string) (map[string]time.Time, error) {
+	return nil, nil
+}
+
+func (b *budget) Deleted(_ context.Context, id string, _, _ time.Time) (time.Time, error) {
+	for _, s := range b.file.Subscriptions {
+		for _, r := range s.Charges {
+			if r.DeletedAgo > 0 && strings.EqualFold(r.id(s.ID), id) {
+				return time.Now().UTC().AddDate(0, 0, -r.DeletedAgo), nil
+			}
+		}
+	}
+	return time.Time{}, nil
 }
 
 func (b *budget) Metrics(_ context.Context, id string, _ []string, _, _ time.Time) (map[string]bgm.Stat, error) {

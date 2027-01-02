@@ -277,6 +277,16 @@ func highlights(r Report, p period, name func(string) string) []string {
 		if len(subs) > 1 {
 			add("%s has the largest share of the subscriptions: %s.", subs[0].Name, percent(p.sum(subs[0].Cost), sum))
 		}
+		paid, left := 0.0, 0.0
+		for _, it := range r.Items {
+			if it.Reservation != nil {
+				paid += it.Reservation.Paid[last]
+				left += it.Cost[last]
+			}
+		}
+		if r.Spread && paid >= 1 {
+			add("Reservations cost %s in %s. %s (%s) of that was not used by these subscriptions; the rest is in the cost of what used it.", cash(paid), month(last), cash(left), percent(left, paid))
+		}
 		gone := 0.0
 		for _, it := range r.Items {
 			if !it.Listed && it.Kind != kindUnassigned {
@@ -316,6 +326,12 @@ func highlights(r Report, p period, name func(string) string) []string {
 	return out
 }
 
+// oneDecimal is a count with at most one decimal.
+func oneDecimal(v float64, l *i18n.Lang) string {
+	_, decimal := l.Separators()
+	return strings.TrimSuffix(strings.Replace(strconv.FormatFloat(v, 'f', 1, 64), ".", decimal, 1), decimal+"0")
+}
+
 func (i *Item) fact(name string) string {
 	for _, d := range i.Details {
 		if d.Name == name {
@@ -330,6 +346,9 @@ func attention(v View, labels map[string]string, name func(string) string, last 
 	stopped := Finding{Title: l.T("Stopped, but still charged"), Why: l.T("A stopped cluster or server still costs its disks, addresses and storage.")}
 	ending := Finding{Title: l.T("Reservations that end soon"), Why: l.T("They end within %d days. Unless they renew, the resources go back to the full price.", endsWithin)}
 	unused := Finding{Title: l.T("Reservations that are not fully used"), Why: l.T("Less than %d%% was used in the last 30 days. The rest is paid for nothing.", lowUse)}
+	if v.Spread {
+		unused.Why = l.T("Less than %d%% was used in %s. The amounts are the part that nothing in these subscriptions used.", lowUse, monthLabel(l, v.Months[last].Key))
+	}
 	for _, it := range v.Items {
 		if !it.Listed {
 			continue
@@ -366,8 +385,16 @@ func attention(v View, labels map[string]string, name func(string) string, last 
 					renews = l.T("renews")
 				}
 				row(&ending, l.T("ends %s", l.Day(end)), renews)
+				if r := it.Reservation; r != nil { // what it costs, not what is left of it
+					f := &ending.Rows[len(ending.Rows)-1]
+					f.Last, f.Current = r.Paid[last], r.Paid[last+1]
+				}
 			}
-			if use, err := strconv.ParseFloat(strings.TrimSuffix(it.fact("Used, 30 days"), "%"), 64); err == nil && use < lowUse {
+			if r := it.Reservation; v.Spread {
+				if r != nil && r.Bought[last] > 0 && r.Used[last]/r.Bought[last] < lowUse/100.0 {
+					row(&unused, l.T("%s of %s %s used", oneDecimal(r.Used[last], l), oneDecimal(r.Bought[last], l), r.Meter))
+				}
+			} else if use, err := strconv.ParseFloat(strings.TrimSuffix(it.fact("Used, 30 days"), "%"), 64); err == nil && use < lowUse {
 				row(&unused, l.T("%s used", factValue(l, it.fact("Used, 30 days"))))
 			}
 		}
@@ -395,7 +422,7 @@ func (s *Service) Last(subscriptions []string) (View, error) {
 		}
 		views = append(views, sc.view(sub))
 	}
-	v := merge(views, s.name)
+	v := s.merged(views)
 	switch {
 	case v.Loading:
 		return View{}, server.Conflict("The costs are still being read. Try again when they are complete.")
