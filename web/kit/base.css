@@ -96,6 +96,22 @@ a.btn { color: var(--text); text-decoration: none; }
 /* Their frame cuts off what is outside, so the ring is inside, in the color of the text. */
 .tab:focus-visible, .seg button:focus-visible, .seg label:has(:focus-visible), .lang button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
 
+/* ---- a menu in a bar, for a choice that needs more than a select: <details class="picker"><summary class="btn">, then .menu ---- */
+.picker { position: relative; min-width: 0; }
+.picker > summary { justify-content: space-between; max-width: 320px; list-style: none; }
+.picker > summary::-webkit-details-marker { display: none; }
+.picker > summary span { overflow: hidden; text-overflow: ellipsis; }
+.picker[open] > summary { border-color: var(--accent); }
+.picker > summary .icon { transform: rotate(90deg); }
+.picker .menu { position: absolute; top: calc(100% + var(--s1)); left: 0; z-index: 7; width: 360px; max-width: 90vw; padding: var(--s3);
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow); }
+.picker .rows { max-height: 50vh; margin: var(--s3) 0; overflow: auto; }
+.picker .rows > div { display: flex; align-items: center; padding-left: var(--s3); border-radius: var(--r); }
+.picker .rows > div:hover { background: var(--panel2); }
+.picker .item { flex: 1; padding: var(--s2) var(--s3); background: none; border: 0; border-radius: var(--r); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.picker .item:focus-visible { outline-offset: -2px; }
+.picker .foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--line); }
+
 /* ---- forms ---- */
 :where(input:not([type=checkbox], [type=radio]), select, textarea) { min-width: 0; background: var(--panel2); border: 1px solid var(--line);
   border-radius: var(--r); padding: var(--s2) var(--s3); }
@@ -145,6 +161,15 @@ details.card > summary { padding: var(--s3) 0; overflow-wrap: anywhere; }
 .grid tbody tr.open { outline: 1px solid var(--accent); }
 .grid tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .grid .cb { width: 30px; }
+.grid .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.grid th.n { white-space: normal; } /* a long title must not push columns off the page */
+.grid tfoot td, .grid tr.total td { font-weight: 600; border-top: 1px solid var(--line); border-bottom: 0; }
+/* A row that opens into more rows; foldButton() makes the button in it. */
+.fold { display: inline-flex; align-items: center; gap: var(--s1); padding: 0; background: none; border: 0; font-weight: 600; text-align: left; cursor: pointer; }
+.fold .icon { color: var(--muted); }
+.fold[aria-expanded=true] .icon { transform: rotate(90deg); }
+.about { margin-top: 2px; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; } /* the line under a name */
+.scroll { overflow-x: auto; } /* around a table that may be wider than the page */
 .grid th.sortable { cursor: pointer; }
 .grid th.sortable.asc::after { content: " ▲"; } .grid th.sortable.desc::after { content: " ▼"; }
 .name { font-family: var(--mono); font-size: var(--fs-sm); overflow-wrap: anywhere; }
@@ -159,6 +184,34 @@ details.card > summary { padding: var(--s3) 0; overflow-wrap: anywhere; }
 /* Text from a command or a file: values, diffs, logs. */
 .box { margin: var(--s2) 0 0; padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r); background: var(--bg);
   font: var(--fs-sm)/1.45 var(--mono); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---- numbers: .tiles for the big ones of a page; .bar is a part of a whole, .spark the months in a row, .chart the same in
+   large with the amounts, .diff more or less than before. Their sizes come from the script. ---- */
+.tiles { display: flex; flex-wrap: wrap; gap: var(--s3); margin-bottom: var(--s5); }
+.tile { flex: 1 1 180px; max-width: 260px; padding: var(--s3) var(--s4); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.tile .t, .tile .s { color: var(--muted); font-size: var(--fs-sm); }
+.tile .s { min-height: 17px; }
+.tile .v { margin: 2px 0; font-size: var(--fs-2xl); font-weight: 600; font-variant-numeric: tabular-nums; }
+.up { color: var(--warn); } .down { color: var(--ok-text); }
+.bar, .bar i, .bar u, .spark i, .chart i, .diff i { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.bar { display: block; position: relative; flex: 1; min-width: 90px; height: 8px; border-radius: var(--r-sm); background: var(--line); }
+.bar i { position: absolute; inset: 0 auto 0 0; background: var(--chart); border-radius: var(--r-sm); }
+.bar u { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); } /* the highest value */
+.spark { display: flex; align-items: flex-end; gap: 2px; width: max-content; height: 28px; border-bottom: 1px solid var(--line); }
+.spark i { width: 9px; background: var(--chart); border-radius: var(--r-sm) var(--r-sm) 0 0; }
+.spark.days { gap: 1px; height: 26px; }
+.spark.days i { width: 3px; border-radius: 0; }
+.spark i.cur, .chart i.cur { opacity: .45; } /* not finished */
+.chart { display: flex; }
+.chart .col { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: flex-end; min-width: 0; height: 226px; }
+.chart b { margin-bottom: var(--s1); font-variant-numeric: tabular-nums; }
+.chart i { width: 24px; background: var(--chart); border-radius: var(--r-sm) var(--r-sm) 0 0; }
+.chart span { align-self: stretch; padding: var(--s2) var(--s1) 0; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-sm); text-align: center; }
+.chart small { height: 17px; color: var(--muted); font-size: var(--fs-xs); }
+.diff { position: relative; height: 12px; background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat; }
+.diff i { position: absolute; top: 2px; bottom: 2px; }
+.diff .more { left: 50%; background: var(--chart-more); border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+.diff .less { right: 50%; background: var(--chart-less); border-radius: var(--r-sm) 0 0 var(--r-sm); }
 
 /* ---- messages ---- */
 .placeholder { color: var(--muted); padding: 40px; text-align: center; }
@@ -190,6 +243,9 @@ details.card > summary { padding: var(--s3) 0; overflow-wrap: anywhere; }
   .drawer { position: fixed; inset: 0; z-index: 6; width: auto; border-left: 0; }
   .pick-list { width: auto; max-height: 180px; border-right: 0; border-bottom: 1px solid var(--line); }
   .search { width: 100%; }
+  .topbar:has(> .picker) { position: relative; } /* the menu is as wide as the page */
+  .topbar > .picker { position: static; }
+  .topbar > .picker .menu { left: var(--s5); right: var(--s5); width: auto; max-width: none; }
   .grid .opt { display: none; }
   .toasts { left: 16px; }
 }

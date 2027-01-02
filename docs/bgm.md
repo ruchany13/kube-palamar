@@ -7,6 +7,8 @@ list of hundreds of resources you see one row per kind (AKS, PostgreSQL, PVC, Re
 with the number of resources and their cost over the last one, three or six months. Click a row to see the
 resources behind it.
 
+![The first page of bgm: one row per kind of resource, with the number and the cost](images/bgm.png)
+
 bgm only reads. It changes nothing in Azure or in your clusters, and nothing has to be installed in either.
 
 A [report](#report) says what was spent, on what, and what changed, on one page, as a PDF or in Excel. bgm does not
@@ -78,7 +80,8 @@ see each one, the newest first, with
 Click a kind for its resources. Under each name is what it is: the namespace, cluster and size of a PVC, the version
 and size of a PostgreSQL server. The small columns show its months, the last one being the month so far; hold the
 mouse over them for the amounts. A yellow label is a state to look at, such as **Unattached**: no node uses the disk,
-and it is charged all the same.
+and it is charged all the same. A grey one says that the resource was deleted. On a small screen the lists leave out the
+small columns, the trend, the share and the average.
 
 Click a resource for its own page: the cost of each month, its properties, and for a cluster what it is made of, by
 kind. Click a kind of part to see each one. **Esc**, the button on top and the browser's back button lead back.

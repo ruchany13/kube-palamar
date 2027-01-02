@@ -6,6 +6,8 @@ bgm Azure abonelikleriniz hakkında iki soruyu cevaplar: içlerinde ne var ve ne
 kaynağın listesi yerine her tür için tek satır görürsünüz (AKS, PostgreSQL, PVC, Redis, virtual network…):
 kaç adet olduğu ve son bir, üç ya da altı aydaki maliyeti. Satıra tıklayınca arkasındaki kaynaklar açılır.
 
+![bgm'in ilk sayfası: her kaynak türü bir satır, yanında adedi ve maliyeti](images/bgm_TR.png)
+
 bgm yalnızca okur. Azure'da ve cluster'larınızda hiçbir şeyi değiştirmez, ikisine de bir şey kurulmaz.
 
 Neye ne kadar harcandığını ve neyin değiştiğini tek sayfada anlatan bir [rapor](#rapor) da verir; PDF ya da Excel
@@ -83,7 +85,8 @@ tıklayınca tek tek açılırlar, en son silinen en üsttedir. Yanlarında şun
 Bir türe tıklayınca kaynakları açılır. Her adın altında ne olduğu yazar: PVC'de namespace, cluster ve boyut,
 PostgreSQL'de sürüm ve boyut. Küçük sütunlar aylarını gösterir, sonuncusu bitmemiş aydır; tutarlar için fareyi
 üzerinde tutun. Sarı etiket bakılması gereken bir durumdur. Örneğin **Unattached** diski hiçbir node kullanmıyordur
-ama ücreti işler.
+ama ücreti işler. Gri etiket kaynağın silindiğini gösterir. Küçük ekranda listelerde küçük sütunlar, değişim, pay ve
+ortalama görünmez.
 
 Bir kaynağa tıklayınca kendi sayfası açılır: her ayın maliyeti, özellikleri ve cluster ise türlerine göre
 parçaları. Parçaları tek tek görmek için türüne tıklayın. Geri dönmek için **Esc**, üstteki düğme ya da tarayıcının

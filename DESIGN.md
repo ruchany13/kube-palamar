@@ -43,13 +43,18 @@ contrast of 4.5.
 | Switching the view | `tabs` with `tab`, `active` on the open one |
 | Picking one of a few values | `seg`; Test or Prod is a `seg` with `test` and `prod` |
 | Narrowing a list | `chip`; `check` for yes or no |
+| A choice in a bar that needs more than a `select` | `picker`: a `btn` that opens a `menu` |
 | A setting | `field`: label, input, one sentence that explains |
 | A state | `badge` with `ok`, `warn`, `err` or `run`; `k1` to `k3` for kinds; a name of an environment in `test` or `prod` |
 | Production | `prodBadge()`, next to the name of the vault, cluster, environment or diff it is about, in dialogs too |
 | The protection of production is off | `unprotected`, one thin line on every view, with the button that turns it on |
 | Things that belong together | `card`; a card in a card is darker; `card ask` is a question to the user |
-| A row that opens | `<details class="card">` |
+| A row that opens | `<details class="card">`; in a table `foldButton()`, and the rows it opens are `child` |
 | Many of the same | `grid`; a picked row is `sel`, the open one `open`, less important columns are `opt` |
+| Going to the details of a row | the whole row, and its name is an `<a class="link">` when the details have an address |
+| A wide table | in a `scroll`; numbers are `n`, the line under a name `about`, the last row `total` |
+| The big numbers of a page | `tiles` with `tile`; `up` and `down` for a change |
+| Numbers as a picture | `bar` for a part of a whole, `spark` for the months in a row, `chart` for the same in large, `diff` for more or less; the amounts stand beside it or in its label |
 | A list to pick from | `pick-list` on the left, the details beside it or in a `drawer` |
 | Names and values | `kv`; values, diffs and logs in a `box` |
 | Something to do with the picked rows | `bulk-bar` |
@@ -77,6 +82,7 @@ Icons come from one set, GitHub's Octicons (MIT), in one color and ordinary: no 
 | `eye` | show a secret value |
 | `git-compare` | compare |
 | `arrow-left`, `arrow-up` | back, move up |
+| `chevron-right` | opens more below it; turned down while it is open, and in a `picker` |
 | `x` | close or take out, without a text: `xButton()` |
 | `check`, `alert`, `x-circle`, `circle-slash` | a state: fine, changed, failed, cannot be reached |
 | `key` in a badge | values that were generated |

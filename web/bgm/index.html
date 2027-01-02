@@ -11,11 +11,11 @@
 <body>
   <header class="topbar">
     <div class="brand" data-icon="bgm">Budget Manager</div>
-    <details id="subs" class="picker"><summary aria-label="Subscriptions">Loading…</summary><div class="menu"></div></details>
-    <div id="range" class="tabs" role="group" aria-label="Period">
-      <button class="tab" data-months="1">1 month</button>
-      <button class="tab" data-months="3">3 months</button>
-      <button class="tab" data-months="6">6 months</button>
+    <details id="subs" class="picker"><summary class="btn" aria-label="Subscriptions"><span>Loading…</span></summary><div class="menu"></div></details>
+    <div id="range" class="seg" role="group" aria-label="Period">
+      <button data-months="1">1 month</button>
+      <button data-months="3">3 months</button>
+      <button data-months="6">6 months</button>
     </div>
     <div class="spacer"></div>
     <span id="status" class="muted" role="status"></span>
@@ -50,11 +50,11 @@
         <div id="by-sub" hidden></div>
         <div class="filters">
           <h2 id="title">What is there</h2>
-          <input id="search" type="search" placeholder="Search…" autocomplete="off" spellcheck="false" aria-label="Search">
+          <input id="search" class="search" type="search" placeholder="Search…" autocomplete="off" spellcheck="false" aria-label="Search">
           <label class="check"><input id="paid" type="checkbox"> Only with a cost</label>
         </div>
         <div id="kind-notes"></div>
-        <table class="grid" id="table"><thead></thead><tbody></tbody><tfoot></tfoot></table>
+        <div class="scroll wide"><table class="grid" id="table"><thead></thead><tbody></tbody><tfoot></tfoot></table></div>
         <div id="item" hidden></div>
         <p id="gone-note" class="muted small" hidden><b>No longer in Azure</b>: these resources cost money in the months read, but Azure does not list them any more, almost always because they were deleted. The day is shown when Azure still knew it, otherwise the last month with a charge.</p>
         <p class="muted small">Actual cost, as in the Azure portal's Cost analysis with the view set to Actual cost. Azure adds charges with a delay of up to a day or two.</p>
@@ -62,6 +62,7 @@
       </section>
     </main>
   </div>
+  <div class="toasts" id="toasts"></div>
   <script src="kit/tr.js"></script>
   <script src="static/tr.js"></script>
   <script src="kit/i18n.js"></script>

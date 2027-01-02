@@ -157,7 +157,7 @@ test("subscriptions are shown together and one by one", async ({ page }) => {
   // What was picked is still there after a reload.
   await page.reload();
   await expect(page.locator("#subs summary")).toHaveText("All - 3 Subscriptions");
-  await page.locator("#by-sub").getByRole("button", { name: "demo-prod" }).click();
+  await page.locator("#by-sub tbody tr").filter({ hasText: "demo-prod" }).click();
   await expect(page.locator("#subs summary")).toHaveText("demo-prod");
   await expect(page.locator("#tiles")).toContainText("3,353");
   await expect(page.locator("#by-sub")).toBeHidden();
@@ -259,4 +259,24 @@ test("a list printed from the browser's menu has every property", async ({ page 
   await page.emulateMedia({ media: null });
   await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
   await expect(page.locator("#table thead th", { hasText: "High availability" })).toHaveCount(0);
+});
+
+test("nothing sticks out of a small screen", async ({ page }) => {
+  await page.setViewportSize({ width: 480, height: 850 });
+  const fits = async () => expect(await page.locator(".main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await together(page);
+  await fits();
+  await page.locator("#subs summary").click();
+  const menu = await page.locator("#subs .menu").boundingBox();
+  expect(menu.x).toBeGreaterThanOrEqual(0);
+  expect(menu.x + menu.width).toBeLessThanOrEqual(480);
+  await page.keyboard.press("Escape");
+  await rows(page).getByRole("link", { name: "AKS" }).click();
+  await fits();
+  await rows(page).filter({ hasText: "aks-demo-test" }).click();
+  await expect(page.locator("#item .pools")).toContainText("3.3 on average");
+  await fits();
+  await page.getByRole("button", { name: "Report" }).click();
+  await expect(page.locator("#report-body")).toContainText("Azure cost report", { timeout: 15_000 });
+  await fits();
 });
