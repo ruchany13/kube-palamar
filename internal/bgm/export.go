@@ -1,6 +1,7 @@
 package bgm
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -398,6 +399,69 @@ func workbook(r Report, name func(string) string) []sheet {
 		}
 	}
 	return out
+}
+
+// confidence is how sure a recommendation is, in words.
+func confidence(c string, l *i18n.Lang) string {
+	switch c {
+	case confHigh:
+		return l.T("sure")
+	case confMedium:
+		return l.T("likely")
+	case confLow:
+		return l.T("to ask")
+	}
+	return l.T("to know")
+}
+
+// adviceSheet is the recommendations page as a sheet, or nothing when there are none. Only what counts is added up.
+func adviceSheet(a Advice) []sheet {
+	l := a.lang
+	say := func(text string, args ...any) any { return bold(l.T(text, args...)) }
+	unit := ""
+	if a.Currency != "" {
+		unit = " (" + a.Currency + ")"
+	}
+	s := sheet{name: l.T("Recommendations"), widths: []float64{54, 22, 24, 14, 24, 50, 30, 60, 60, 70, 70, 26}}
+	s.table([]any{say("Recommendation"), bold(l.T("Counted per month") + unit), bold(l.T("Saving on its own") + unit), say("Confidence"), say("State"), say("Resources"),
+		say("Subscription"), say("Why"), say("What changed"), say("Calculation"), say("Check first"), say("ID")})
+	for _, r := range a.Items {
+		names, subs, changed := []string{}, []string{}, []string{}
+		for _, x := range r.Resources {
+			names = append(names, x.Name)
+			if !slices.Contains(subs, x.Subscription) {
+				subs = append(subs, x.Subscription)
+			}
+		}
+		if r.Change != nil {
+			changed = append([]string{r.Change.Text}, r.Change.Causes...)
+		}
+		var counted, alone any
+		if r.Amount != nil {
+			alone = amount(*r.Amount)
+			if r.Counted {
+				counted = alone
+			}
+		}
+		state := ""
+		switch {
+		case r.Hidden:
+			state = l.T("hidden")
+		case r.InsteadOf != "":
+			state = l.T("instead of another one")
+		}
+		calculation := strings.Join(r.Calculation, " ")
+		if r.Unknown != "" {
+			calculation = r.Unknown
+		}
+		s.add([]any{r.Title, counted, alone, confidence(r.Confidence, l), state, strings.Join(names, ", "), strings.Join(subs, ", "),
+			r.Reason, strings.Join(changed, " "), calculation, strings.Join(r.Check, " "), r.ID})
+	}
+	if s.last == s.header {
+		return nil
+	}
+	s.total([]any{say("Total"), colTotal{a.Total, true}})
+	return []sheet{s}
 }
 
 // table starts the sheet's table with its header row, add appends to it and total closes it.

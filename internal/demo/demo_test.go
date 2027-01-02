@@ -394,3 +394,43 @@ func TestBudget(t *testing.T) {
 		t.Errorf("without cost access: %+v", v)
 	}
 }
+
+// The recommendations page of the demo has an example of every rule.
+func TestAdvice(t *testing.T) {
+	c := start(t)
+	subs := "00000000-0000-0000-0000-000000000001,00000000-0000-0000-0000-000000000002,00000000-0000-0000-0000-000000000004"
+	var v struct{ Loading bool }
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if c.call(200, "GET", "/bgm/api/inventory?subscription="+subs, "", "", &v); !v.Loading {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("still loading")
+		}
+	}
+	var a struct {
+		Total float64
+		Items []struct {
+			Rule, Title string
+			Amount      *float64
+			Counted     bool
+		}
+		Gaps []string
+	}
+	c.call(200, "GET", "/bgm/api/advice?subscription="+subs, "", "", &a)
+	sum, rules := 0.0, map[string]bool{}
+	for _, r := range a.Items {
+		rules[r.Rule] = true
+		if r.Counted {
+			sum += *r.Amount
+		}
+	}
+	for _, rule := range []string{"unattached-disks", "unused-ips", "stopped", "match-reservation", "node-pool-size", "postgresql-size", "postgresql-ha", "postgresql-storage", "new-reservation", "growth"} {
+		if !rules[rule] {
+			t.Errorf("no example of %s", rule)
+		}
+	}
+	if d := sum - a.Total; d > 0.01 || d < -0.01 || len(a.Gaps) > 0 {
+		t.Errorf("total %v, sum %v, gaps %q", a.Total, sum, a.Gaps)
+	}
+}
