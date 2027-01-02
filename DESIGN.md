@@ -80,7 +80,7 @@ Icons come from one set, GitHub's Octicons (MIT), in one color and ordinary: no 
 | `x` | close or take out, without a text: `xButton()` |
 | `check`, `alert`, `x-circle`, `circle-slash` | a state: fine, changed, failed, cannot be reached |
 | `key` in a badge | values that were generated |
-| `icon("hfm")`, `kvm`, `pgp`, `bgm` | the tools, in the bar, on their card and in their heading |
+| `icon("hfm")`, `kvm`, `pgp` | the tools, in the bar, on their card and in their heading |
 
 - The word comes first. An action that is not in the list has no icon; the same action always has the same one.
 - An icon stands before the text, 6px away (`--s2`), is 1.1em big, just above the text, and has its color and its middle line.
