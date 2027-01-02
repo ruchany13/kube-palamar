@@ -39,13 +39,15 @@
       <section class="card ask env-setup" id="env-setup" hidden></section>
       <div class="note env-failures" id="env-failures" hidden></div>
       <div class="bulk-bar action-panel" id="action-panel" hidden></div>
-      <table class="grid">
-        <thead><tr>
-          <th class="cb"><input type="checkbox" id="sel-all" title="Select all for diff / apply"></th>
-          <th>Release</th><th class="opt">Chart</th><th>Version</th><th>Status</th><th>Installed in</th>
-        </tr></thead>
-        <tbody id="rows"></tbody>
-      </table>
+      <div class="rel-box">
+        <table class="grid">
+          <thead><tr>
+            <th class="cb"><input type="checkbox" id="sel-all" title="Select all for diff / apply"></th>
+            <th>Release</th><th class="opt">Chart</th><th>Version</th><th>Status</th><th>Installed in</th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
     </main>
 
     <!-- Updates -->
