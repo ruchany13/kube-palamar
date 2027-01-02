@@ -34,9 +34,10 @@ type chartVersion struct {
 
 type cluster struct {
 	Down            bool                    `yaml:"down"`
-	Releases        map[string]releaseDrift `yaml:"releases"` // by namespace/name
-	CRDs            map[string]string       `yaml:"crds"`     // name: bundle version
-	Vaults          []string                `yaml:"vaults"`
+	Releases        map[string]releaseDrift `yaml:"releases"`      // by namespace/name
+	CRDs            map[string]string       `yaml:"crds"`          // name: bundle version
+	Vaults          []string                `yaml:"vaults"`        // read through a ClusterSecretStore
+	SecretStores    map[string]string       `yaml:"secret_stores"` // namespace: vault
 	ExternalSecrets []*externalSecret       `yaml:"external_secrets"`
 	Volumes         []volume                `yaml:"volumes"`
 	deployed        map[string]*deployment
@@ -65,6 +66,8 @@ type externalSecret struct {
 	Keys      []string `yaml:"keys"`
 	Regexp    string   `yaml:"regexp"`
 	Error     string   `yaml:"error"`
+	Store     string   `yaml:"store"` // the vault of a ClusterSecretStore
+	Local     string   `yaml:"local"` // or of a SecretStore
 	refreshed time.Time
 }
 
@@ -568,8 +571,13 @@ func (c *cli) kubectl(cmd []string, unknown error) (any, error) {
 	case has(cmd, "clustersecretstore"):
 		items := []any{}
 		for _, v := range k.Vaults {
-			items = append(items, map[string]any{"spec": map[string]any{"provider": map[string]any{
-				"azurekv": map[string]any{"vaultUrl": keyvault.URI(v)}}}})
+			items = append(items, secretStore("", v))
+		}
+		return map[string]any{"items": items}, nil
+	case has(cmd, "secretstore"):
+		items := []any{}
+		for ns, v := range k.SecretStores {
+			items = append(items, secretStore(ns, v))
 		}
 		return map[string]any{"items": items}, nil
 	case has(cmd, "get") && has(cmd, "pv"):
@@ -587,20 +595,28 @@ func (c *cli) kubectl(cmd []string, unknown error) (any, error) {
 		}
 		es.refreshed = time.Now()
 		return "annotated", nil
-	case has(cmd, "get") && has(cmd, "-A"):
-		items := []any{}
-		for _, es := range k.ExternalSecrets {
-			items = append(items, es.object())
-		}
-		return map[string]any{"items": items}, nil
-	case has(cmd, "get") && has(cmd, "externalsecret"):
+	case has(cmd, "get") && after(cmd, "externalsecret") != "-A" && after(cmd, "externalsecret") != "-n":
 		es, err := find("externalsecret")
 		if err != nil {
 			return nil, err
 		}
 		return es.object(), nil
+	case has(cmd, "get") && has(cmd, "externalsecret"):
+		items := []any{}
+		for _, es := range k.ExternalSecrets {
+			if has(cmd, "-A") || es.Namespace == after(cmd, "-n") {
+				items = append(items, es.object())
+			}
+		}
+		return map[string]any{"items": items}, nil
 	}
 	return nil, unknown
+}
+
+// secretStore is a store that reads a vault; it has the vault's name.
+func secretStore(namespace, vault string) map[string]any {
+	return map[string]any{"metadata": map[string]any{"name": vault, "namespace": namespace}, "spec": map[string]any{
+		"provider": map[string]any{"azurekv": map[string]any{"vaultUrl": keyvault.URI(vault)}}}}
 }
 
 func (es *externalSecret) object() map[string]any {
@@ -608,7 +624,11 @@ func (es *externalSecret) object() map[string]any {
 	if es.Error != "" {
 		ready = map[string]any{"type": "Ready", "status": "False", "reason": "SecretSyncedError", "message": es.Error}
 	}
-	spec := map[string]any{"target": map[string]any{"name": es.Target}}
+	store := map[string]any{"kind": "ClusterSecretStore", "name": es.Store}
+	if es.Local != "" {
+		store = map[string]any{"name": es.Local} // the kind left out is SecretStore
+	}
+	spec := map[string]any{"target": map[string]any{"name": es.Target}, "secretStoreRef": store}
 	data := []any{}
 	for _, key := range es.Keys {
 		data = append(data, map[string]any{"remoteRef": map[string]any{"key": key}})

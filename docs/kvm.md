@@ -103,8 +103,21 @@ If your cluster reads secrets from Key Vault with the [External Secrets Operator
 secret and press **Find in cluster**. kvm shows the ExternalSecrets that read it, the Kubernetes secret they write to, and
 their state. **Force-sync** refreshes one now instead of at its next interval; your app may still need a restart.
 
-kvm connects to a cluster only when you press the button. If several clusters read the vault it asks once which one to
+kvm connects to a cluster only when you press a button. If several clusters read the vault it asks once which one to
 use; **Look in another cluster** changes that. Without kubectl this part is not shown.
+
+**Settings > Kubernetes** lists which cluster reads each vault. **Find clusters** looks for it in every context of your
+kubeconfig. Check the list, choose where there are several, and press **Save**; nothing is written before that. A cluster
+that is already in your settings stays, and the list says when the vault was found in another one. kvm saves a new choice
+only after it has seen that the cluster reads the vault.
+
+- kvm looks for `ClusterSecretStore` and `SecretStore`. A `SecretStore` serves only its own namespace, so kvm shows only the
+  ExternalSecrets there that use it. A secret of the same name from another vault is not shown. If kvm does not find the
+  store in the cluster from your settings, it goes by the secret's name alone.
+- Clusters that could not be reached are named; the VPN may be off. So are those where you may not list all stores.
+  What was found is still used.
+- It only runs `kubectl get` with your own permissions: `list` on `clustersecretstores`, `secretstores` and
+  `externalsecrets`. Only **Force-sync** changes something.
 
 ## Apps and environments
 
@@ -112,11 +125,10 @@ If your secret names look like `shop-test--api--ConnectionStrings--Default`, tur
 kvm then reads the names as:
 
 ```text
-<app>-<env>--common--<key>      shared by every service of the app
-<app>-<env>--<service>--<key>   one service; overrides the common value
+<app>-<env>--<service>--<key>
 ```
 
-Names that do not fit keep their ordinary filter buttons. You get a button for each app and environment, a column for the service, and a note on which value overrides which.
+Names that do not fit keep their ordinary filter buttons. You get a button for each app and environment, and a column for the service.
 **New secret** builds the name from its parts and can create it in several environments at once, each with its own
 value. It refuses a name it could not read back. **Outside environments and scopes** at the top of the form is for any other name.
 
@@ -158,7 +170,6 @@ naming:
   apps:                          # apps with names of their own
     blog: "{app}--{scope}--{key}"
     crm: "{app}-{scope}-{key}"
-  shared_scope: common
   groups: []                     # e.g. [{prefix: platform, label: Infra}]
 ```
 
@@ -170,13 +181,12 @@ naming:
   template, must match the whole name, and uses
   [Go's syntax](https://pkg.go.dev/regexp/syntax), which has no lookahead. It only changes how names are
   read: `(?P<app>shop|web)-(?P<env>test|prod)--(?P<scope>.+?)--(?P<key>.+)`.
-- **`shared_scope`** is the scope whose values every service of the app gets.
 - **`groups`** are the prefixes of secrets that belong to no app: `<prefix>--<component>--<path>`, in every
   layout. The label is what the filter is called. Settings files from before this setting have the group `platform`,
   called Infra; kvm writes it into the file the next time it saves.
 
-Saving checks all of it: a template that cannot be read back, a regex that does not agree with the template
-for your apps and environments, a name over Key Vault's 127 characters, a group listed twice, or a group such
+Saving checks all of it: a template that cannot be read back, a regex that reads a name of
+your apps and environments as something else, a name over Key Vault's 127 characters, a group listed twice, or a group such
 as `shop-test` that looks like an app's prefix. If the section is wrong, kvm shows the reason instead of the
 secrets.
 

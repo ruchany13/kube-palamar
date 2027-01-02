@@ -47,7 +47,7 @@ func (a Tool) Build(hosts []string) (http.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("Azure CLI credential: %w", err)
 	}
-	kube := NewKubectl(runner, func() map[string]string { return a.Source.Get().KubeContexts })
+	kube := NewKubectl(runner)
 	fmt.Printf("kvm config: %s\n", a.Source.File())
 	return NewServer(backend, kube, a.Source.Get, hosts, a.Source), nil
 }

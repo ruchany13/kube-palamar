@@ -8,11 +8,6 @@ import (
 	"strings"
 )
 
-// What a name means when the `naming:` section does not say otherwise.
-const (
-	DefaultSharedScope = "common"
-)
-
 // EarlierGroups is the group every installation had before groups were a setting. A file from then gets it
 // when it is read (shared.EarlierNaming); in any other no prefix is special.
 func EarlierGroups() []Group { return []Group{{Prefix: "platform", Label: "Infra"}} }
@@ -28,17 +23,15 @@ type Group struct {
 //	naming:
 //	  template: "{app}-{env}--{scope}--{key}"
 //	  regex: ""
-//	  shared_scope: common
 //	  groups:
 //	    - {prefix: platform, label: Infra}
 //
-// What is left out keeps the value above. Names are always built from the template; the regex, with groups
-// called app, env, scope and key, only changes how they are read. Without groups no prefix is special. Use
-// Resolve to work with names.
+// Without a template names have the default layout; other keys, such as the earlier shared_scope, are ignored.
+// Names are always built from the template; the regex, with groups called app, env, scope and key, only
+// changes how they are read. Without groups no prefix is special. Use Resolve to work with names.
 type Naming struct {
-	Template    string `yaml:"template,omitempty" json:"template"`
-	Regex       string `yaml:"regex,omitempty" json:"regex"`
-	SharedScope string `yaml:"shared_scope,omitempty" json:"shared_scope"`
+	Template string `yaml:"template,omitempty" json:"template"`
+	Regex    string `yaml:"regex,omitempty" json:"regex"`
 	// Apps are the templates of apps whose names are built differently from Template.
 	Apps   map[string]string `yaml:"apps,omitempty" json:"apps,omitempty"`
 	Groups []Group           `yaml:"groups,omitempty" json:"groups"` // nil: not written; there are none
@@ -46,7 +39,7 @@ type Naming struct {
 
 // IsZero: nothing is set, so the section is left out of the file. An empty list of groups is a setting.
 func (n Naming) IsZero() bool {
-	return n.Template == "" && n.Regex == "" && n.SharedScope == "" && len(n.Apps) == 0 && n.Groups == nil
+	return n.Template == "" && n.Regex == "" && len(n.Apps) == 0 && n.Groups == nil
 }
 
 // MarshalYAML keeps `groups: []`, which omitempty would drop.
@@ -56,12 +49,11 @@ func (n Naming) MarshalYAML() (any, error) {
 		return plain(n), nil
 	}
 	return struct {
-		Template    string            `yaml:"template,omitempty"`
-		Regex       string            `yaml:"regex,omitempty"`
-		SharedScope string            `yaml:"shared_scope,omitempty"`
-		Apps        map[string]string `yaml:"apps,omitempty"`
-		Groups      []Group           `yaml:"groups"`
-	}{n.Template, n.Regex, n.SharedScope, n.Apps, n.Groups}, nil
+		Template string            `yaml:"template,omitempty"`
+		Regex    string            `yaml:"regex,omitempty"`
+		Apps     map[string]string `yaml:"apps,omitempty"`
+		Groups   []Group           `yaml:"groups"`
+	}{n.Template, n.Regex, n.Apps, n.Groups}, nil
 }
 
 // Clone copies n; nil stays nil.
@@ -94,7 +86,13 @@ func (n *Naming) Check(targets []AppEnv) error {
 			return fmt.Errorf("These secret names do not say the environment, so %s and %s of %s cannot share the vault %s: both would use the same names.", other, t.Env, t.App, t.Vault)
 		}
 		envs[at] = t.Env
-		if _, err := c.AppSecret(t.App, t.Env, c.SharedScope, "ConnectionStrings--Default"); err != nil {
+		const scope, key = "api", "ConnectionStrings--Default"
+		if l := c.layoutOf(t.App); l.read != l.derived {
+			if _, ok := match(l.read, l.build(parts{t.App, t.Env, scope, key})); !ok {
+				continue // the regex may know only the services there are; AppSecret checks every real name
+			}
+		}
+		if _, err := c.AppSecret(t.App, t.Env, scope, key); err != nil {
 			return err
 		}
 	}
@@ -102,9 +100,6 @@ func (n *Naming) Check(targets []AppEnv) error {
 }
 
 func (c Convention) validate() error {
-	if c.layout.has("scope") && !c.layout.part["scope"].MatchString(c.SharedScope) || len(c.SharedScope) > maxPart {
-		return fmt.Errorf("naming: shared_scope %q does not fit the template: lowercase letters and digits, and single dashes where the template allows them, at most 40 characters.", c.SharedScope)
-	}
 	seen := map[string]bool{}
 	for _, g := range c.Groups {
 		switch {
@@ -142,10 +137,9 @@ func (l *layout) takesPrefix(prefix string) bool {
 // Convention is Naming with every default filled in: it reads and builds secret names. Get one from
 // Naming.Resolve or Default.
 type Convention struct {
-	Template    string  `json:"template"`
-	Regex       string  `json:"regex"`
-	SharedScope string  `json:"shared_scope"`
-	Groups      []Group `json:"groups"`
+	Template string  `json:"template"`
+	Regex    string  `json:"regex"`
+	Groups   []Group `json:"groups"`
 	// Apps are the templates of the apps with names of their own.
 	Apps   map[string]string `json:"apps,omitempty"`
 	layout *layout
@@ -220,7 +214,7 @@ func (n *Naming) Resolve() (Convention, error) {
 	if n == nil {
 		n = &Naming{}
 	}
-	c := Convention{Template: or(n.Template, DefaultTemplate), Regex: n.Regex, SharedScope: or(n.SharedScope, DefaultSharedScope),
+	c := Convention{Template: or(n.Template, DefaultTemplate), Regex: n.Regex,
 		Apps: n.Apps, Groups: append([]Group{}, n.Groups...)}
 	for i := range c.Groups {
 		c.Groups[i].Label = or(c.Groups[i].Label, c.Groups[i].Prefix)

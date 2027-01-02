@@ -112,11 +112,10 @@ func TestNamesWithoutEnvOrService(t *testing.T) {
 		t.Errorf("%+v", built)
 	}
 	var det struct {
-		ESO     ESOName
-		Related map[string]any
+		ESO ESOName
 	}
 	c.req("GET", "/api/vaults/kv-b/secrets/shop--Db--Pwd", nil, hd).json(t, &det)
-	if det.ESO.Env != "live" || det.Related["overrides"] != nil {
+	if det.ESO.Env != "live" {
 		t.Errorf("%+v", det)
 	}
 	if _, prod := c.mark("kv-b"); !prod {

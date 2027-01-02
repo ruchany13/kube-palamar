@@ -36,7 +36,7 @@ func TestPlainKVM(t *testing.T) {
 
 	var det map[string]any
 	c.req("GET", "/api/vaults/kv-x-test-01/secrets/shop-prod--api--A", nil, hd).json(t, &det)
-	if det["eso"] != nil || det["related"] != nil || det["props"] == nil {
+	if det["eso"] != nil || det["props"] == nil {
 		t.Fatalf("%v", det)
 	}
 	for _, r := range []resp{c.req("GET", "/api/compare?app=shop&base=test", nil, hd),

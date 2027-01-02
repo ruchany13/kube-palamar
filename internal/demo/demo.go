@@ -68,7 +68,7 @@ func New(o Options) (*palamar.Server, error) {
 		{Name: "kvm", Title: "KV Manager", About: "Demo Key Vaults.",
 			Build: func(hosts []string) (http.Handler, error) {
 				src := kvm.NewSource(filepath.Join(o.Dir, "kvm.yaml"), store)
-				kube := kubectl{kvm.NewKubectl(cli, func() map[string]string { return src.Get().KubeContexts })}
+				kube := kubectl{kvm.NewKubectl(cli)}
 				return kvm.NewServer(vaults, kube, src.Get, hosts, src), nil
 			}},
 	}

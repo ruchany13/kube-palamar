@@ -42,7 +42,7 @@ test("the shared settings have only what every tool shares, and keep the rest", 
   await expect(body.getByRole("link", { name: "Documentation" })).toBeVisible();
 
   const before = await file(page);
-  expect(before.products[0].environments[2]).toMatchObject({ vault: "kv-demo-prod-01", kube_context: "demo-prod", namespace: "shop-prod", prod: true });
+  expect(before.products[0].environments[2]).toMatchObject({ vault: "kv-demo-prod-01", kube_context: "demo-prod", prod: true });
   const kvm = body.getByRole("checkbox", { name: /KV Manager/ });
   await kvm.uncheck();
   await expect(page.locator("#toasts")).toContainText("KV Manager is off.");
