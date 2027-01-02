@@ -271,6 +271,29 @@ test("Kubernetes is asked only with the button", async ({ page }) => {
   await saveSettings(page);
 });
 
+test("which cluster reads which vault is found with a button and written with Save", async ({ page }) => {
+  const calls = [];
+  page.on("request", (r) => { if (r.url().endsWith("/api/clusters")) calls.push(r.url()); });
+  const file = async () => (await (await page.request.get("/kvm/api/settings", { headers: { "X-KVM": "1" } })).json()).config.kube_contexts;
+  await openVault(page, "kv-demo-test-01");
+  await openSettings(page);
+  const box = page.locator("#set-kubernetes"), row = (vault) => box.locator(".mark-row", { hasText: vault });
+  await expect(row("kv-demo-test-01")).toContainText("demo-test"); // from the file, without a search
+  await expect(row("kv-demo-shared-01")).toHaveCount(0);
+  expect(calls).toEqual([]);
+
+  const before = await file();
+  await box.getByRole("button", { name: "Find clusters" }).click();
+  await expect(box).toContainText("Could not be reached: demo-dr");
+  await expect(row("kv-demo-locked-01").locator("select")).toHaveValue("demo-prod"); // the only one
+  await expect(row("kv-demo-shared-01").locator("select")).toHaveValue(""); // two: the user chooses
+  expect(await file()).toEqual(before);
+  await row("kv-demo-shared-01").locator("select").selectOption("demo-prod");
+  await saveSettings(page);
+  expect(await file()).toEqual({ ...before, "kv-demo-locked-01": "demo-prod", "kv-demo-shared-01": "demo-prod" });
+  await expect(row("kv-demo-shared-01")).toContainText("demo-prod");
+});
+
 test("apps and environments are a view that can be turned on", async ({ page }) => {
   await openVault(page, "kv-demo-test-01");
   await openSettings(page);

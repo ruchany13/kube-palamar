@@ -101,8 +101,21 @@ If your cluster reads secrets from Key Vault with the [External Secrets Operator
 secret and press **Find in cluster**. kvm shows the ExternalSecrets that read it, the Kubernetes secret they write to, and
 their state. **Force-sync** refreshes one now instead of at its next interval; your app may still need a restart.
 
-kvm connects to a cluster only when you press the button. If several clusters read the vault it asks once which one to
+kvm connects to a cluster only when you press a button. If several clusters read the vault it asks once which one to
 use; **Look in another cluster** changes that. Without kubectl this part is not shown.
+
+**Settings > Kubernetes** lists which cluster reads each vault. **Find clusters** looks for it in every context of your
+kubeconfig. Check the list, choose where there are several, and press **Save**; nothing is written before that. A cluster
+that is already in your settings stays, and the list says when the vault was found in another one. kvm saves a new choice
+only after it has seen that the cluster reads the vault.
+
+- kvm looks for `ClusterSecretStore` and `SecretStore`. A `SecretStore` serves only its own namespace, so kvm shows only the
+  ExternalSecrets there that use it. A secret of the same name from another vault is not shown. If kvm does not find the
+  store in the cluster from your settings, it goes by the secret's name alone.
+- Clusters that could not be reached are named; the VPN may be off. So are those where you may not list all stores.
+  What was found is still used.
+- It only runs `kubectl get` with your own permissions: `list` on `clustersecretstores`, `secretstores` and
+  `externalsecrets`. Only **Force-sync** changes something.
 
 ## Apps and environments
 
