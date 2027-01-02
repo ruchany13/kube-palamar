@@ -20,7 +20,7 @@
 //	helmfile:  {file: ~/src/infra/helmfile.yaml.gotmpl, environments: {test: {test: true, contexts: [shop-test]}}}
 //	pgp:       {key_vault: true, servers: {...}, server_roles: {...}, layouts: {...}} (see pgp.go)
 //
-// When the file does not exist every tool uses its own file (kvm.yaml, pgp.yaml, hfm.yaml).
+// palamar creates the file. A tool that runs alone without it uses its own (kvm.yaml, pgp.yaml, hfm.yaml).
 package shared
 
 import (

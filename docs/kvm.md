@@ -129,6 +129,7 @@ kvm then reads the names as:
 ```
 
 Names that do not fit keep their ordinary filter buttons. You get a button for each app and environment, and a column for the service.
+**Not in a filter** lists the secrets that no other button shows, also those of a button you have hidden.
 **New secret** builds the name from its parts and can create it in several environments at once, each with its own
 value. It refuses a name it could not read back. **Outside environments and scopes** at the top of the form is for any other name.
 

@@ -23,7 +23,7 @@
 .svc-list .scope { color: var(--muted); font: var(--fs-xs) var(--mono); }
 .form .actions { justify-content: flex-start; margin-top: var(--s1); }
 .plan { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
-.log { margin: 0; background: var(--bg-deep); max-height: calc(100vh - 150px); }
+.log { margin: 0; background: var(--bg-deep); max-height: calc(100vh - var(--bar) - 120px); }
 .log .ok { color: var(--ok-text); } .log .err { color: var(--danger-text); } .log .run { color: var(--accent-text); } .log .stop { color: var(--warn); }
 
 /* runs */

@@ -40,15 +40,24 @@ func TestPgpIsOnOnlyWhenInUse(t *testing.T) {
 			store := shared.NewStore(filepath.Join(dir, "palamar.yaml"))
 			p := pgp.Tool{Source: pgp.NewSource(filepath.Join(dir, "pgp.yaml"), store)}
 			build := func([]string) (http.Handler, error) { return http.NotFoundHandler(), nil }
-			s := New([]Tool{{Name: "hfm", Build: build}, {Name: "pgp", Build: build, InUse: p.InUse}}, Settings{Store: store}, nil)
+			s := New([]Tool{{Name: "hfm", Build: build}, {Name: "pgp", Build: build, InUse: p.InUse}}, Settings{Store: store, Legacy: func() string { return filepath.Join(dir, "ops.yaml") }}, nil)
 			on := func() bool {
 				return slices.ContainsFunc(s.health(), func(h ToolHealth) bool { return h.Name == "pgp" })
+			}
+			if c.shared == "" { // the setup page ticks the same tools
+				if s.toolList()[1].On != c.want || len(s.health()) != 0 {
+					t.Fatalf("before setup: %+v", s.toolList())
+				}
+				if err := s.create(nil); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if on() != c.want || s.toolList()[1].On != c.want || !s.toolList()[0].On {
 				t.Fatalf("pgp on: %v, want %v", on(), c.want)
 			}
 			if name == "new installation" { // turned on later, in the settings
-				if err := store.Save(shared.Config{Tools: []string{"hfm", "pgp"}}, ""); err != nil {
+				_, sha, _ := store.Raw()
+				if err := store.Update(sha, func(c *shared.Config) error { c.Tools = []string{"hfm", "pgp"}; return nil }); err != nil {
 					t.Fatal(err)
 				}
 				if !on() {

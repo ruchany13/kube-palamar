@@ -52,14 +52,11 @@ func TestDiscoverPresets(t *testing.T) {
 	for _, p := range DiscoverPresets(earlierConv, names) {
 		byID[p.ID] = p
 	}
-	if byID["platform"].Label != "Infra" || byID["platform"].Count != 1 {
+	if byID["platform"].Label != "Infra" || len(byID["platform"].Names) != 1 {
 		t.Fatalf("platform preset: %+v", byID["platform"])
 	}
-	if byID["lumo-test"].Count != 2 || *byID["lumo-test"].Regex != `^lumo-test--` {
-		t.Fatalf("lumo-test preset: %+v %s", byID["lumo-test"], *byID["lumo-test"].Regex)
-	}
-	if byID["other"].Count != 1 {
-		t.Fatalf("other preset: %+v", byID["other"])
+	if len(byID["lumo-test"].Names) != 2 {
+		t.Fatalf("lumo-test preset: %+v", byID["lumo-test"])
 	}
 }
 

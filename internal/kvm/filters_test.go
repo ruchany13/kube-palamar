@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/ruchany13/kube-palamar/internal/core/eso"
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
 )
 
@@ -77,8 +78,45 @@ func TestNamedAndHiddenButtons(t *testing.T) {
 		{Match: "shop-test--*", Label: "Shop"}, {Match: "platform--", Hidden: true}}
 	eq(t, label(Presets(nil, saved, names)), []string{"Addresses", "Shop", "Mail", "shop-test--api"}, "saved")
 	c := conv(t, earlier)
-	eq(t, label(Presets(&c, nil, names)), []string{"Infra", "shop-test", "db", "mail", "Other names"}, "apps and environments")
-	eq(t, label(Presets(&c, saved, names)), []string{"Addresses", "Shop", "Mail", "Other names"}, "apps and environments, saved")
+	eq(t, label(Presets(&c, nil, names)), []string{"Infra", "shop-test", "db", "mail", "Not in a filter"}, "apps and environments")
+	eq(t, label(Presets(&c, saved, names)), []string{"Addresses", "Shop", "Mail", "Not in a filter"}, "apps and environments, saved")
+}
+
+// Every secret is behind a button, and behind the last one only when no other has it.
+func TestNotInAFilter(t *testing.T) {
+	c := conv(t, eso.Naming{})
+	names := join(many(6, "platform--otel--"), many(2, "shop-test--api--"), []string{"shop-test--odd", "tls-cert", "MyUrl"})
+	left := func(saved ...shared.Filter) []string {
+		ps := Presets(&c, saved, names)
+		seen := map[string]bool{}
+		for i, p := range ps {
+			if p.Kind == eso.KindOther {
+				if i != len(ps)-1 {
+					t.Errorf("not the last button: %+v", ps)
+				}
+				for _, n := range p.Names {
+					if seen[n] {
+						t.Errorf("%s is behind another button too", n)
+					}
+				}
+				return p.Names
+			}
+			for _, n := range p.Names {
+				seen[n] = true
+			}
+		}
+		return nil
+	}
+	eq(t, left(), []string{"tls-cert", "MyUrl"}, "found buttons")
+	eq(t, left(shared.Filter{Match: "*url*"}), []string{"tls-cert"}, "a filter of the user")
+	eq(t, left(shared.Filter{Match: "*url*"}, shared.Filter{Match: "tls-"}), []string(nil), "nothing is left")
+	eq(t, left(shared.Filter{Match: "platform--otel--", Hidden: true}), join(many(6, "platform--otel--"), []string{"tls-cert", "MyUrl"}), "a hidden button")
+	eq(t, left(shared.Filter{Match: "shop-test--*", Hidden: true}), join(many(2, "shop-test--api--"), []string{"shop-test--odd", "tls-cert", "MyUrl"}), "a hidden app")
+	for _, p := range Presets(nil, nil, names) {
+		if p.Kind == eso.KindOther {
+			t.Error("the plain list shows everything, so it has no such button")
+		}
+	}
 }
 
 func TestFilterButtonsAreSaved(t *testing.T) {

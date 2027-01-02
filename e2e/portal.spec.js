@@ -8,6 +8,30 @@ test("the portal lists the tools and the settings open", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Shared settings" })).toBeVisible();
 });
 
+test("the top bar leaves room for itself and fits a small screen", async ({ page }) => {
+  await page.route("**/_palamar/api/health", async (route) => { // with every tool there is
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: [...(await res.json()), { name: "pgp", title: "PG Provision Manager", state: "ready" }] });
+  });
+  for (const width of [1280, 480, 360]) {
+    await page.setViewportSize({ width, height: 700 });
+    for (const path of ["/", "/hfm/", "/kvm/"]) {
+      await page.goto(path);
+      await expect(page.locator('#palamar-bar a[href="/pgp/"]')).toBeVisible();
+      const bar = await page.locator("#palamar-bar").boundingBox();
+      expect(bar.height).toBe(38);
+      expect((await page.locator("body").boundingBox()).y).toBe(38);
+      for (const link of await page.locator("#palamar-bar a").all()) {
+        const box = await link.boundingBox();
+        expect(box.y).toBeGreaterThanOrEqual(3);
+        expect(box.y + box.height).toBeLessThanOrEqual(35);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+  }
+});
+
 test("the language is changed in the settings, for every tool", async ({ page }) => {
   await page.goto("/#settings");
   await expect(page.locator("#palamar-bar .lang")).toHaveCount(0);
@@ -50,17 +74,6 @@ test("the shared settings have only what every tool shares, and keep the rest", 
   await kvm.check();
   await expect(page.locator('#palamar-bar a[href="/kvm/"]')).toBeVisible();
   expect(await file(page)).toEqual(before);
-});
-
-test("without a settings file the page leads to setup", async ({ page }) => {
-  await page.route("**/_palamar/api/settings", async (route) => {
-    const res = await route.fetch();
-    await route.fulfill({ response: res, json: { ...(await res.json()), exists: false } });
-  });
-  await page.goto("/#settings");
-  await expect(page.locator("#set-body").getByRole("checkbox").first()).toBeDisabled();
-  await page.getByRole("link", { name: "Set up →" }).click();
-  await expect(page).toHaveURL(/#setup$/);
 });
 
 test("earlier settings are shown before they replace anything", async ({ page }) => {

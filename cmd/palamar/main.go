@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -52,7 +53,13 @@ func main() {
 			Needs: []palamar.Need{{Cmd: "az", Why: "only with Key Vault turned on", Optional: true}}},
 	}
 	set := palamar.Settings{Store: store, Seed: func() (shared.Config, error) {
-		return palamar.Seed(k.Source.OwnView(), p.Source.OwnView(), hfm.LoadConfig().Helmfile)
+		kv, kvErr := k.Source.OwnView()
+		pg, pgErr := p.Source.OwnView()
+		hf, hfErr := hfm.ReadConfig()
+		if err := errors.Join(kvErr, pgErr, hfErr); err != nil {
+			return shared.Config{}, err
+		}
+		return palamar.Seed(kv, pg, hf.Helmfile)
 	}}
 	diffText := false
 	spec := cli.Spec{

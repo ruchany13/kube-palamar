@@ -29,14 +29,11 @@ var (
 
 func TestPresetsOfOtherLayouts(t *testing.T) {
 	get := func(n eso.Naming, names ...string) []Preset { return DiscoverPresets(conv(t, n), names) }
-	regex := "^data--"
 	eq(t, get(envFirst, "test-shop--api--A", "data--x--y", "data--odd", "test-shop--shared--A", "platform--a--b"), []Preset{
-		{Kind: "platform", ID: "data", Label: "data", Regex: &regex, Count: 2, Match: "data--*", Found: true},
-		{Kind: "app", ID: "test-shop", Label: "test-shop", App: "shop", Env: "test", Count: 2, Match: "test-shop--*", Found: true},
-		{Kind: "other", ID: "other", Label: "Other names", Count: 1, Found: true}}, "env first")
+		{Kind: "platform", ID: "data", Label: "data", Names: []string{"data--x--y", "data--odd"}, Match: "data--*", Found: true},
+		{Kind: "app", ID: "test-shop", Label: "test-shop", App: "shop", Env: "test", Names: []string{"test-shop--api--A", "test-shop--shared--A"}, Match: "test-shop--*", Found: true}}, "env first")
 	eq(t, get(withRegex, "my-blog-test-web-ui--A", "shop-stage-api--A"), []Preset{
-		{Kind: "app", ID: "my-blog-test", Label: "my-blog-test", App: "my-blog", Env: "test", Count: 1, Match: "my-blog-test-*", Found: true},
-		{Kind: "other", ID: "other", Label: "Other names", Count: 1, Found: true}}, "regex")
+		{Kind: "app", ID: "my-blog-test", Label: "my-blog-test", App: "my-blog", Env: "test", Names: []string{"my-blog-test-web-ui--A"}, Match: "my-blog-test-*", Found: true}}, "regex")
 }
 
 func TestCompareInOtherLayouts(t *testing.T) {

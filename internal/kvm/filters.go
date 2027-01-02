@@ -12,13 +12,13 @@ import (
 
 // Preset is a filter button above the list.
 type Preset struct {
-	Kind  string  `json:"kind"` // filter (a pattern), app, platform (a group) or other
-	ID    string  `json:"id"`
-	Label string  `json:"label"`
-	App   string  `json:"app,omitempty"`
-	Env   string  `json:"env,omitempty"`
-	Regex *string `json:"regex"` // nil: the page compares kind, app and env
-	Count int     `json:"count"`
+	Kind  string `json:"kind"` // filter (a pattern), app, platform (a group) or other
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	App   string `json:"app,omitempty"`
+	Env   string `json:"env,omitempty"`
+	// Names are the secrets behind the button. The page counts and lists these, and has no rule of its own.
+	Names []string `json:"names"`
 	// Match is the pattern a name or "hidden" is saved under; empty when the button cannot be changed.
 	Match string `json:"match,omitempty"`
 	// Found: kvm found it in the names. The others the user made.
@@ -97,54 +97,50 @@ func FoundFilters(names []string, total int) []string {
 }
 
 func patternPreset(f shared.Filter, names []string) Preset {
-	p := Preset{Kind: "filter", ID: f.Match, Label: f.Label, Regex: sp(f.Regex()), Match: f.Match, Named: f.Label != ""}
+	p := Preset{Kind: "filter", ID: f.Match, Label: f.Label, Match: f.Match, Named: f.Label != ""}
 	if p.Label == "" { // the text without the * at its ends; one in the middle stays
 		p.Label = strings.Trim(f.Match, "*")
 	}
 	re := regexp.MustCompile("(?i)" + f.Regex())
-	for _, n := range names {
-		if re.MatchString(n) {
-			p.Count++
-		}
-	}
+	p.Names = keep(names, re.MatchString)
 	return p
+}
+
+// keep are the names that ok accepts.
+func keep(names []string, ok func(string) bool) []string {
+	return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return !ok(n) })
 }
 
 // Presets are the buttons for a vault: the user's own filters, then what kvm finds: apps and groups with the
 // apps and environments view (conv), and the beginnings the other names share. Saved names and "hidden" apply to both.
+// That view starts from its buttons, so a last one has the names that are behind none of them.
 func Presets(conv *eso.Convention, saved []shared.Filter, names []string) []Preset {
 	var found []Preset
 	rest := names // what the apps and groups leave over
 	if conv != nil {
 		found = DiscoverPresets(*conv, names)
-		rest = slices.DeleteFunc(slices.Clone(names), func(n string) bool {
+		rest = keep(names, func(n string) bool {
 			_, group := conv.GroupOf(n)
-			return group || conv.Parse(n).Kind != eso.KindOther
+			return !group && conv.Parse(n).Kind == eso.KindOther
 		})
 	}
-	var beginnings []Preset
 	// An app of the settings whose names kvm cannot read yet: what starts with its name.
 	if conv != nil {
 		for _, app := range conv.KnownApps() {
 			if slices.ContainsFunc(found, func(p Preset) bool { return p.App == app }) {
 				continue
 			}
-			if p := patternPreset(shared.Filter{Match: app + "-*"}, rest); p.Count > 0 {
+			if p := patternPreset(shared.Filter{Match: app + "-*"}, rest); len(p.Names) > 0 {
 				p.Label, p.Found = app, true
-				beginnings = append(beginnings, p)
-				rest = slices.DeleteFunc(rest, func(n string) bool { return strings.HasPrefix(n, app+"-") })
+				found = append(found, p)
+				rest = keep(rest, func(n string) bool { return !strings.HasPrefix(n, app+"-") })
 			}
 		}
 	}
 	for _, m := range FoundFilters(rest, len(names)) {
 		p := patternPreset(shared.Filter{Match: m}, names)
 		p.Label, p.Found = strings.TrimRight(m, "-*"), true
-		beginnings = append(beginnings, p)
-	}
-	if i := len(found) - 1; i >= 0 && found[i].Kind == eso.KindOther {
-		found = append(found[:i:i], append(beginnings, found[i])...) // the other names stay last
-	} else {
-		found = append(found, beginnings...)
+		found = append(found, p)
 	}
 	out, auto := []Preset{}, []Preset{}
 	byMatch := map[string]shared.Filter{}
@@ -169,48 +165,57 @@ func Presets(conv *eso.Convention, saved []shared.Filter, names []string) []Pres
 		if f.Hidden || taken[f.Key()] {
 			continue
 		}
-		if p := patternPreset(f, names); p.Count > 0 {
+		if p := patternPreset(f, names); len(p.Names) > 0 {
 			out = append(out, p)
 		}
 	}
-	return append(out, auto...)
+	out = append(out, auto...)
+	if conv != nil {
+		covered := map[string]bool{}
+		for _, p := range out {
+			for _, n := range p.Names {
+				covered[n] = true
+			}
+		}
+		if left := keep(names, func(n string) bool { return !covered[n] }); len(left) > 0 {
+			out = append(out, Preset{Kind: eso.KindOther, ID: "other", Label: "Not in a filter", Names: left, Found: true})
+		}
+	}
+	return out
 }
 
 // DiscoverPresets derives the buttons of the apps and environments view from the names in a vault.
 func DiscoverPresets(conv eso.Convention, names []string) []Preset {
-	groups, apps, other := map[string]int{}, map[string]*Preset{}, 0
-	for _, n := range names {
-		if p := conv.Parse(n); p.Kind == eso.KindApp {
-			id := *p.Prefix
-			if apps[id] == nil {
-				apps[id] = &Preset{Kind: p.Kind, ID: id, Label: id, App: p.App, Env: p.Env, Found: true}
-				if start, ok := conv.Start(p.App, p.Env); ok {
-					apps[id].Match = start + "*"
-				}
-				if conv.DefaultLayout(p.App) { // also lists names that only start like the app's
-					apps[id].Regex = startsWith(id)
-				}
-			}
-			apps[id].Count++
-		} else if g, ok := conv.GroupOf(n); ok {
-			groups[g.Prefix]++
-		} else {
-			other++
-		}
-	}
 	presets := []Preset{}
 	for _, g := range conv.Groups {
-		if groups[g.Prefix] > 0 {
-			presets = append(presets, Preset{Kind: eso.KindGroup, ID: g.Prefix, Label: g.Label, Regex: startsWith(g.Prefix), Count: groups[g.Prefix], Match: g.Prefix + "--*", Found: true})
+		if in := keep(names, startsWith(g.Prefix)); len(in) > 0 {
+			presets = append(presets, Preset{Kind: eso.KindGroup, ID: g.Prefix, Label: g.Label, Names: in, Match: g.Prefix + "--*", Found: true})
 		}
 	}
-	for _, id := range sortedKeys(apps) {
-		presets = append(presets, *apps[id])
+	apps := map[string]*Preset{}
+	for _, n := range names {
+		p := conv.Parse(n)
+		if p.Kind != eso.KindApp {
+			continue
+		}
+		id := *p.Prefix
+		if apps[id] == nil {
+			apps[id] = &Preset{Kind: p.Kind, ID: id, Label: id, App: p.App, Env: p.Env, Found: true}
+			if start, ok := conv.Start(p.App, p.Env); ok {
+				apps[id].Match = start + "*"
+			}
+		}
+		apps[id].Names = append(apps[id].Names, n)
 	}
-	if other > 0 {
-		presets = append(presets, Preset{Kind: eso.KindOther, ID: "other", Label: "Other names", Count: other, Found: true})
+	for _, id := range sortedKeys(apps) {
+		if conv.DefaultLayout(apps[id].App) { // also the names that only start like the app's
+			apps[id].Names = keep(names, startsWith(id))
+		}
+		presets = append(presets, *apps[id])
 	}
 	return presets
 }
 
-func startsWith(prefix string) *string { return sp("^" + regexp.QuoteMeta(prefix) + "--") }
+func startsWith(prefix string) func(string) bool {
+	return func(name string) bool { return strings.HasPrefix(name, prefix+"--") }
+}
