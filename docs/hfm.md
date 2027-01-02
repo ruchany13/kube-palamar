@@ -9,6 +9,8 @@ runs where.
 
 This guide walks through a normal day with hfm.
 
+![The Releases tab of hfm: one row per release, with the environments it is installed in](images/hfm.png)
+
 ## Installation
 
 hfm ships inside `palamar` (see the [README](../README.md)), where it runs under
@@ -32,16 +34,28 @@ after moving a CLI it needs.
 You need `helmfile`, `helm` and the [helm-diff](https://github.com/databus23/helm-diff) plugin,
 plus kube contexts for your clusters. [Requirements](../README.md#requirements) shows how to install them.
 
-hfm sends each release to the cluster helmfile would use: the release's `kubeContext`, or else
-`helmDefaults.kubeContext`. If neither is set, releases go to your *current* context, so with more than
-one cluster, give every release a context, usually from an environment value:
+hfm sends each release to the cluster helmfile would use, and the Helmfile has to name it. The first of these
+that is set counts:
+
+| Order | Where | Applies to |
+|-------|-------|------------|
+| 1 | `HELMFILE_KUBE_CONTEXT` in hfm's environment (helmfile's `--kube-context`) | everything, rarely what you want |
+| 2 | `kubeContext` of the release | that release |
+| 3 | `environments.<env>.kubeContext` | the releases of that environment |
+| 4 | `helmDefaults.kubeContext` | all other releases |
+
+**hfm never uses the context that kubectl has selected at the moment.** An environment with an installed release
+that has no context is an error, "kube context not found": hfm names the releases, hides the environment and
+runs nothing there, while the others keep working. If no environment has one, hfm shows the error
+instead of the releases.
+
+Often the context comes from an environment value. The value's name (`cluster` here) is up to you:
 
 ```yaml
 environments:
   shop-test:
     values:
       - cluster: shop-test   # the kube context's name
-        tier: test
   shop-prod:
     values:
       - cluster: shop-prod
@@ -51,8 +65,20 @@ releases:
     kubeContext: "{{ .Values.cluster }}"
 ```
 
-`tier: test` marks an environment as a test environment (more on that under
-[Production safety](#production-safety)).
+### What the helmfile can look like
+
+hfm reads the environments from the helmfile, or from the files under its `bases:`. That part must not contain
+templates. A helmfile without environments has helmfile's own one, `default`, and it counts as production.
+
+Releases can be written in any indentation, and `{{ if }}` may leave some of them out of an environment. When
+hfm cannot tell which block of the file a release comes from, as with `{{ range }}`, everything works except
+**Write to Helmfile**: change those versions by hand.
+
+These are not supported:
+
+- a `helmfile.d` directory as the file, and releases of nested `helmfiles:` (they are not listed): open those
+  helmfiles one at a time,
+- `condition:`: hfm shows such a release as installed even where its condition is off. Use `installed:` instead.
 
 ## Starting hfm
 
@@ -76,6 +102,9 @@ environment doesn't render (a typo in a values file, a broken kustomize patch), 
 yellow box with the error at the top of the page and carries on with the others. Fix the file and press
 **Reload**.
 
+The first time, hfm lists your environments and asks which ones are for testing. Mark them, press **Save**, and
+you are ready.
+
 ## The Releases tab
 
 Each row is one release block of your helmfile. A release usually exists in several environments, so
@@ -87,12 +116,15 @@ The status column tells you how each installation compares with the helmfile:
 
 | Status | Meaning |
 |--------|---------|
-| ✓ in sync | `helmfile diff` found nothing to change |
-| ⚠ out of sync | the diff found changes: someone changed the cluster, or the helmfile moved on |
-| ✗ missing on cluster | helm doesn't know this release on that cluster |
-| ✗ helm failed | the last helm operation on the release failed |
-| ? unreachable | the cluster didn't answer with that context within 5 seconds |
-| ? status error | the cluster answered, but `helm list` failed there (for example, no permission) |
+| in sync | `helmfile diff` found nothing to change |
+| out of sync | the diff found changes: someone changed the cluster, or the helmfile moved on |
+| missing on cluster | helm doesn't know this release on that cluster |
+| helm failed | the last helm operation on the release failed |
+| unreachable | the cluster didn't answer with that context within 5 seconds |
+| status error | the cluster answered, but `helm list` failed there (for example, no permission) |
+
+Under **Installed in** the color of a name says test or production. An icon next to it says that its own diff
+found changes or failed, or that its cluster cannot be reached; point at it for the details.
 
 **Rescan clusters** runs a read-only diff for every installation and refreshes the deployed versions.
 Use **Out of sync only** to see just what needs attention, and the search box to filter by release,
@@ -106,7 +138,8 @@ the `installed:` expression from the file, `needs`, and each installation's stat
 
 1. Tick the releases you want to work on, or use **Diff → Apply** on an out-of-sync row.
 2. Pick the environments in the panel that opens. hfm only offers environments where the releases are
-   installed.
+   installed. Each box is a kube context, that is, one cluster, with the environments installed there. An
+   environment whose releases go to several clusters has a box that names all of them.
 3. Press **Diff**. Each installation runs `helmfile diff` with a selector that matches exactly that
    release (hfm checks the selector with `helmfile list` first). Output streams into the **Jobs** tab.
 4. When the diffs are done, hfm shows one card per installation with the number of added, changed and
@@ -124,12 +157,16 @@ A few things hfm does for you:
   repository indexes. A locally configured repository with a different URL is rejected.
 - If two environments produce *different* diffs for the same installation, you have to pick one; it
   won't apply both to the same release.
-- Diffs run up to eight at a time (`concurrency:` in the config). Applies run one at a time, in
+- Diffs run up to eight at a time (`concurrency:` in the settings). Applies run one at a time, in
   dependency order (`needs`).
 - Before a job starts, hfm asks each kube context once (`kubectl version`, 5 s timeout). Installations
   on a cluster that does not answer fail at once with "cluster unreachable" instead of waiting a minute
   for helmfile to time out; the rest of the job still runs. The cluster status shows them as
   *unreachable*.
+- At the start of a diff, and again right before each release is applied, hfm renders the environment once more.
+  If the release no longer goes to the kube context and namespace on the page, or the environment changed between
+  test and production, it does not run: press **Reload** and run the diff again. A change in the moment between
+  this check and helmfile's own start is not noticed.
 - **Stop remaining** in a running job lets the current release finish and skips the rest.
 
 ## CRDs that Helm does not own
@@ -166,7 +203,7 @@ When you diff a release that the file lists, hfm adds a **CRDs** card (badge *CR
 release's cards:
 
 - CRDs are cluster-scoped, so there is one card per kube context, not per environment: two environments on
-  one cluster share it. The card is marked PROD when any of those environments is production.
+  one cluster share it. The card is marked **Prod** when any of those environments is production.
 - The card runs `kubectl --context <ctx> diff --server-side -f <source> …` and shows the changed and added
   objects. Server-side apply is used because large CRDs do not fit the annotation that client-side apply
   writes.
@@ -182,7 +219,8 @@ them, set the flag for that release; otherwise find out who owns the field first
 (`kubectl get crd <name> --show-managed-fields -o yaml`). One kubectl call covers all sources of a
 release, so the flag on an `extra` set applies to the whole release.
 
-A broken `crds.yaml` fails the diff with its parse error; a missing one turns the feature off. hfm needs
+A broken `crds.yaml` fails the diff with its parse error; a missing one turns the feature off, and so does a
+`crds.yaml` that is a Kubernetes manifest instead of this list. hfm needs
 `kubectl` on the `PATH` for CRD cards. On Windows `kubectl diff` also needs a `diff` program on the `PATH`;
 Git for Windows has one in `C:\Program Files\Git\usr\bin`. [`examples/crds.yaml`](../examples/crds.yaml) has the same example.
 
@@ -208,12 +246,18 @@ you can go back to a diff while you decide. Jobs are kept in memory only; a rest
 
 ## Production safety
 
-hfm treats every environment as production unless you say otherwise. An environment is a test
-environment when its values contain `tier: test`, or when it is listed under `test_envs:` in
-`~/.config/palamar/hfm.yaml`. Applying to production needs `PROD` typed in the confirmation dialog;
-diffs never need it, because they change nothing.
+Every environment counts as production until you mark it as **Test** in the list that the **Environments** button
+opens. Before an apply to production hfm asks you to type `PROD`; diffs never ask, because they change nothing.
+Your choice belongs to the environment and its cluster: a new environment, or one that moves to another cluster,
+is production until you choose again. `tier: test` in the helmfile, and `test_envs` in the settings of earlier
+versions, are only suggestions in that list.
+
+You can turn the question off at the bottom of the same list. hfm then shows a red bar until you turn it on again.
 
 ## Configuration
+
+Press **Settings** at the top of hfm to enter the path of your Helmfile and how many diffs run at once. When hfm does
+not know your Helmfile yet, it asks for the path when you open it.
 
 Everything is optional. `~/.config/palamar/hfm.yaml`:
 
@@ -221,21 +265,25 @@ Everything is optional. `~/.config/palamar/hfm.yaml`:
 file: ~/src/infra/helmfile/helmfile.yaml.gotmpl   # so hfm can start from anywhere
 port: 8766
 concurrency: 8                                    # parallel diff runs
-test_envs: [dev, staging]                         # never ask for PROD here
 hosts: [hfm.mybox.internal]                       # extra host names for the UI
 ```
+
+`file` and `concurrency` can also be written under `helmfile:` in the shared `palamar.yaml`; it comes before `hfm.yaml`. `--concurrency` wins over both files. What you
+choose on hfm's page is saved under `helmfile:` in `palamar.yaml`, or in `hfm.yaml` when there is no
+`palamar.yaml`. Only that one file counts, and if it cannot be read, everything is production. If you installed the hfm service with an earlier version, run `hfm service install` again: the old one
+was started with a fixed `--concurrency`.
 
 The helmfile is found in this order: `--file`, `$HFM_FILE`, `helmfile.file` in the shared
 `palamar.yaml` (when that file exists), `file:` in the config, then
 `helmfile.yaml.gotmpl`, `helmfile.yaml`, `helmfile.yml`, then `helmfile.yaml.tmpl` in the current
 directory. **Reload** re-resolves a path from settings, so you can switch helmfiles without restarting.
 A path passed with
-`--file`, `$HFM_FILE`, or discovered in the working directory remains fixed; restart hfm to change it.
+`--file` or `$HFM_FILE` stays; restart hfm to change it.
 
 ## Troubleshooting
 
 - **The page doesn't load and the log keeps repeating an error:** run `hfm logs`. If no environment
-  renders at all, hfm cannot start; run `helmfile -e <env> build` in a terminal to see the full error.
+  renders at all, hfm shows no releases; run `helmfile -e <env> build` in a terminal to see the full error.
 - **"cluster unreachable: <context>":** the cluster's API server didn't answer within 5 seconds: a VPN
   is off, the cluster is stopped, or the address in your kubeconfig is wrong. `kubectl --context <name>
   get ns` shows the error. A context that doesn't exist on this machine, or that you aren't logged in

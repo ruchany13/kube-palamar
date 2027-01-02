@@ -1,19 +1,37 @@
-# Shared settings of palamar-demo. The helmfile path is always the helmfile next to this file.
+# Shared settings of palamar-demo. Without helmfile.file hfm opens the helmfile next to this file.
 products:
   shop:
     environments:
       test:
         vault: kv-demo-test-01
         kube_context: demo-test
-        namespace: shop-test
       stage:
         vault: kv-demo-stage-01
         kube_context: demo-test
-        namespace: shop-stage
       prod:
         vault: kv-demo-prod-01
         kube_context: demo-prod
-        namespace: shop-prod
         prod: true
+  storefront:
+    environments:
+      test: {vault: kv-demo-test-01}
+      stage: {vault: kv-demo-stage-01}
+      prod: {vault: kv-demo-prod-01, prod: true}
+  blog:
+    environments:
+      test: {vault: kv-demo-test-01}
+      stage: {vault: kv-demo-stage-01}
+      prod: {vault: kv-demo-prod-01, prod: true}
+  crm:
+    environments:
+      test: {vault: kv-demo-test-01}
+      stage: {vault: kv-demo-stage-01}
+      prod: {vault: kv-demo-prod-01, prod: true}
+# shop's names are built the usual way; these apps have their own.
+naming:
+  apps:
+    storefront: "{app}-{env}-{scope}-{key}"
+    blog: "{app}--{scope}--{key}"
+    crm: "{app}-{scope}-{key}"
 keyvault:
-  non_prod_vaults: [kv-demo-stage-01] # its name alone counts as production
+  use_naming: false # kvm as it starts for a new user

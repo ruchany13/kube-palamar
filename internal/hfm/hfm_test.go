@@ -41,17 +41,6 @@ func TestDefinitionsAndInstallations(t *testing.T) {
 	eq(t, insts["c2"].Prod, true, "c2 prod")
 }
 
-func TestTestEnvsSkipProdConfirmation(t *testing.T) {
-	e := newEnv(t)
-	e.state.TestEnvs = []string{"b-prod"}
-	if e.state.IsProdEnv("b-prod", map[string]any{"tier": "prod"}) {
-		t.Fatal("test_envs must win over tier")
-	}
-	if !e.state.IsProdEnv("other", map[string]any{}) {
-		t.Fatal("env without tier is prod")
-	}
-}
-
 func TestSelectorDisambiguatesSameName(t *testing.T) {
 	e := newEnv(t)
 	_, sel, err := e.state.Target(0, "a-tst")
@@ -464,7 +453,7 @@ func TestApplyMarksInstallationInSync(t *testing.T) {
 
 func TestScanRunsBesideUserJobs(t *testing.T) {
 	e := newEnv(t)
-	jobs := NewJobManager(e.state, e.cli, 4)
+	jobs := NewJobManager(e.state, e.cli, func() int { return 4 })
 	jobs.jobs["s"] = &Job{ID: "s", Kind: "diff", Intent: "scan", Status: "running"}
 	jobs.order = append(jobs.order, "s")
 	if _, err := jobs.StartScan(nil); err == nil || !strings.Contains(err.Error(), "sync scan is already running") {
@@ -725,11 +714,12 @@ func TestBuildOutputWithOCIPullLinesParses(t *testing.T) {
 	lines := strings.SplitAfter(out, "\n")
 	mid := len(lines) / 2
 	noisy := strings.Join(lines[:mid], "") + "Pulling ghcr.io/acme/charts/gateway:2.7.0\nPulled: ghcr.io/acme/charts/gateway:2.7.0\nDigest: sha256:abc\n" + strings.Join(lines[mid:], "")
-	_, _, a, err := ParseBuild("b-prod", noisy)
+	got, err := ParseBuild("b-prod", noisy)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, b, _ := ParseBuild("b-prod", out)
+	want, _ := ParseBuild("b-prod", out)
+	a, b := got.releases, want.releases
 	eq(t, len(a), len(b), "release count")
 	for i := range a {
 		eq(t, a[i].Name, b[i].Name, "name")
@@ -764,21 +754,22 @@ func TestPathProviderSwitchesOnReloadAndKeepsOldOnFailure(t *testing.T) {
 
 func TestStderrWarningsDoNotBreakBuildParsing(t *testing.T) {
 	// helmfile prints "WARNING: ... installed: false. ..." on stderr; only stdout is parsed.
-	envs, _, rels, err := ParseBuild("b-prod", buildOutput("b-prod"))
-	if err != nil || len(rels) != 4 || envs == nil {
+	out, err := ParseBuild("b-prod", buildOutput("b-prod"))
+	if err != nil || len(out.releases) != 4 || len(out.envs) != 3 {
 		t.Fatal(err)
 	}
-	if _, _, _, err := ParseBuild("b-prod", buildOutput("b-prod")+"WARNING: release x needs y, but y is not installed due to installed: false.\n"); err == nil {
+	if _, err := ParseBuild("b-prod", buildOutput("b-prod")+"WARNING: release x needs y, but y is not installed due to installed: false.\n"); err == nil {
 		t.Fatal("merged stderr is expected to break YAML; Run must keep it apart")
 	}
 }
 
 func TestHelmDefaultsKubeContext(t *testing.T) {
 	out := "helmDefaults:\n  kubeContext: shared\nreleases:\n  - name: a\n    namespace: x\n    chart: r/a\n  - name: b\n    namespace: x\n    chart: r/b\n    kubeContext: own\n"
-	_, _, rendered, err := ParseBuild("e", out)
+	parsed, err := ParseBuild("e", out)
 	if err != nil {
 		t.Fatal(err)
 	}
+	rendered := parsed.releases
 	eq(t, rendered[0].Context, "shared", "helmDefaults.kubeContext")
 	eq(t, rendered[1].Context, "own", "release kubeContext wins")
 }

@@ -1,6 +1,7 @@
 // Package palamar runs hfm, kvm and pgp in one process on one port: each tool under its own path
 // (/hfm/, /kvm/, /pgp/), a portal page at /, a shared top bar, a Settings page for the shared
-// palamar.yaml, and a setup page that creates it on the first run and picks the tools to show.
+// palamar.yaml, and a setup page that picks the tools to show on the first run. palamar always works on palamar.yaml:
+// setup creates it, or the first tool that is opened.
 package palamar
 
 import (
@@ -31,9 +32,11 @@ const APIHeader = "X-Palamar"
 type Tool struct {
 	Name  string // path segment: hfm, kvm, pgp
 	Title string
-	Icon  string
 	About string // one line for the portal and the setup page
 	Needs []Need // the command-line tools it runs, checked on the setup page
+	For   string // who an optional tool is for, shown on the setup page
+	// InUse makes the tool optional: while palamar.yaml has no tools list, it is on only when this reports true.
+	InUse func() bool
 	// Build creates the tool's handler for the given Host allow-list. It runs in the background, so a
 	// slow tool (hfm renders every environment) does not hold up the others.
 	Build func(hosts []string) (http.Handler, error)
@@ -101,7 +104,7 @@ func (m *mount) retry(hosts []string) bool {
 // Settings reads and writes the shared file for the Settings page.
 type Settings struct {
 	Store *shared.Store
-	// Seed builds a first palamar.yaml from the tools' own files (kvm.yaml, pgp.yaml, hfm.yaml).
+	// Seed is what the tools' own files (kvm.yaml, pgp.yaml, hfm.yaml) hold, for a first palamar.yaml.
 	Seed func() (shared.Config, error)
 	// Legacy is the earlier tools' settings file (shared.LegacyPath when nil).
 	Legacy func() string
@@ -110,22 +113,24 @@ type Settings struct {
 // Server is palamar's handler.
 type Server struct {
 	http.Handler
-	mounts []*mount
-	store  *shared.Store
-	hosts  []string
+	mounts   []*mount
+	set      Settings
+	hosts    []string
+	creating sync.Mutex
 }
 
-// New mounts the tools and starts building those palamar.yaml turns on (all of them when it lists none);
-// hosts is palamar's Host allow-list. A tool turned on later is built when it is first asked for.
+// New mounts the tools and starts building those palamar.yaml turns on (when it lists none, all but the optional
+// tools that are not in use); hosts is palamar's Host allow-list. Without the file, and for a tool turned on later,
+// that waits until it is first asked for.
 func New(tools []Tool, set Settings, hosts []string) *Server {
-	s := &Server{store: set.Store, hosts: hosts}
+	s := &Server{set: set, hosts: hosts}
 	mux := http.NewServeMux()
 	ui := web.Sub("palamar")
 	cfg := s.config()
 	for _, t := range tools {
 		m := &mount{Tool: t, state: "off", since: time.Now()}
 		s.mounts = append(s.mounts, m)
-		if cfg.ToolOn(t.Name) {
+		if set.Store.Active() && m.on(cfg) {
 			m.start(hosts)
 		}
 		prefix := "/" + t.Name
@@ -136,7 +141,6 @@ func New(tools []Tool, set Settings, hosts []string) *Server {
 	mux.Handle("GET /_palamar/kit/", http.StripPrefix("/_palamar/kit/", server.Static(web.Sub("kit"))))
 	mux.Handle("GET /{$}", server.File(ui, "index.html"))
 	mux.Handle("GET /settings", http.RedirectHandler("/#settings", http.StatusFound))
-	mux.Handle("GET /setup", http.RedirectHandler("/#setup", http.StatusFound))
 	mux.Handle("GET /_palamar/api/health", server.Handler(500, func(*http.Request) (any, error) { return s.health(), nil }))
 	mux.Handle("GET /_palamar/api/tools", server.Handler(500, func(*http.Request) (any, error) { return s.toolList(), nil }))
 	mux.Handle("POST /_palamar/api/tools/{name}/retry", server.Handler(500, func(r *http.Request) (any, error) {
@@ -151,18 +155,15 @@ func New(tools []Tool, set Settings, hosts []string) *Server {
 		return nil, server.NotFound("No tool called %s.", r.PathValue("name"))
 	}))
 	set.routes(mux, s.names())
-	s.setupRoutes(mux, set)
+	s.setupRoutes(mux)
 	mux.Handle("/_palamar/api/", server.Handler(404, func(*http.Request) (any, error) { return nil, server.NotFound("Not found") }))
 	s.Handler = server.Secure(mux, server.Options{APIHeader: APIHeader, Hosts: hosts, APIPrefix: "/_palamar/api/"})
 	return s
 }
 
-// config is the current palamar.yaml (empty, so every tool is on, when there is none).
+// config is the current palamar.yaml (empty when there is none).
 func (s *Server) config() shared.Config {
-	if s.store == nil {
-		return shared.Config{}
-	}
-	c, _ := s.store.Get()
+	c, _ := s.set.Store.Get()
 	return c
 }
 
@@ -175,9 +176,14 @@ func (s *Server) names() []string {
 	return out
 }
 
+// on reports whether the settings turn m on.
+func (m *mount) on(cfg shared.Config) bool {
+	return cfg.ToolOn(m.Name) && (len(cfg.Tools) > 0 || m.InUse == nil || m.InUse())
+}
+
 // on reports whether m is turned on, and builds it if it was turned on since startup.
 func (s *Server) on(m *mount, cfg shared.Config) bool {
-	if !cfg.ToolOn(m.Name) {
+	if !m.on(cfg) {
 		return false
 	}
 	m.start(s.hosts)
@@ -188,22 +194,24 @@ func (s *Server) on(m *mount, cfg shared.Config) bool {
 type ToolHealth struct {
 	Name  string `json:"name"`
 	Title string `json:"title"`
-	Icon  string `json:"icon"`
 	About string `json:"about,omitempty"`
 	State string `json:"state"`
 	Error string `json:"error,omitempty"`
 }
 
-// health lists the tools that are turned on.
+// health lists the tools that are turned on; none before setup.
 func (s *Server) health() []ToolHealth {
 	out := []ToolHealth{}
+	if !s.set.Store.Active() {
+		return out
+	}
 	cfg := s.config()
 	for _, m := range s.mounts {
 		if !s.on(m, cfg) {
 			continue
 		}
 		state, err, _ := m.get()
-		out = append(out, ToolHealth{Name: m.Name, Title: m.Title, Icon: m.Icon, About: m.About, State: state, Error: err})
+		out = append(out, ToolHealth{Name: m.Name, Title: m.Title, About: m.About, State: state, Error: err})
 	}
 	return out
 }
@@ -212,8 +220,8 @@ func (s *Server) health() []ToolHealth {
 type ToolInfo struct {
 	Name  string  `json:"name"`
 	Title string  `json:"title"`
-	Icon  string  `json:"icon"`
 	About string  `json:"about,omitempty"`
+	For   string  `json:"for,omitempty"`
 	On    bool    `json:"on"`
 	Needs []Check `json:"needs"`
 }
@@ -228,7 +236,7 @@ func (s *Server) toolList() []ToolInfo {
 	out := []ToolInfo{}
 	cfg := s.config()
 	for _, m := range s.mounts {
-		ti := ToolInfo{Name: m.Name, Title: m.Title, Icon: m.Icon, About: m.About, On: cfg.ToolOn(m.Name), Needs: []Check{}}
+		ti := ToolInfo{Name: m.Name, Title: m.Title, About: m.About, For: m.For, On: m.on(cfg), Needs: []Check{}}
 		for _, n := range m.Needs {
 			path, _ := exec.LookPath(n.Cmd)
 			ti.Needs = append(ti.Needs, Check{Need: n, Path: path})
@@ -274,6 +282,14 @@ const barTags = `<link rel="stylesheet" href="/_palamar/static/bar.css"><script 
 
 func (s *Server) serveTool(m *mount) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := s.create(nil); err != nil {
+			if !strings.HasPrefix(r.URL.Path, "/api/") {
+				http.Redirect(w, r, "/", http.StatusFound) // the setup page says why
+				return
+			}
+			s.notReady(w, r, m, "error", err.Error())
+			return
+		}
 		if !s.on(m, s.config()) {
 			s.notReady(w, r, m, "off", "")
 			return
@@ -320,7 +336,7 @@ func (s *Server) notReady(w http.ResponseWriter, r *http.Request, m *mount, stat
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	title := html.EscapeString(m.Icon + " " + m.Title)
+	title := html.EscapeString(m.Title)
 	var b strings.Builder
 	b.WriteString(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>` + html.EscapeString(m.Title) + `</title>`)
 	b.WriteString(`<link rel="stylesheet" href="/_palamar/kit/base.css"><link rel="stylesheet" href="/_palamar/static/style.css">`)
@@ -328,20 +344,22 @@ func (s *Server) notReady(w http.ResponseWriter, r *http.Request, m *mount, stat
 		b.WriteString(`<meta http-equiv="refresh" content="2">`)
 	}
 	b.WriteString(barTags + `</head><body><main class="portal"><h1>` + title + `</h1>`)
+	// Like the pages of the tools: the texts are English here and i18n.js translates them.
+	const end = `</main><script src="/_palamar/kit/tr.js"></script><script src="/_palamar/static/tr.js"></script><script src="/_palamar/kit/i18n.js"></script><script src="/_palamar/kit/ui.js"></script></body></html>`
 	switch state {
 	case "off":
-		b.WriteString(`<p>It is turned off. Turn it on under Tools on the <a href="/#settings">⚙ Shared settings</a> page.</p>`)
-		b.WriteString(`</main></body></html>`)
+		b.WriteString(`<p>It is turned off. Turn it on under Tools on the <a href="/#settings">Shared settings</a> page.</p>`)
+		b.WriteString(end)
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte(b.String()))
 		return
 	case "loading":
 		fmt.Fprintf(&b, `<p class="muted">Starting… (%ds). This page reloads by itself.</p>`, int(time.Since(m.since).Seconds()))
 	default:
-		b.WriteString(`<p>It could not start:</p><pre class="err">` + html.EscapeString(msg) + `</pre>`)
-		b.WriteString(`<p class="muted">Fix the settings (<a href="/#settings">⚙ Settings</a>) or the tool's own file, then press Retry on the <a href="/">portal</a>.</p>`)
+		b.WriteString(`<p>It could not start:</p><pre class="box err-text">` + html.EscapeString(msg) + `</pre>`)
+		b.WriteString(`<p class="muted">Fix this, then press Retry on the <a href="/">portal</a>.</p>`)
 	}
-	b.WriteString(`</main></body></html>`)
+	b.WriteString(end)
 	w.WriteHeader(http.StatusServiceUnavailable)
 	_, _ = w.Write([]byte(b.String()))
 }

@@ -52,6 +52,14 @@ func LoadCRDSpecs(dir string) (map[string]CRDSpec, error) {
 // release's own CRDs build on, such as Gateway API under a gateway's CRDs. Relative paths are resolved
 // against dir, like helmfile does for values files.
 func ParseCRDSpecs(data []byte, dir string) (map[string]CRDSpec, error) {
+	// A manifest that happens to be called crds.yaml is not hfm's list.
+	var manifest struct {
+		APIVersion string `yaml:"apiVersion"`
+		Kind       string `yaml:"kind"`
+	}
+	if yaml.Unmarshal(data, &manifest) == nil && manifest.APIVersion != "" && manifest.Kind != "" {
+		return map[string]CRDSpec{}, nil
+	}
 	var raw map[string]crdSet
 	if err := yaml.Unmarshal(data, &raw); err != nil {
 		return nil, invalid("%s: %v", CRDFile, err)

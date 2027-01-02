@@ -1,20 +1,20 @@
 package eso
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParse(t *testing.T) {
-	n := Parse("shop-test--orders--ConnectionStrings--DefaultConnection")
+	n := Default().Parse("shop-test--orders--ConnectionStrings--DefaultConnection")
 	if n.Kind != "app" || n.App != "shop" || n.Env != "test" || *n.Scope != "orders" ||
-		*n.DotnetKey != "ConnectionStrings__DefaultConnection" || *n.K8sSecret != "orders-secrets" {
+		*n.DotnetKey != "ConnectionStrings__DefaultConnection" {
 		t.Fatalf("app: %+v", n)
 	}
-	if n := Parse("shop-test--common--Key"); *n.K8sSecret != "shared-secrets" {
-		t.Fatalf("common: %+v", n)
-	}
-	if n := Parse("platform--otel--postgres--test--password"); n.Kind != "platform" || *n.Scope != "otel" {
+	if n := earlier(t).Parse("platform--otel--postgres--test--password"); n.Kind != "platform" || *n.Scope != "otel" {
 		t.Fatalf("platform: %+v", n)
 	}
-	if n := Parse("random-name"); n.Kind != "other" {
+	if n := Default().Parse("random-name"); n.Kind != "other" {
 		t.Fatalf("other: %+v", n)
 	}
 }
@@ -35,7 +35,7 @@ func TestBuildAndAppSecret(t *testing.T) {
 			t.Errorf("AppSecret(%v) should fail", bad)
 		}
 	}
-	if _, err := Build("shop-test", "a", string(make([]byte, 130))); err == nil {
+	if _, err := AppSecret("shop", "test", "a", strings.Repeat("k", 130)); err == nil {
 		t.Error("too long name should fail")
 	}
 }

@@ -11,7 +11,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,16 +27,18 @@ import (
 
 var (
 	releasesRE    = regexp.MustCompile(`^releases:\s*(#.*)?$`)
-	versionLineRE = regexp.MustCompile(`^(    version:\s*)(["']?)([^"'\s#]+)(["']?)(\s*(#.*)?)$`)
-	installedRE   = regexp.MustCompile(`^    installed:\s*(.*?)\s*$`)
+	topLevelRE    = regexp.MustCompile(`^(---\s*$|[A-Za-z_][\w-]*:(\s|$))`)
+	itemRE        = regexp.MustCompile(`^( *)-( +)\S`)
+	releaseKeyRE  = regexp.MustCompile(`^( *(?:- +)?)(name|installed|version):(.*)$`)
+	versionLineRE = regexp.MustCompile(`^( *(?:- +)?version:\s*)(["']?)([^"'\s#]+)(["']?)(\s*(#.*)?)$`)
+	envSectionRE  = regexp.MustCompile(`(?m)^environments:`)
+	basesRE       = regexp.MustCompile(`(?m)^bases:`)
 	nameCommentRE = regexp.MustCompile(`\s+#\s?(.*)$`)
 	docSplitRE    = regexp.MustCompile(`(?m)^---\s*$`)
 	// helm prints OCI pull progress on stderr, and Run merges stderr into the output, so these lines can land
 	// anywhere inside YAML that helm/helmfile print.
 	pullLinesRE = regexp.MustCompile(`(?m)^(?:Pulling \S+[^\n]*|Pulled: \S+|Digest: \S+)\n?`)
 )
-
-const releaseStart = "  - name:"
 
 // StateError is a problem with the Helmfile or its state (HTTP 409).
 func StateError(format string, a ...any) error { return server.Conflict(format, a...) }
@@ -54,6 +58,7 @@ type Rendered struct {
 	Labels    map[string]string `json:"labels"`
 	Needs     []string          `json:"needs"`
 	Values    []string          `json:"values"`
+	absent    bool              // not rendered for this environment (see alignReleases)
 }
 
 func (r *Rendered) InstallationID() string {
@@ -71,6 +76,7 @@ func (r *Rendered) MarshalJSON() ([]byte, error) {
 // RawBlock is a release block in the Helmfile text.
 type RawBlock struct {
 	Start, End  int
+	Name        string // as written, maybe a template
 	Comment     *string
 	Installed   *string
 	VersionLine int // -1 when the block has no version line
@@ -108,19 +114,58 @@ type Snapshot struct {
 	LoadedAt     float64
 	EnvNames     []string
 	Envs         map[string]map[string]any
+	marks        map[string]Mark // what the user chose for each environment; see IsProd
+	choices      Choices         // the ones marks was made with
+	tier         map[string]bool // environments with tier: test, which is only a suggestion
 	Repositories map[string]string
 	Rendered     map[string][]*Rendered
-	Blocks       []RawBlock
-	Definitions  []*Definition
-	// Failed are environments whose `helmfile build` failed; they are left out of EnvNames so one broken
+	// Blocks are the release blocks of the file, one per definition. nil: they cannot be told apart
+	// (releases from a {{ range }}, for example), so the file is not edited.
+	Blocks      []RawBlock
+	Definitions []*Definition
+	// Failed are environments that cannot be used, see EnvFailure; they are left out of EnvNames so one broken
 	// environment does not take the others down.
 	Failed []EnvFailure
 }
 
-// EnvFailure is an environment that could not be rendered.
+// IsProd: an environment is production unless the user chose test for it.
+func (s *Snapshot) IsProd(env string) bool { return s.marks[env].State != markTest }
+
+// with is the snapshot with the user's choices as they are now.
+func (s *Snapshot) with(c Choices) *Snapshot {
+	next := *s
+	next.choices, next.marks = c, map[string]Mark{}
+	for _, env := range s.EnvNames {
+		next.marks[env] = c.mark(env, contexts(s.Rendered[env]), s.tier[env])
+	}
+	next.Definitions = make([]*Definition, len(s.Definitions))
+	for i, d := range s.Definitions {
+		def := *d
+		def.Installations = make([]*Installation, len(d.Installations))
+		for j, inst := range d.Installations {
+			in := *inst
+			in.Prod = slices.ContainsFunc(in.Envs, next.IsProd)
+			def.Installations[j] = &in
+		}
+		next.Definitions[i] = &def
+	}
+	return &next
+}
+
+// release is nil when a Reload since the caller's diff dropped the environment or the release.
+func (s *Snapshot) release(env string, index int) *Rendered {
+	if list := s.Rendered[env]; index >= 0 && index < len(list) {
+		return list[index]
+	}
+	return nil
+}
+
+// EnvFailure is an environment that could not be rendered or whose cluster is not known.
 type EnvFailure struct {
 	Name  string `json:"name"`
 	Error string `json:"error"`
+	// NoContext: it was rendered, but a release says no kube context.
+	NoContext bool `json:"no_context,omitempty"`
 }
 
 func now() float64 { return float64(time.Now().UnixNano()) / 1e9 }
@@ -133,46 +178,88 @@ func splitLines(text string) []string {
 	return strings.Split(text, "\n")
 }
 
-// ReleaseBlocks finds the release blocks ("  - name:" under "releases:") in the Helmfile text.
+// templateOpen reports whether a template action ({{ … }}) is still open after line.
+func templateOpen(open bool, line string) bool {
+	from, to := strings.LastIndex(line, "{{"), strings.LastIndex(line, "}}")
+	if from < 0 && to < 0 {
+		return open
+	}
+	return from > to
+}
+
+// ReleaseBlocks finds the release blocks in the Helmfile text: the items of every `releases:` list, whatever
+// their indentation and first key.
 func ReleaseBlocks(text string) ([]RawBlock, error) {
 	lines := splitLines(text)
-	start := -1
-	for i, l := range lines {
-		if releasesRE.MatchString(l) {
-			start = i
-			break
+	blocks := []RawBlock{}
+	found, in, open := false, false, false
+	indent := -1 // of the items' dashes in the current list
+	end := func(i int) {
+		if in && indent >= 0 {
+			blocks[len(blocks)-1].End = i
 		}
+		in, indent = false, -1
 	}
-	if start < 0 {
+	var columns []int // where the keys of each block start
+	for i, l := range lines {
+		inside := open
+		open = templateOpen(open, l)
+		if inside {
+			continue
+		}
+		if releasesRE.MatchString(l) {
+			end(i)
+			found, in = true, true
+			continue
+		}
+		if topLevelRE.MatchString(l) {
+			end(i)
+			continue
+		}
+		m := itemRE.FindStringSubmatch(l)
+		if !in || m == nil || (indent >= 0 && len(m[1]) != indent) {
+			continue
+		}
+		if indent >= 0 {
+			blocks[len(blocks)-1].End = i
+		}
+		indent = len(m[1])
+		blocks = append(blocks, RawBlock{Start: i, End: len(lines), VersionLine: -1})
+		columns = append(columns, indent+1+len(m[2]))
+	}
+	if !found {
 		return nil, StateError("No 'releases:' section found in Helmfile.")
 	}
-	var starts []int
-	for i := start + 1; i < len(lines); i++ {
-		if strings.HasPrefix(lines[i], releaseStart) {
-			starts = append(starts, i)
-		}
-	}
-	blocks := make([]RawBlock, 0, len(starts))
-	for n, s := range starts {
-		e := len(lines)
-		if n+1 < len(starts) {
-			e = starts[n+1]
-		}
-		b := RawBlock{Start: s, End: e, VersionLine: -1}
-		if m := nameCommentRE.FindStringSubmatch(lines[s][len(releaseStart):]); m != nil {
-			c := strings.TrimSpace(m[1])
-			b.Comment = &c
-		}
-		for i := s; i < e; i++ {
-			if m := installedRE.FindStringSubmatch(lines[i]); m != nil {
-				v := m[1]
+	for n := range blocks {
+		b := &blocks[n]
+		named := false
+		for i := b.Start; i < b.End; i++ {
+			m := releaseKeyRE.FindStringSubmatch(lines[i])
+			if m == nil || len(m[1]) != columns[n] || (i > b.Start && strings.Contains(m[1], "-")) {
+				continue
+			}
+			switch m[2] {
+			case "name":
+				if named {
+					continue
+				}
+				named = true
+				value := m[3]
+				if c := nameCommentRE.FindStringSubmatch(value); c != nil {
+					comment := strings.TrimSpace(c[1])
+					b.Comment = &comment
+					value = value[:len(value)-len(c[0])]
+				}
+				b.Name = strings.Trim(strings.TrimSpace(value), `"'`)
+			case "installed":
+				v := strings.TrimSpace(m[3])
 				b.Installed = &v
-			}
-			if matchVersionLine(lines[i]) != nil {
-				b.VersionLine = i
+			case "version":
+				if matchVersionLine(lines[i]) != nil {
+					b.VersionLine = i
+				}
 			}
 		}
-		blocks = append(blocks, b)
 	}
 	return blocks, nil
 }
@@ -211,6 +298,48 @@ func EnvironmentNames(text string) ([]string, error) {
 		}
 	}
 	return nil, StateError("No template-free 'environments:' section found.")
+}
+
+// environmentNames also looks where else helmfile takes environments from: the files under `bases:`. A
+// Helmfile without any environments has helmfile's own one, "default".
+func environmentNames(path, text string) ([]string, error) {
+	names, err := EnvironmentNames(text)
+	if err == nil {
+		return names, nil
+	}
+	known := !envSectionRE.MatchString(text) // false: there is a section that could not be read
+	for _, doc := range docSplitRE.Split(text, -1) {
+		if !basesRE.MatchString(doc) {
+			continue
+		}
+		var d struct {
+			Bases []string `yaml:"bases"`
+		}
+		if strings.Contains(doc, "{{") || yaml.Unmarshal([]byte(doc), &d) != nil {
+			known = false
+			continue
+		}
+		for _, base := range d.Bases {
+			if !filepath.IsAbs(base) {
+				base = filepath.Join(filepath.Dir(path), base)
+			}
+			data, rerr := os.ReadFile(base)
+			if rerr != nil {
+				known = false
+				continue
+			}
+			if names, berr := EnvironmentNames(string(data)); berr == nil {
+				return names, nil
+			}
+			if envSectionRE.Match(data) || basesRE.Match(data) {
+				known = false
+			}
+		}
+	}
+	if known {
+		return []string{"default"}, nil
+	}
+	return nil, err
 }
 
 func mapValue(n *yaml.Node, key string) *yaml.Node {
@@ -253,13 +382,23 @@ func mergeEnvValues(raw any) map[string]any {
 	return out
 }
 
+// envBuild is the parsed `helmfile build` output of one environment.
+type envBuild struct {
+	envs     map[string]any // all environments as the Helmfile has them
+	repos    map[string]string
+	releases []*Rendered
+	// resolved are the values this environment ends up with, files and defaults included. They can hold
+	// secrets: they are only looked up for tier: test and never leave this package.
+	resolved map[string]any
+	defaults bool // the Helmfile has `values:` of its own, the defaults of every environment
+}
+
 // ParseBuild parses `helmfile build` output of one environment.
-func ParseBuild(env, output string) (map[string]any, map[string]string, []*Rendered, error) {
+func ParseBuild(env, output string) (*envBuild, error) {
 	dec := yaml.NewDecoder(strings.NewReader(stripPullLines(output)))
-	envs := map[string]any{}
-	repos := map[string]string{}
+	out := &envBuild{envs: map[string]any{}, repos: map[string]string{}}
 	var releases []map[string]any
-	defaultContext := "" // helmDefaults.kubeContext applies to releases without their own
+	defaultContext := "" // helmDefaults.kubeContext
 	docs := 0
 	for {
 		var doc any
@@ -267,7 +406,7 @@ func ParseBuild(env, output string) (map[string]any, map[string]string, []*Rende
 			if errors.Is(err, io.EOF) {
 				break
 			}
-			return nil, nil, nil, StateError("%s: could not parse helmfile build output: %v", env, err)
+			return nil, StateError("%s: could not parse helmfile build output: %v", env, err)
 		}
 		d, ok := normalize(doc).(map[string]any)
 		if !ok {
@@ -276,8 +415,19 @@ func ParseBuild(env, output string) (map[string]any, map[string]string, []*Rende
 		docs++
 		if e, ok := d["environments"].(map[string]any); ok {
 			for k, v := range e {
-				envs[k] = v
+				out.envs[k] = v
 			}
+		}
+		if values, ok := d["renderedvalues"].(map[string]any); ok {
+			if out.resolved == nil {
+				out.resolved = map[string]any{}
+			}
+			for k, v := range values {
+				out.resolved[k] = v
+			}
+		}
+		if values, ok := d["values"].([]any); ok && len(values) > 0 {
+			out.defaults = true
 		}
 		if hd, ok := d["helmDefaults"].(map[string]any); ok && str(hd["kubeContext"]) != "" {
 			defaultContext = str(hd["kubeContext"])
@@ -285,7 +435,7 @@ func ParseBuild(env, output string) (map[string]any, map[string]string, []*Rende
 		if rs, ok := d["repositories"].([]any); ok {
 			for _, r := range rs {
 				if m, ok := r.(map[string]any); ok && str(m["name"]) != "" {
-					repos[str(m["name"])] = str(m["url"])
+					out.repos[str(m["name"])] = str(m["url"])
 				}
 			}
 		}
@@ -300,14 +450,19 @@ func ParseBuild(env, output string) (map[string]any, map[string]string, []*Rende
 		}
 	}
 	if docs == 0 {
-		return nil, nil, nil, StateError("%s: helmfile build returned empty output.", env)
+		return nil, StateError("%s: helmfile build returned empty output.", env)
 	}
-	rendered := make([]*Rendered, 0, len(releases))
+	out.releases = make([]*Rendered, 0, len(releases))
 	for i, r := range releases {
 		rel := &Rendered{
 			Env: env, Index: i, Name: str(r["name"]), Namespace: str(r["namespace"]), Chart: str(r["chart"]),
 			Context: str(r["kubeContext"]), Installed: r["installed"] != false,
 			Labels: map[string]string{}, Needs: []string{}, Values: []string{},
+		}
+		// helmfile writes the context it would use into each release. In case one does not: its order.
+		if rel.Context == "" {
+			e, _ := out.envs[env].(map[string]any)
+			rel.Context = str(e["kubeContext"])
 		}
 		if rel.Context == "" {
 			rel.Context = defaultContext
@@ -333,9 +488,9 @@ func ParseBuild(env, output string) (map[string]any, map[string]string, []*Rende
 				}
 			}
 		}
-		rendered = append(rendered, rel)
+		out.releases = append(out.releases, rel)
 	}
-	return envs, repos, rendered, nil
+	return out, nil
 }
 
 func chartKind(chart string, repos map[string]string, base string) string {
@@ -375,7 +530,7 @@ func selectorFor(release *Rendered, envReleases []*Rendered) (string, error) {
 	}
 	var matches []*Rendered
 	for _, r := range envReleases {
-		ok := true
+		ok := !r.absent
 		for _, kv := range wanted {
 			v, has := r.Labels[kv[0]]
 			if !has {
@@ -415,10 +570,13 @@ type HelmfileState struct {
 	path string
 	// PathProvider, when set, is asked for the file on every Load (Reload picks up a changed config).
 	PathProvider func() string
-	Runner       run.Runner
-	// TestEnvs are environments that never need prod confirmation, besides those with tier: test.
-	TestEnvs []string
+	// PathFixed: the path comes from --file or HFM_FILE, so the one in the settings is not used.
+	PathFixed bool
+	Runner    run.Runner
+	// Settings has the user's choices. nil: every environment is production.
+	Settings *Settings
 	snap     *Snapshot
+	problem  error // why there is no snapshot yet
 }
 
 func NewState(path string, runner run.Runner) *HelmfileState {
@@ -426,6 +584,9 @@ func NewState(path string, runner run.Runner) *HelmfileState {
 }
 
 func absPath(p string) string {
+	if p == "" {
+		return ""
+	}
 	if a, err := filepath.Abs(p); err == nil {
 		p = a
 	}
@@ -443,21 +604,22 @@ func (s *HelmfileState) Path() string {
 
 func (s *HelmfileState) Cwd() string { return filepath.Dir(s.Path()) }
 
-// IsProdEnv: only explicitly test-tier environments skip production confirmation.
-func (s *HelmfileState) IsProdEnv(name string, values map[string]any) bool {
-	for _, t := range s.TestEnvs {
-		if t == name {
-			return false
-		}
-	}
-	return values["tier"] != "test"
-}
-
 func (s *HelmfileState) Helmfile(env string, args ...string) []string {
 	return append([]string{"helmfile", "--no-color", "-f", s.Path(), "-e", env}, args...)
 }
 
 func (s *HelmfileState) Load() (*Snapshot, error) {
+	snap, err := s.loadNext()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.problem = nil
+	if s.snap == nil {
+		s.problem = err
+	}
+	return snap, err
+}
+
+func (s *HelmfileState) loadNext() (*Snapshot, error) {
 	if s.PathProvider != nil {
 		next := absPath(s.PathProvider())
 		s.mu.Lock()
@@ -468,7 +630,9 @@ func (s *HelmfileState) Load() (*Snapshot, error) {
 			snap, err := s.load()
 			if err != nil {
 				s.mu.Lock()
-				s.path = old // keep serving the file the current snapshot came from
+				if s.snap != nil {
+					s.path = old // keep serving the file the current snapshot came from
+				}
 				s.mu.Unlock()
 			}
 			return snap, err
@@ -477,14 +641,53 @@ func (s *HelmfileState) Load() (*Snapshot, error) {
 	return s.load()
 }
 
+// build renders one environment as the files are now.
+func (s *HelmfileState) build(env string) (*envBuild, error) {
+	res := s.Runner.Run(s.Helmfile(env, "build"), s.Cwd(), 120*time.Second)
+	if res.Code != 0 {
+		return nil, StateError("%s: helmfile build failed:\n%s", env, tailStr(strings.TrimSpace(res.Output()), 4000))
+	}
+	return ParseBuild(env, res.Stdout)
+}
+
+// contextsOf are the kube contexts of the installed releases with this name and namespace, sorted. Helmfile
+// allows the same release on several clusters.
+func contextsOf(releases []*Rendered, name, namespace string) []string {
+	out := []string{}
+	for _, r := range releases {
+		if r.Installed && r.Name == name && r.Namespace == namespace {
+			out = append(out, r.Context)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// unchanged is an error when a run would not do what the page shows, because the Helmfile, a values file or
+// a variable changed since it was loaded: b (the environment as it is now) has the release on another kube
+// context or on none, no longer has it, or is production now and was not. Versions and values may differ.
+func (s *Snapshot) unchanged(r *Run, b *envBuild) error {
+	rel := s.release(r.Env, r.Index)
+	same := rel != nil && rel.Name == r.Name && rel.Context == r.Context &&
+		slices.Equal(contextsOf(b.releases, rel.Name, rel.Namespace), contextsOf(s.Rendered[r.Env], rel.Name, rel.Namespace)) &&
+		(s.choices.mark(r.Env, contexts(b.releases), false).State != markTest) == s.IsProd(r.Env)
+	if !same {
+		return StateError("%s/%s: the Helmfile or its values changed since they were loaded. Press Reload, then run the diff again.", r.Env, r.Name)
+	}
+	return nil
+}
+
 func (s *HelmfileState) load() (*Snapshot, error) {
 	path := s.Path()
+	if path == "" {
+		return nil, StateError("hfm does not know your Helmfile yet.")
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, StateError("Helmfile not found: %s", path)
 	}
 	text := string(data)
-	names, err := EnvironmentNames(text)
+	names, err := environmentNames(path, text)
 	if err != nil {
 		return nil, err
 	}
@@ -493,10 +696,8 @@ func (s *HelmfileState) load() (*Snapshot, error) {
 		return nil, err
 	}
 	type result struct {
-		envs     map[string]any
-		repos    map[string]string
-		releases []*Rendered
-		err      error
+		*envBuild
+		err error
 	}
 	results := make([]result, len(names))
 	var wg sync.WaitGroup
@@ -507,23 +708,25 @@ func (s *HelmfileState) load() (*Snapshot, error) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			res := s.Runner.Run(s.Helmfile(env, "build"), filepath.Dir(path), 120*time.Second)
-			if res.Code != 0 {
-				results[i].err = StateError("%s: helmfile build failed:\n%s", env, tailStr(strings.TrimSpace(res.Output()), 4000))
-				return
-			}
-			r := &results[i]
-			r.envs, r.repos, r.releases, r.err = ParseBuild(env, res.Stdout)
+			results[i].envBuild, results[i].err = s.build(env)
 		}(i, env)
 	}
 	wg.Wait()
-	snap := &Snapshot{Path: path, LoadedAt: now(), Envs: map[string]map[string]any{},
+	snap := &Snapshot{Path: path, LoadedAt: now(), Envs: map[string]map[string]any{}, tier: map[string]bool{},
 		Repositories: map[string]string{}, Rendered: map[string][]*Rendered{}, Blocks: blocks}
 	sum := sha256.Sum256(data)
 	snap.SHA256 = hex.EncodeToString(sum[:])
 	var firstErr error
+	var missing []string
 	for i, env := range names {
 		r := results[i]
+		if r.err == nil {
+			if where := withoutContext(env, r.releases); where != "" {
+				missing = append(missing, where)
+				snap.Failed = append(snap.Failed, EnvFailure{Name: env, Error: noContextError(where).Error(), NoContext: true})
+				continue
+			}
+		}
 		if r.err != nil {
 			if firstErr == nil {
 				firstErr = r.err
@@ -541,15 +744,27 @@ func (s *HelmfileState) load() (*Snapshot, error) {
 			}
 		}
 		snap.EnvNames = append(snap.EnvNames, env)
+		// The Helmfile's own `values:` are defaults of every environment, production ones too.
+		snap.tier[env] = snap.Envs[env]["tier"] == "test" || (!r.defaults && r.resolved["tier"] == "test")
 	}
-	if len(snap.EnvNames) == 0 {
+	s.mu.Lock()
+	loaded := s.snap != nil
+	s.mu.Unlock()
+	switch {
+	case len(snap.EnvNames) > 0:
+		if snap.Definitions, err = s.buildDefinitions(snap); err != nil {
+			return nil, err
+		}
+	case len(missing) == 0:
 		return nil, firstErr
+	case !loaded:
+		return nil, noContextError(strings.Join(missing, "; "))
+	default:
+		// On Reload the old releases must go: helmfile reads the new file and would run them without a
+		// context. The page shows the failed environments until the file is fixed.
+		snap.Definitions = []*Definition{}
 	}
-	defs, err := s.buildDefinitions(snap)
-	if err != nil {
-		return nil, err
-	}
-	snap.Definitions = defs
+	snap = snap.with(s.Settings.choices())
 	s.mu.Lock()
 	s.snap = snap
 	s.mu.Unlock()
@@ -563,25 +778,84 @@ func tailStr(s string, n int) string {
 	return s
 }
 
-func (s *HelmfileState) buildDefinitions(snap *Snapshot) ([]*Definition, error) {
-	count := -1
+// alignReleases gives every environment the same list of releases when {{ if }} leaves some of them out: a
+// release has one index everywhere. Releases are told apart by name, and by order among equal names; where
+// one is missing stands an absent one that is not installed.
+func alignReleases(snap *Snapshot) (aligned bool) {
+	same := true
 	for _, env := range snap.EnvNames {
-		n := len(snap.Rendered[env])
-		if count >= 0 && n != count {
-			return nil, StateError("Environments rendered different release counts; definitions cannot be matched.")
+		same = same && len(snap.Rendered[env]) == len(snap.Rendered[snap.EnvNames[0]])
+	}
+	if same {
+		return false
+	}
+	type key struct {
+		name string
+		nth  int
+	}
+	var order []key
+	byEnv := map[string]map[key]*Rendered{}
+	for _, env := range snap.EnvNames {
+		count, at := map[string]int{}, 0
+		byEnv[env] = map[key]*Rendered{}
+		for _, r := range snap.Rendered[env] {
+			k := key{r.Name, count[r.Name]}
+			count[r.Name]++
+			byEnv[env][k] = r
+			if i := slices.Index(order, k); i >= 0 {
+				at = i + 1
+				continue
+			}
+			order = slices.Insert(order, at, k)
+			at++
 		}
-		count = n
 	}
-	if count != len(snap.Blocks) {
-		return nil, StateError("Rendered release count (%d) does not match release blocks in the file (%d).", count, len(snap.Blocks))
+	for _, env := range snap.EnvNames {
+		list := make([]*Rendered, len(order))
+		for i, k := range order {
+			r := byEnv[env][k]
+			if r == nil {
+				r = &Rendered{Env: env, Name: k.name, Labels: map[string]string{}, Needs: []string{}, Values: []string{}, absent: true}
+			}
+			r.Index = i
+			list[i] = r
+		}
+		snap.Rendered[env] = list
 	}
+	return true
+}
+
+// blocksMatch: block i of the file is release i. After alignReleases the order is a guess, so every block
+// must then have the release's name, and no two the same one.
+func blocksMatch(snap *Snapshot, aligned bool) bool {
+	first := snap.Rendered[snap.EnvNames[0]]
+	if len(first) != len(snap.Blocks) {
+		return false
+	}
+	seen := map[string]bool{}
+	for i, b := range snap.Blocks {
+		if aligned && (b.Name != first[i].Name || seen[b.Name]) {
+			return false
+		}
+		seen[b.Name] = true
+	}
+	return true
+}
+
+func (s *HelmfileState) buildDefinitions(snap *Snapshot) ([]*Definition, error) {
+	if aligned := alignReleases(snap); !blocksMatch(snap, aligned) {
+		snap.Blocks = nil
+	}
+	count := len(snap.Rendered[snap.EnvNames[0]])
 	base := filepath.Dir(snap.Path)
 	defs := make([]*Definition, 0, count)
 	for i := 0; i < count; i++ {
 		var perEnv, active []*Rendered
 		for _, env := range snap.EnvNames {
 			r := snap.Rendered[env][i]
-			perEnv = append(perEnv, r)
+			if !r.absent {
+				perEnv = append(perEnv, r)
+			}
 			if r.Installed {
 				active = append(active, r)
 			}
@@ -609,21 +883,22 @@ func (s *HelmfileState) buildDefinitions(snap *Snapshot) ([]*Definition, error) 
 				d.Installations = append(d.Installations, inst)
 			}
 			inst.Envs = append(inst.Envs, r.Env)
-			inst.Prod = inst.Prod || s.IsProdEnv(r.Env, snap.Envs[r.Env])
 			d.ActiveEnvs = append(d.ActiveEnvs, r.Env)
 			for _, n := range r.Needs {
 				d.Needs = appendUnique(d.Needs, n)
 			}
 		}
-		for _, r := range perEnv {
-			d.Targets[r.Env] = r
+		for _, env := range snap.EnvNames {
+			d.Targets[env] = snap.Rendered[env][i]
 		}
 		d.Label = strings.Join(d.Names, " / ")
-		block := snap.Blocks[i]
-		d.Comment = block.Comment
-		d.InstalledExpr = "true"
-		if block.Installed != nil {
-			d.InstalledExpr = *block.Installed
+		if snap.Blocks != nil {
+			block := snap.Blocks[i]
+			d.Comment = block.Comment
+			d.InstalledExpr = "true"
+			if block.Installed != nil {
+				d.InstalledExpr = *block.Installed
+			}
 		}
 		d.Kind = "unknown"
 		if len(d.Charts) > 0 {
@@ -636,12 +911,25 @@ func (s *HelmfileState) buildDefinitions(snap *Snapshot) ([]*Definition, error) 
 
 func (s *HelmfileState) Current() (*Snapshot, error) {
 	s.mu.Lock()
-	snap := s.snap
+	snap, problem := s.snap, s.problem
 	s.mu.Unlock()
+	if problem != nil {
+		return nil, problem // until Reload
+	}
 	if snap == nil {
 		return s.Load()
 	}
-	return snap, nil
+	c := s.Settings.choices()
+	if reflect.DeepEqual(c, snap.choices) {
+		return snap, nil
+	}
+	next := snap.with(c)
+	s.mu.Lock()
+	if s.snap == snap {
+		s.snap = next
+	}
+	s.mu.Unlock()
+	return next, nil
 }
 
 // Target returns the release of one env and its selector; it must be installed there.
@@ -686,25 +974,66 @@ func (s *HelmfileState) VerifySelector(r *Rendered, selector string) error {
 }
 
 func (s *HelmfileState) Public() (map[string]any, error) {
+	settings := s.Settings.public()
+	settings["fixed"] = s.PathFixed
+	out := map[string]any{"settings": settings, "prod_confirmation": s.Settings.prodConfirmation(), "problem": nil}
 	snap, err := s.Current()
-	if err != nil {
-		return nil, err
+	if err != nil { // the page shows why, and asks for the file
+		out["problem"], out["file"], out["loaded_at"] = err.Error(), s.Path(), nil
+		out["envs"], out["definitions"], out["failed_envs"] = []any{}, []any{}, []any{}
+		return out, nil
 	}
 	envs := make([]map[string]any, 0, len(snap.EnvNames))
 	for _, n := range snap.EnvNames {
-		e := map[string]any{"name": n}
+		e := map[string]any{}
 		for k, v := range snap.Envs[n] {
 			e[k] = v
 		}
-		e["prod"] = s.IsProdEnv(n, snap.Envs[n])
+		// An environment's own values may have these names too. The page groups by contexts.
+		e["name"], e["prod"], e["contexts"], e["mark"] = n, snap.IsProd(n), contexts(snap.Rendered[n]), snap.marks[n]
 		envs = append(envs, e)
 	}
 	failed := snap.Failed
 	if failed == nil {
 		failed = []EnvFailure{}
 	}
-	return map[string]any{"file": snap.Path, "loaded_at": snap.LoadedAt, "envs": envs, "definitions": snap.Definitions,
-		"failed_envs": failed}, nil
+	out["file"], out["loaded_at"], out["envs"], out["definitions"], out["failed_envs"] = snap.Path, snap.LoadedAt, envs, snap.Definitions, failed
+	return out, nil
+}
+
+// contexts are the kube contexts the installed releases go to, sorted.
+func contexts(releases []*Rendered) []string {
+	out := []string{}
+	for _, r := range releases {
+		if r.Installed {
+			out = appendUnique(out, r.Context)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// withoutContext names the installed releases that say no kube context: "dev (shop/api, web)", or "".
+func withoutContext(env string, releases []*Rendered) string {
+	var names []string
+	for _, r := range releases {
+		if r.Installed && r.Context == "" {
+			name := r.Name
+			if r.Namespace != "" {
+				name = r.Namespace + "/" + name
+			}
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s (%s)", env, strings.Join(names, ", "))
+}
+
+// noContextError: helm and helmfile would silently take the context that kubectl has selected at that moment.
+func noContextError(where string) error {
+	return StateError("kube context not found. Add kubeContext to the release, to the environment or to helmDefaults in the Helmfile; hfm does not use the context selected in kubectl. Missing for: %s", where)
 }
 
 // normalize turns decoded YAML into JSON-friendly values: maps with string keys, []any, int64/float64.

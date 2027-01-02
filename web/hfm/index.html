@@ -9,7 +9,7 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">Helmfile Manager</div>
+    <div class="brand" data-icon="hfm">Helmfile Manager</div>
     <nav class="tabs" id="views">
       <button class="tab active" data-view="releases">Releases</button>
       <button class="tab" data-view="updates">Updates</button>
@@ -17,9 +17,12 @@
     </nav>
     <div class="spacer"></div>
     <span class="muted mono file" id="file"></span>
-    <button class="btn sm" id="reload" title="Reload Helmfile (helmfile build) and rescan clusters">Reload</button>
+    <button class="btn sm" id="env-open">Environments</button>
+    <button class="btn sm" id="set-open" data-icon="gear">Settings</button>
+    <button class="btn sm" id="reload" data-icon="sync" title="Reload Helmfile (helmfile build) and rescan clusters">Reload</button>
   </header>
 
+  <div class="unprotected" id="unprotected" role="alert" hidden></div>
   <div class="layout">
     <!-- Releases -->
     <main class="main" id="view-releases">
@@ -32,8 +35,10 @@
         <span class="muted small" id="live-at"></span>
         <button class="btn sm" id="live-refresh" title="Runs helmfile diff for every active installation (read-only); releases with changes are marked out of sync. Also refreshes deployed versions (helm list) for Updates.">Rescan clusters</button>
       </div>
-      <div class="env-failures" id="env-failures" hidden></div>
-      <div class="action-panel" id="action-panel" hidden></div>
+      <section class="card ask env-setup" id="settings" hidden></section>
+      <section class="card ask env-setup" id="env-setup" hidden></section>
+      <div class="note env-failures" id="env-failures" hidden></div>
+      <div class="bulk-bar action-panel" id="action-panel" hidden></div>
       <table class="grid">
         <thead><tr>
           <th class="cb"><input type="checkbox" id="sel-all" title="Select all for diff / apply"></th>
@@ -65,7 +70,7 @@
 
     <!-- Jobs -->
     <main class="main jobs" id="view-jobs" hidden>
-      <aside class="job-list" id="job-list"></aside>
+      <aside class="pick-list" id="job-list"></aside>
       <section class="job-detail" id="job-detail"><div class="placeholder">Select a job.</div></section>
     </main>
 
@@ -74,6 +79,10 @@
 
   <div class="modal-bg" id="modal-bg" hidden><div class="modal" id="modal"></div></div>
   <div class="toasts" id="toasts"></div>
+  <script src="kit/tr.js"></script>
+  <script src="static/tr.js"></script>
+  <script src="kit/i18n.js"></script>
+  <script src="kit/ui.js"></script>
   <script src="static/app.js"></script>
 </body>
 </html>

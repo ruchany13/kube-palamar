@@ -108,7 +108,7 @@ func TestHelmfileStates(t *testing.T) {
 	c := start(t)
 	var st state
 	c.call(200, "GET", "/hfm/api/state", "", "", &st)
-	if len(st.Envs) != 4 || len(st.Definitions) != 6 {
+	if len(st.Envs) != 5 || len(st.Definitions) != 6 {
 		t.Fatalf("%d envs, %d definitions", len(st.Envs), len(st.Definitions))
 	}
 	kinds := map[string]bool{}
@@ -245,12 +245,14 @@ func TestVaults(t *testing.T) {
 		c.call(200, "GET", "/kvm/api/subscriptions/"+s.ID+"/vaults", "", "", &vaults)
 		total += len(vaults)
 	}
-	if len(subs) != 2 || total != 4 {
+	if len(subs) != 2 || total != 5 {
 		t.Fatalf("%d subscriptions, %d vaults", len(subs), total)
 	}
 	test, prod := "/kvm/api/vaults/kv-demo-test-01", "/kvm/api/vaults/kv-demo-prod-01"
 	c.call(403, "GET", "/kvm/api/vaults/kv-demo-locked-01/secrets", "", "", nil)
-	c.call(200, "GET", "/kvm/api/compare?app=shop&base=test&scope=api", "", "", nil)
+	c.call(409, "GET", "/kvm/api/compare?app=shop&base=test&scope=api", "", "", nil)
+	c.call(428, "PUT", test+"/secrets/first", `{"value":"one"}`, "", nil) // nobody has said that it is a test vault
+	c.call(200, "PUT", "/kvm/api/vault-marks", `{"vaults":{"kv-demo-test-01":"test","kv-demo-stage-01":"test"}}`, "", nil)
 	c.call(403, "GET", test+"/secrets/shop-test--worker--Old--Token/value", "", "", nil)
 
 	// Create, update, read, delete, recover, purge.
@@ -296,6 +298,18 @@ func TestExternalSecrets(t *testing.T) {
 	c.call(200, "GET", "/kvm/api/vaults/kv-demo-stage-01/externalsecrets?name=shop-stage--api--Stripe--ApiKey", "", "", &out)
 	if len(out.Items) != 1 || out.Items[0].Ready != "False" {
 		t.Fatalf("%+v", out)
+	}
+	c.call(200, "GET", "/kvm/api/vaults/kv-demo-test-01/externalsecrets?name=mail-sender", "", "", &out)
+	if len(out.Items) != 0 { // the cluster reads that name from another vault
+		t.Fatalf("%+v", out)
+	}
+	var clusters struct {
+		Vaults      map[string][]struct{ Context string }
+		Unreachable []string
+	}
+	c.call(200, "GET", "/kvm/api/clusters", "", "", &clusters)
+	if len(clusters.Vaults) != 5 || len(clusters.Vaults["kv-demo-shared-01"]) != 2 || strings.Join(clusters.Unreachable, ",") != "demo-dr" {
+		t.Fatalf("%+v", clusters)
 	}
 }
 

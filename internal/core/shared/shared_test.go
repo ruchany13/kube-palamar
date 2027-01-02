@@ -16,7 +16,6 @@ products:
       test:
         vault: kv-shop-test-01
         kube_context: shop-test
-        namespace: shop-test
         postgres: shop-test
       stage:
         vault: kv-shop-test-01
@@ -120,7 +119,7 @@ func TestApplyKVMRoundTripKeepsEverything(t *testing.T) {
 func TestApplyKVMEdits(t *testing.T) {
 	_, c := load(t, sample)
 	v := c.KVM()
-	// drop stage, add dev, prod vault no longer production, remove the prod context, new app
+	// drop stage, add dev, another production vault, remove the prod context, new app
 	v.Apps[0].Envs = []AppVault{{"dev", "kv-shop-dev-01"}, {"test", "kv-shop-test-01"}, {"prod", "kv-shop-prod-01"}}
 	v.Apps = append(v.Apps[:1], KVMApp{Name: "blog", Envs: []AppVault{{"test", "kv-blog-test-01"}}})
 	v.ProdVaults = []string{"kv-other-prod"}
@@ -136,11 +135,11 @@ func TestApplyKVMEdits(t *testing.T) {
 		t.Fatalf("envs: %v", names)
 	}
 	test, _ := shop.Envs.Find("test")
-	if test.Postgres != "shop-test" || test.Namespace != "shop-test" || shop.PGP == nil {
+	if test.Postgres != "shop-test" || shop.PGP == nil {
 		t.Fatal("other fields must be kept")
 	}
 	prod, _ := shop.Envs.Find("prod")
-	if prod.Prod || prod.KubeContext != "" {
+	if !prod.Prod || prod.KubeContext != "" { // pgp uses the flag as well: kvm does not remove it
 		t.Fatalf("prod env: %+v", prod)
 	}
 	// web's env only had a vault; removed from kvm's page it has nothing left
@@ -154,7 +153,7 @@ func TestApplyKVMEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 	v2 := c.KVM()
-	if !reflect.DeepEqual(v2.ProdVaults, []string{"kv-other-prod"}) {
+	if !reflect.DeepEqual(v2.ProdVaults, []string{"kv-other-prod", "kv-shop-prod-01"}) || v2.ProdEnvs["kv-shop-prod-01"] != "shop/prod" {
 		t.Fatalf("re-derived: %+v", v2.ProdVaults)
 	}
 }
@@ -415,5 +414,81 @@ func TestTools(t *testing.T) {
 	}
 	if got := Clone(c); &got.Tools[0] == &c.Tools[0] {
 		t.Fatal("Clone shares tools")
+	}
+}
+
+const helmfileSettings = "helmfile: {file: ~/infra/helmfile.yaml, test_key: stage, test_values: [x], environments: {dev: {test: true, contexts: [c1, c2]}}, prod_confirmation: false, test_envs: [sandbox], concurrency: 4}\n"
+
+var wantHelmfile = Helmfile{File: "~/infra/helmfile.yaml", Environments: map[string]HelmfileEnv{"dev": {Test: true, Contexts: []string{"c1", "c2"}}}, ProdConfirmation: new(bool), TestEnvs: []string{"sandbox"}, Concurrency: 4}
+
+// Every page saves the whole file, so each has to carry hfm's settings along.
+func TestEverySaveKeepsHelmfileSettings(t *testing.T) {
+	legacy := "products: {shop: {environments: {test: {vault: kv-shop-test-01, postgres: {admin_host: a.example.internal, app_host: b.example.internal, app_port: 5432}}}}}\n"
+	for what, c := range map[string]struct {
+		file string
+		edit func(*Config) error
+	}{
+		"nothing": {sample, func(*Config) error { return nil }},
+		"kvm": {sample, func(c *Config) error {
+			v := c.KVM()
+			v.ProdVaults = append(v.ProdVaults, "kv-other-prod-01")
+			c.ApplyKVM(v)
+			return nil
+		}},
+		"pgp": {sample, func(c *Config) error {
+			v := Clone(*c).PGPView()
+			v.Servers[0].AppPort = 6432
+			return c.ApplyPGP(v)
+		}},
+		"an old palamar.yaml": {legacy, func(*Config) error { return nil }},
+	} {
+		s, _ := load(t, c.file+helmfileSettings)
+		_, sha, _ := s.Raw()
+		if err := s.Update(sha, c.edit); err != nil {
+			t.Fatal(what, err)
+		}
+		got, _ := NewStore(s.File()).Get()
+		if !reflect.DeepEqual(got.Helmfile, wantHelmfile) {
+			t.Errorf("%s: %+v", what, got.Helmfile)
+		}
+	}
+}
+
+func TestCloneCopiesHelmfile(t *testing.T) {
+	c := Config{Helmfile: wantHelmfile.Clone()}
+	got := Clone(c)
+	got.Helmfile.Environments["dev"].Contexts[0], got.Helmfile.TestEnvs[0] = "x", "x"
+	got.Helmfile.Environments["more"], *got.Helmfile.ProdConfirmation = HelmfileEnv{}, true
+	if !reflect.DeepEqual(c.Helmfile, wantHelmfile) {
+		t.Fatalf("Clone shares something: %+v", c.Helmfile)
+	}
+}
+
+func TestHelmfileSettingsLeftOutAreNotWritten(t *testing.T) {
+	s, _ := load(t, "helmfile: {file: ~/infra/helmfile.yaml}\n")
+	_, sha, _ := s.Raw()
+	if err := s.Update(sha, func(*Config) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	raw, _, _ := s.Raw()
+	if !strings.HasSuffix(string(raw), "helmfile:\n  file: ~/infra/helmfile.yaml\n") {
+		t.Fatalf("file: %s", raw)
+	}
+}
+
+func TestValidateHelmfile(t *testing.T) {
+	if err := wantHelmfile.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for what, h := range map[string]Helmfile{
+		"no name":      {Environments: map[string]HelmfileEnv{"": {}}},
+		"two lines":    {Environments: map[string]HelmfileEnv{"a\nb": {}}},
+		"no context":   {Environments: map[string]HelmfileEnv{"a": {Contexts: []string{""}}}},
+		"negative":     {Concurrency: -1},
+		"far too many": {Concurrency: 101},
+	} {
+		if h.Validate() == nil {
+			t.Errorf("%s passed", what)
+		}
 	}
 }

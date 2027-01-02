@@ -110,6 +110,7 @@ type fakeCli struct {
 	chartValues map[chartRef]string
 	chartDeps   map[chartRef][]map[string]string
 	contextMap  map[string]string   // rewrites kubeContext values in build output (moves releases)
+	replace     map[string]string   // edits the build output, as a changed file would
 	buildFail   map[string]bool     // environments whose helmfile build fails
 	down        map[string]bool     // kube contexts whose API server does not answer
 	crdDiff     map[string][]string // kubectl diff output per kube context; nil: crdDiffChanged
@@ -205,6 +206,9 @@ func (f *fakeCli) run(cmd []string) (int, string) {
 		out := buildOutput(argAfter(cmd, "-e"))
 		for from, to := range f.contextMap {
 			out = strings.ReplaceAll(out, "kubeContext: "+from+"\n", "kubeContext: "+to+"\n")
+		}
+		for from, to := range f.replace {
+			out = strings.ReplaceAll(out, from, to)
 		}
 		return 0, out
 	case cmd[0] == "helmfile" && has(cmd, "list"):
@@ -379,6 +383,9 @@ func newEnv(t *testing.T) *env {
 	}
 	cli := newFakeCli()
 	state := NewState(path, cli)
+	// The user chose the two test environments; b-prod was not asked yet.
+	state.Settings = NewSettings(nil, filepath.Join(filepath.Dir(path), "hfm.yaml"))
+	writeSettings(t, state, "environments: {a-tst: {test: true, contexts: [c1]}, a-stage: {test: true, contexts: [c1]}}\n")
 	if _, err := state.Load(); err != nil {
 		t.Fatal(err)
 	}
@@ -386,6 +393,17 @@ func newEnv(t *testing.T) *env {
 	return &env{t: t, state: state, cli: cli, reg: reg,
 		h: NewServer(state, cli, Options{Hosts: []string{"127.0.0.1", "localhost", "*.internal"}, Registry: reg})}
 }
+
+func writeSettings(t *testing.T, s *HelmfileState, text string) {
+	t.Helper()
+	if err := os.WriteFile(s.Settings.own.Path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.Settings.own.Forget()
+}
+
+// settings replaces hfm.yaml, as an editor would.
+func (e *env) settings(text string) { e.t.Helper(); writeSettings(e.t, e.state, text) }
 
 type resp struct {
 	code int

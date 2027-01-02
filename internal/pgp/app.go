@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	"github.com/ruchany13/kube-palamar/internal/core/config"
@@ -41,11 +42,24 @@ func Setup(sh *shared.Store) Tool {
 	return Tool{Source: src, Port: port, Hosts: server.AllowedHosts("PGP_HOSTS", cfg.Hosts)}
 }
 
+// InUse reports whether pgp has settings: its own file exists, or the shared one has PostgreSQL servers or services.
+// A shared file that cannot be read counts too, so a typing mistake does not make pgp disappear.
+func (t Tool) InUse() bool {
+	if t.Source.Own.Exists() {
+		return true
+	}
+	c, err := t.Source.Shared.Load()
+	if err != nil || !c.PGP.Empty() {
+		return true
+	}
+	return slices.ContainsFunc(c.Products, func(p shared.Product) bool { return len(p.Services()) > 0 })
+}
+
 // Build creates the handler. Key Vault is reached only when the settings turn it on.
 func (t Tool) Build(hosts []string) (http.Handler, error) {
 	fmt.Printf("pgp config: %s\n", t.Source.File())
 	if inv, err := t.Source.Inventory(); err != nil {
-		fmt.Fprintf(os.Stderr, "pgp settings need attention (open ⚙ Settings): %v\n", err)
+		fmt.Fprintf(os.Stderr, "pgp settings need attention (open Settings): %v\n", err)
 	} else {
 		kv := "off"
 		if inv.KeyVault {

@@ -1,28 +1,195 @@
-/* opskit base: variables, reset, buttons and chips shared by kvm, hfm, pgp. App styles come after. */
+/* The design system of every page: values, then parts. DESIGN.md says which one to use when, and web/design_test.go
+   fails when a tool brings a color, a text size, a corner or a distance of its own. A tool's style.css comes after
+   this file and holds only its own layout. */
 :root {
-  --bg: #0f1115; --panel: #171a21; --panel2: #1e222b; --line: #2a2f3a; --text: #e6e8ec;
-  --muted: #8a93a3; --accent: #4c8dff; --danger: #ef5350; --ok: #43a047; --warn: #f0a020;
+  color-scheme: dark;
+  /* surfaces, from the back to the front */
+  --bg-deep: #0b0d11; --bg: #0f1115; --panel: #171a21; --panel2: #1e222b; --line: #2a2f3a; --line-soft: #1b1f27;
+  --text: #e6e8ec; --muted: #8a93a3;
+  /* x is for borders, icons and short text, x-fill goes under white text, x-soft is a tinted surface, x-text is text on it */
+  --on-fill: #fff;
+  --accent: #4c8dff; --accent-fill: #2f6fe0; --accent-soft: #1d2b44; --accent-text: #9cc0ff;
+  --danger: #f4605c; --danger-fill: #d32f2f; --danger-soft: #2c1717; --danger-text: #ff8a80;
+  --warn: #f0a020; --warn-soft: #2a2416; --warn-text: #f0d58a;
+  --ok: #43a047; --ok-text: #7fd483;
+  --test-text: #6fd3b8;
+  /* kinds of things that are neither good nor bad */
+  --kind-1: #6fd3b8; --kind-2: #b0a6ff; --kind-3: #d7b19e;
+  --chart: var(--accent); --chart-more: var(--warn); --chart-less: var(--ok);
+  --shade: #0009; --shadow: 0 10px 30px var(--shade);
+  --fs-xs: 11px; --fs-sm: 12px; --fs-md: 13px; --fs-lg: 15px; --fs-xl: 17px; --fs-2xl: 22px;
+  --s1: 4px; --s2: 6px; --s3: 8px; --s4: 12px; --s5: 16px; --s6: 24px;
+  --r-sm: 4px; --r: 6px; --r-lg: 8px; --r-full: 999px;
+  --bar: 38px; /* the height of palamar's top bar */
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
-  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: var(--fs-md)/1.45 var(--sans); }
 button, input, select, textarea { font: inherit; color: inherit; }
+h1, h2 { font-size: var(--fs-xl); } h3 { font-size: var(--fs-lg); } h4 { font-size: var(--fs-md); }
+code { font-family: var(--mono); font-size: var(--fs-sm); }
+summary { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .muted { color: var(--muted); }
-.spacer { flex: 1; }
+.small { font-size: var(--fs-sm); }
 .mono { font-family: var(--mono); }
-.placeholder { color: var(--muted); padding: 40px; text-align: center; }
+.spacer { flex: 1; }
+.err-text { color: var(--danger-text); } .warn-text { color: var(--warn); } .ok-text { color: var(--ok-text); }
+@keyframes pulse { 50% { opacity: .4; } }
+/* Capitals follow the language: in Turkish "Diff" would become "DİFF". */
+html:lang(tr) * { text-transform: none !important; }
 
-.chip { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
-.chip:hover { border-color: var(--accent); }
-.chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
-.check { display: flex; align-items: center; gap: 4px; color: var(--muted); cursor: pointer; }
+/* ---- page: a bar at the top, below it the main part, maybe a list on the left and a drawer on the right ---- */
+body:has(> .topbar) { display: flex; flex-direction: column; }
+.topbar { display: flex; flex: none; align-items: center; gap: var(--s5); min-height: 52px; padding: var(--s3) var(--s5);
+  background: var(--panel); border-bottom: 1px solid var(--line); }
+.topbar .btn, .topbar .tabs { flex: none; }
+.brand { font-weight: 600; font-size: var(--fs-lg); white-space: nowrap; }
+.layout { display: flex; flex: 1; min-height: 0; }
+.main { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: var(--s5); }
+.drawer { width: clamp(340px, 34vw, 520px); flex: none; overflow: auto; padding: var(--s4) var(--s5);
+  background: var(--panel); border-left: 1px solid var(--line); }
+.drawer h3 { margin: 0 0 var(--s1); font: 600 var(--fs-md) var(--mono); word-break: break-all; }
+.drawer section { border-top: 1px solid var(--line); padding: var(--s3) 0; }
+.row, .filters { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
+.filters { gap: var(--s4); margin-bottom: var(--s3); }
+.search { width: 380px; }
+.actions { display: flex; justify-content: flex-end; gap: var(--s3); margin-top: var(--s4); }
 
-.btn { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; white-space: nowrap; }
+/* ---- buttons ---- */
+.btn { background: var(--panel2); border: 1px solid var(--line); border-radius: var(--r); padding: var(--s2) var(--s4); line-height: 19px; cursor: pointer; white-space: nowrap; }
+a.btn { color: var(--text); text-decoration: none; }
 .btn:hover { border-color: var(--accent); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); }
+.btn.primary:hover { border-color: var(--accent-text); }
 .btn.danger { background: transparent; border-color: var(--danger); color: var(--danger); }
-.btn.danger:hover { background: var(--danger); color: #fff; }
-.btn.sm { padding: 3px 8px; font-size: 12px; }
+.btn.danger:hover, .btn.danger-fill:not(:disabled) { background: var(--danger-fill); border-color: var(--danger-fill); color: var(--on-fill); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+.btn.ghost:hover { color: var(--text); }
+.btn.sm { padding: 3px var(--s3); font-size: var(--fs-sm); line-height: 17px; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
+.link { background: none; border: 0; padding: 2px 0; color: var(--accent); cursor: pointer; text-decoration: underline; }
+/* An icon is as big as the text it stands before and has its color. What holds one is a flex row that centers both by
+   their boxes: no number here may depend on the metrics of a font, they differ between systems. */
+.icon { width: 1.1em; height: 1.1em; flex: none; fill: currentColor; pointer-events: none; }
+:where(:has(> .icon)) { display: inline-flex; align-items: center; gap: var(--s2); }
+.btn, .badge { justify-content: center; vertical-align: middle; }
+.btn:has(> .icon:only-child)::after { content: "\200b"; margin-left: calc(-1 * var(--s2)); } /* as high as a button with text */
+.chip { border: 1px solid var(--line); background: var(--panel); border-radius: var(--r-full); padding: var(--s1) var(--s4); cursor: pointer; }
+.chip:hover { border-color: var(--accent); }
+.chip.active { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); }
+.chip .badge { margin-left: var(--s2); }
+.chip.active .badge { --c: var(--on-fill); }
+.chip .n { opacity: .8; margin-left: var(--s1); font-size: var(--fs-xs); }
+
+/* ---- choices: tabs switch the view, .seg picks a value (buttons or labels with a radio), .lang is the language ---- */
+.tabs, .seg, .lang { display: inline-flex; flex: none; width: fit-content; max-width: 100%; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.tab, .seg button, .seg label, .lang button { background: none; border: 0; padding: var(--s2) var(--s4); cursor: pointer; color: var(--muted); white-space: nowrap; }
+.seg label { padding: var(--s1) var(--s4); }
+.tab:hover, .seg button:hover, .lang button:hover { color: var(--text); }
+.tab.active, .seg .active, .lang [aria-pressed=true] { background: var(--accent-soft); color: var(--text); }
+.seg .test.on { background: var(--panel2); color: var(--test-text); }
+.seg .prod.on { background: var(--danger-soft); color: var(--danger-text); }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+/* Their frame cuts off what is outside, so the ring is inside, in the color of the text. */
+.tab:focus-visible, .seg button:focus-visible, .seg label:has(:focus-visible), .lang button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+
+/* ---- forms ---- */
+:where(input:not([type=checkbox], [type=radio]), select, textarea) { min-width: 0; background: var(--panel2); border: 1px solid var(--line);
+  border-radius: var(--r); padding: var(--s2) var(--s3); }
+input:not([type=checkbox], [type=radio]):focus, select:focus, textarea:focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; }
+input[type=checkbox], input[type=radio] { accent-color: var(--accent-fill); }
+::placeholder { color: var(--muted); opacity: 1; }
+.check { display: inline-flex; align-items: center; gap: var(--s2); color: var(--muted); cursor: pointer; }
+/* .field holds a label, the input and an explanation; .f is such a label outside of one. */
+.field { display: grid; gap: var(--s2); }
+.field > label:not(.check), .f { font-weight: 600; }
+.field > label .muted { font-weight: 400; }
+.f { display: block; margin: var(--s3) 0 var(--s1); }
+
+/* ---- badges: one color in --c, for the text and, paler, the border ---- */
+.badge { --c: var(--muted); display: inline-flex; align-items: center; gap: var(--s1); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
+  border-radius: var(--r-sm); padding: 1px var(--s2); font-size: var(--fs-xs); line-height: 16px; color: var(--c); white-space: nowrap; }
+.badge.ok, .badge.on { --c: var(--ok-text); }
+.badge.warn { --c: var(--warn); }
+.badge.err, .badge.off { --c: var(--danger-text); }
+.badge.run { --c: var(--accent-text); animation: pulse 1s infinite; }
+.badge.k1 { --c: var(--kind-1); } .badge.k2 { --c: var(--kind-2); } .badge.k3 { --c: var(--kind-3); }
+.badge.test { --c: var(--test-text); }
+.badge.prod { --c: var(--danger-text); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: var(--r-full); background: var(--muted); }
+.dot.ready { background: var(--ok); } .dot.loading { background: var(--warn); } .dot.error { background: var(--danger); }
+
+/* ---- cards: .ask is a question to the user, a details element is a row that opens, one in another is darker ---- */
+.card { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s4) var(--s5); color: var(--text); }
+.card .card { background: var(--bg); padding: var(--s3) var(--s4); }
+.card h3 { margin: 0 0 var(--s2); }
+.card.ask, .card.on { border-color: var(--accent); }
+a.card { text-decoration: none; }
+a.card:hover, .card.pick:hover { border-color: var(--accent); }
+details.card, .card details.card { padding-top: 0; padding-bottom: 0; }
+details.card[open] { padding-bottom: var(--s3); }
+details.card > summary { padding: var(--s3) 0; overflow-wrap: anywhere; }
+
+/* ---- tables and lists ---- */
+.grid { width: 100%; border-collapse: collapse; }
+.grid th { text-align: left; color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line); padding: var(--s2) var(--s3);
+  position: sticky; top: calc(-1 * var(--s5)); z-index: 1; background: var(--bg); }
+.card .grid th { position: static; background: none; }
+.grid td { border-bottom: 1px solid var(--line-soft); padding: var(--s2) var(--s3); }
+.grid tbody tr { cursor: pointer; }
+.grid tbody tr:hover { background: var(--panel); }
+.grid tbody tr.sel { background: var(--accent-soft); }
+.grid tbody tr.open { outline: 1px solid var(--accent); }
+.grid tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.grid .cb { width: 30px; }
+.grid th.sortable { cursor: pointer; }
+.grid th.sortable.asc::after { content: " ▲"; } .grid th.sortable.desc::after { content: " ▼"; }
+.name { font-family: var(--mono); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: var(--s1) var(--s4); margin: 0; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; overflow-wrap: anywhere; }
+/* A list to pick one from: the vaults of kvm, the jobs of hfm and the runs of pgp. */
+.pick-list { overflow: auto; flex: none; width: 240px; margin: 0; padding: var(--s3); list-style: none; border-right: 1px solid var(--line); }
+.pick-list [tabindex] { padding: var(--s3); border: 1px solid transparent; border-radius: var(--r); margin-bottom: 2px; cursor: pointer; }
+.pick-list [tabindex]:hover { background: var(--panel2); }
+.pick-list [tabindex]:focus-visible { outline-offset: -2px; }
+.pick-list .active { background: var(--accent-soft); }
+/* Text from a command or a file: values, diffs, logs. */
+.box { margin: var(--s2) 0 0; padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r); background: var(--bg);
+  font: var(--fs-sm)/1.45 var(--mono); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---- messages ---- */
+.placeholder { color: var(--muted); padding: 40px; text-align: center; }
+.note { background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); color: var(--warn-text);
+  border-radius: var(--r); padding: var(--s2) var(--s3); margin: var(--s2) 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.note.err { background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 45%, transparent); color: var(--danger-text); }
+.note.info { background: var(--panel); border-color: var(--line); color: var(--text); }
+/* The protection of production is off. Above everything, on every view. */
+.unprotected { display: flex; flex: none; align-items: center; gap: var(--s4); padding: var(--s1) var(--s5);
+  background: var(--danger-soft); color: var(--danger-text); font-size: var(--fs-sm); }
+/* What to do with the selected rows; stays in view. */
+.bulk-bar { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; position: sticky; top: 0; z-index: 2; margin-bottom: var(--s3);
+  padding: var(--s3) var(--s4); background: var(--accent-soft); border: 1px solid var(--accent); border-radius: var(--r-lg); }
+.modal-bg { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; background: var(--shade); }
+.modal { width: 600px; max-width: 94vw; max-height: 90vh; overflow: auto; padding: var(--s5); background: var(--panel);
+  border: 1px solid var(--line); border-radius: var(--r-lg); }
+.modal.wide { width: 1100px; }
+.modal h3 { margin: 0 0 var(--s3); }
+.modal :is(input:not([type=checkbox], [type=radio]), textarea, select) { width: 100%; }
+.modal textarea { min-height: 110px; font-family: var(--mono); resize: vertical; }
+.toasts { position: fixed; right: 16px; bottom: 16px; z-index: 20; display: flex; flex-direction: column; gap: var(--s3); }
+.toast { max-width: 460px; padding: var(--s3) var(--s4); background: var(--panel2); border: 1px solid var(--line); border-left: 4px solid var(--ok); border-radius: var(--r); }
+.toast.err { border-left-color: var(--danger); }
+
+@media (max-width: 760px) {
+  .topbar { flex-wrap: wrap; gap: var(--s3); }
+  .layout:has(> .pick-list, > .drawer) { flex-direction: column; flex: none; }
+  .layout:has(> .pick-list, > .drawer) > .main { flex: none; overflow: visible; }
+  .drawer { position: fixed; inset: 0; z-index: 6; width: auto; border-left: 0; }
+  .pick-list { width: auto; max-height: 180px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .search { width: 100%; }
+  .grid .opt { display: none; }
+  .toasts { left: 16px; }
+}

@@ -3,10 +3,12 @@ package hfm
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/ruchany13/kube-palamar/internal/core/run"
 	"github.com/ruchany13/kube-palamar/internal/core/server"
+	"github.com/ruchany13/kube-palamar/internal/core/shared"
 	"github.com/ruchany13/kube-palamar/web"
 )
 
@@ -25,7 +27,7 @@ func invalid(format string, a ...any) error {
 
 // Options for NewServer.
 type Options struct {
-	Concurrency int
+	Concurrency func() int // parallel diffs; nil: DefaultConcurrency
 	Hosts       []string
 	Registry    Registry // nil: real HTTP
 }
@@ -35,8 +37,8 @@ func NewServer(state *HelmfileState, r run.Runner, o Options) http.Handler {
 	if o.Registry == nil {
 		o.Registry = HTTPRegistry{}
 	}
-	if o.Concurrency == 0 {
-		o.Concurrency = DefaultConcurrency
+	if o.Concurrency == nil {
+		o.Concurrency = func() int { return DefaultConcurrency }
 	}
 	jobs := NewJobManager(state, r, o.Concurrency)
 	versions := NewVersionManager(state, r, o.Registry)
@@ -59,14 +61,69 @@ func NewServer(state *HelmfileState, r run.Runner, o Options) http.Handler {
 			return nil, conflict("Cannot reload while a job is running.")
 		}
 		if _, err := state.Load(); err != nil {
+			if _, old := state.Current(); old == nil {
+				return nil, err // the page keeps showing what was loaded before
+			}
+		}
+		return state.Public()
+	})
+	h("PUT /api/settings", func(r *http.Request) (any, error) {
+		var body struct {
+			SHA         string `json:"sha"`
+			Helmfile    string `json:"helmfile"`
+			Concurrency int    `json:"concurrency"`
+		}
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		if err := state.setHelmfile(body.SHA, strings.TrimSpace(body.Helmfile), body.Concurrency); err != nil {
+			return nil, err
+		}
+		return state.Public()
+	})
+
+	// ---- test or production ----------------------------------------------
+	h("PUT /api/envs", func(r *http.Request) (any, error) {
+		var body struct {
+			SHA  string                        `json:"sha"`
+			Envs map[string]shared.HelmfileEnv `json:"envs"`
+		}
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		if len(body.Envs) == 0 {
+			return nil, invalid("envs is required.")
+		}
+		if err := state.choose(body.SHA, body.Envs); err != nil {
+			return nil, err
+		}
+		return state.Public()
+	})
+	h("PUT /api/prod-confirmation", func(r *http.Request) (any, error) {
+		var body struct {
+			SHA string `json:"sha"`
+			On  *bool  `json:"on"`
+		}
+		if err := server.Decode(r, &body); err != nil {
+			return nil, err
+		}
+		if body.On == nil {
+			return nil, invalid("on is required.")
+		}
+		if !*body.On && r.Header.Get("X-HFM-Confirm") != "OFF" {
+			return nil, server.Errf(http.StatusPreconditionRequired, "Turning off the PROD confirmation has to be confirmed.")
+		}
+		if err := state.setProdConfirmation(body.SHA, *body.On); err != nil {
 			return nil, err
 		}
 		return state.Public()
 	})
 
 	liveReport := func(report map[string]any) map[string]any {
-		report["sync"] = jobs.SyncState()
+		// The job first: a scan that ends in between is then reported as running with its final results, and the
+		// page asks once more. The other way round it would stop asking with half of the results.
 		report["scan_job"] = jobs.ScanJob()
+		report["sync"] = jobs.SyncState()
 		return report
 	}
 	h("GET /api/live", func(*http.Request) (any, error) { return liveReport(live.Report()), nil })
@@ -87,12 +144,17 @@ func NewServer(state *HelmfileState, r run.Runner, o Options) http.Handler {
 		report := live.Refresh(body.Contexts)
 		liveLock.Unlock()
 		var scanErr *string
+		var started *Job
 		if jobs.ScanJob() == nil {
-			if _, err := jobs.StartScan(body.Contexts); err != nil {
+			var err error
+			if started, err = jobs.StartScan(body.Contexts); err != nil {
 				scanErr = sptr(err.Error())
 			}
 		}
 		report = liveReport(report)
+		if started != nil { // also when it has ended already, so the caller learns that there was one
+			report["scan_job"] = started.ID
+		}
 		report["scan_error"] = scanErr
 		return report, nil
 	})
@@ -139,7 +201,7 @@ func NewServer(state *HelmfileState, r run.Runner, o Options) http.Handler {
 		if err != nil {
 			return nil, err
 		}
-		if prod && r.Header.Get("X-HFM-Confirm") != "PROD" {
+		if prod && state.Settings.prodConfirmation() && r.Header.Get("X-HFM-Confirm") != "PROD" {
 			return nil, server.Errf(http.StatusPreconditionRequired, "Confirmation required for apply including prod installations.")
 		}
 		job, err := jobs.StartApply(body.DiffJob, body.Runs)

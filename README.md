@@ -2,37 +2,38 @@
 
 [Türkçe](README_TR.md) | English
 
-A *palamar* is the thick rope that ties a ship to the dock. This repo is a small set of tools that do the
-same for the clusters I look after: simple web UIs I keep open next to the terminal for the everyday
-Kubernetes chores that are tedious on the command line.
+Hello and welcome. A *palamar* is the thick rope used to tie a ship to the dock. It is a sailor's word that has been in
+use since Ottoman times. The Palamar application ties the ships that carry our containers to the dock, too. Once they are
+tied up, you can do any maintenance you like :)
 
-Every tool starts a web page on your own machine (`127.0.0.1`) and does its work with the CLIs and logins
-you already have: `helmfile`, `helm`, `kubectl`, `az`. There is no agent to install in the cluster.
-The tools use your existing access; pgp can optionally save an admin password on this computer.
+The problems that led to this application: the commands I didn't want to type in the terminal again and again while
+working in \*Ops, and the applications made for operations teams that did too little or didn't meet my needs, which I
+couldn't use comfortably from a single interface with MCP support. About the MCP support: your agent can ask palamar
+about the state of your releases and secrets. Making changes stays with you. The MCP support is still being developed.
 
-There are three tools, and **palamar** runs them together:
+The application runs on your own computer and listens only on `127.0.0.1`. You don't need to install anything in your
+cluster or in Azure for palamar; it can work with every environment you can reach with your kubeconfig and the Azure CLI.
+Behind it are the commands you already use, `helmfile`, `helm`, `kubectl` and `az`, and it runs them with your own login.
+So whatever your permissions allow you to do, palamar can do as well.
 
-**hfm, the Helmfile Manager.** Point it at a helmfile and you get every release across all environments
-on one page. Run `diff` and `apply` for one release or many at once and watch the output live. It shows
-what is actually deployed next to what the helmfile wants, so drift stands out, and it finds newer chart
-versions and writes them into your helmfile when you are happy with them.
+There are 3 tools in palamar at the moment. You can use the ones you need and turn the others off, but I recommend having
+a look at those, too.
 
-**kvm, the Key Vault Manager.** A friendlier window onto Azure Key Vault secrets that follow the External
-Secrets Operator naming convention. Search, create, update, disable, delete, recover and purge, one by
-one or in bulk; compare which secrets exist in test, stage and prod; find the ExternalSecrets that read a
-secret and make them sync now.
+**hfm, the Helmfile Manager.** You show it your helmfile, and the releases of all your environments come to one page. You
+see what is installed in the cluster next to what the helmfile wants. You can run `diff` and `apply` for one release or
+for several together and watch the output live. It also finds new chart versions and writes them into your helmfile when
+you say so.
 
-**pgp, the PG Provision Manager.** Creates the PostgreSQL role and database of each service (and of each
-instance, for services split into cells or tenants) across several products and servers, plus
-per-server roles for monitoring or CDC, with the right grants, and builds their connection strings. With
-Azure Key Vault turned on it reads the admin password from the vault and stores the connection strings
-there; without it, pgp needs no Azure at all and shows new connection strings once in the page.
+**kvm, the Key Vault Manager.** An easier way to work with Azure Key Vault. You pick a vault, then search, read and edit
+the secrets, in bulk if you like. It asks you before it changes anything in a production vault. It can compare
+environments, and if you use the External Secrets Operator, it finds the ExternalSecrets that read a secret and syncs
+them right away.
 
-**palamar** puts all three on one port, http://127.0.0.1:8760, with a portal page, a top bar to jump
-between them (Alt+1, Alt+2, Alt+3) and one settings file. You describe your products and environments
-once, with their vault, kube context, namespace and PostgreSQL server, and every tool uses that.
+**pgp, the PG Provision Manager.** This one is optional, and mostly useful for teams with many services. It creates the
+PostgreSQL role and database of each service with the right grants, and prepares the connection string. If you turn Key
+Vault on, it stores the connection strings there. If you don't, it shows them once in the page.
 
-Everything runs on macOS, Linux and Windows.
+Designed by Ruchan, produced by Claude. \*This page was written by Ruchan.
 
 ## Requirements
 
@@ -92,10 +93,8 @@ terminal and run `palamar restart`; if it runs as a service, run `palamar servic
 
 ## Installation
 
-Grab a build from the [Releases](https://github.com/ruchany13/kube-palamar/releases) page. There is a
-palamar archive for Linux, macOS and Windows, on Intel/AMD and ARM, each with the binary, this English README,
-`palamar.yaml` and the English tool guides. On macOS and Linux, the snippet below picks the latest release and the right archive for your
-machine:
+palamar is a single file. On macOS and Linux you can paste the commands below as they are. They find the latest version
+and the right archive for your machine:
 
 ```bash
 VERSION=$(curl -fsSL https://api.github.com/repos/ruchany13/kube-palamar/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
@@ -106,11 +105,11 @@ sudo install "palamar_${VERSION}_${OS}_${ARCH}/palamar" /usr/local/bin/
 palamar version
 ```
 
-Run it from a scratch directory such as `~/Downloads`; the archive and the unpacked folder can be deleted
-afterwards. Upgrading is the same snippet followed by `palamar service restart`.
+I suggest running this in a folder like `~/Downloads`, because you can delete the archive and the unpacked folder
+afterwards. To upgrade, run the same commands again and then `palamar service restart`.
 
-On Windows, run this in PowerShell, then open a new terminal so that it finds `palamar`. To upgrade, run
-`palamar stop` first, because Windows does not replace a running program:
+If you are on Windows, run this in PowerShell and then open a new terminal, so that it finds the `palamar` command. If
+you are upgrading, run `palamar stop` first, because Windows doesn't overwrite a program that is running:
 
 ```powershell
 $Version = (Invoke-RestMethod https://api.github.com/repos/ruchany13/kube-palamar/releases/latest).tag_name.TrimStart('v')
@@ -125,49 +124,48 @@ $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 if ($UserPath -notlike "*$Bin*") { [Environment]::SetEnvironmentVariable('Path', "$UserPath;$Bin", 'User') }
 ```
 
-The `palamar` binary contains all three tools; the setup page on the first run lets you pick the ones
-you use. Releases carry only palamar. To run one tool on its own, build it with Go, as its guide shows:
-[hfm](docs/hfm.md), [kvm](docs/kvm.md), [pgp](docs/pgp.md).
+If you don't want to deal with commands, you can download the archive yourself from the
+[Releases](https://github.com/ruchany13/kube-palamar/releases) page. It has builds for Linux, macOS and Windows, for
+Intel/AMD and ARM.
 
-A few things that can trip you up:
+If you get stuck somewhere:
 
-- To verify the download, also download `checksums.txt` from the same release into the same directory,
-  then run `shasum -a 256 -c checksums.txt --ignore-missing`.
-- If you download with a browser instead of `curl`, macOS may quarantine the file;
-  `xattr -d com.apple.quarantine /usr/local/bin/palamar` fixes that once.
-- The Windows build is not signed, so SmartScreen may warn about a file downloaded with a browser; **More
-  info → Run anyway** starts it.
-- If `palamar version` prints an error, an older install of the same name comes first in your `PATH`.
+- If `palamar version` gives an error, you probably have an older install with the same name in your `PATH`.
   `type -a palamar` shows which one runs.
+- If you downloaded the file with a browser, macOS may have put it in quarantine. Run
+  `xattr -d com.apple.quarantine /usr/local/bin/palamar` once and it is fine.
+- The Windows build is not signed, so SmartScreen may warn you. Choose **More info → Run anyway**.
+- If you want to verify the download, get `checksums.txt` from the same release into the same folder and run
+  `shasum -a 256 -c checksums.txt --ignore-missing`.
 
-With Go 1.26 or newer, `go install github.com/ruchany13/kube-palamar/cmd/palamar@latest` works as well,
-and `make build` builds everything from source into `bin/`.
+If you have Go 1.26 or newer, `go install github.com/ruchany13/kube-palamar/cmd/palamar@latest` works too. If you want to
+run one of the tools on its own, without palamar, its guide shows how to build it: [hfm](docs/hfm.md),
+[kvm](docs/kvm.md), [pgp](docs/pgp.md).
 
 ## Getting started
 
-Start palamar and open the page:
+If it is installed, let's start it:
 
 ```bash
 palamar --open
 ```
 
-On the first run the page opens **Set up palamar**. Tick the tools you use; next to each one palamar
-shows whether the commands it runs (`helmfile`, `az` …) are on your `PATH`. Then pick what the settings
-start from: the tools' own files if you used them before, the earlier ops config, or nothing. Setup
-writes `~/.config/palamar/palamar.yaml`, and palamar shows only the tools you picked. You can turn tools on
-and off later under **Tools** on the **⚙ Shared settings** page, without a restart. **Skip for now**
-keeps all three on, each with its own file.
+The **Set up palamar** page will open in your browser. Here you tick the tools you want to use. Next to each tool you can
+see if the commands it needs (like `helmfile` or `az`) are installed. If something is missing, the
+[Requirements](#requirements) show how to install it.
 
-The portal at http://127.0.0.1:8760 shows a card per tool. Each tool starts in the background, so the
-page is there at once; hfm takes a little longer because it renders every environment of your helmfile
-first. A tool that cannot start (hfm without a helmfile, say) shows why on its card, and **↻ Retry**
-tries again once you have fixed it, without restarting palamar.
+If you used the tools on their own before, palamar finds their settings and tells you on the same page, in one line, what
+it takes over. Then click **Start**, and that's all. palamar writes `~/.config/palamar/palamar.yaml` itself. If you
+already have a `palamar.yaml`, it doesn't touch it.
 
-If a command is missing, see [Requirements](#requirements).
+After that you will see a card for each tool at http://127.0.0.1:8760. hfm may need a moment, because it first renders
+all the environments in your helmfile. If a tool can't start, its card says why. Fix the problem and click **Retry**, you
+don't have to restart palamar.
 
-Then open **⚙ Shared settings** (top right) and tell palamar about your products, unless setup already
-brought them over from your earlier files. The guides walk
-through each tool: [hfm](docs/hfm.md), [kvm](docs/kvm.md), [pgp](docs/pgp.md).
+Now you can open a tool. It will ask you for what it needs; hfm, for example, asks where your helmfile is if it doesn't
+know. To turn tools on or off later, go to **Tools** on the **Shared settings** page.
+
+Each tool also has a detailed guide: [hfm](docs/hfm.md), [kvm](docs/kvm.md), [pgp](docs/pgp.md).
 
 ## Keeping it running
 
@@ -217,7 +215,6 @@ products:
       test:
         vault: kv-shop-test-01
         kube_context: shop-test
-        namespace: shop-test
         postgres: shop-test     # a server under pgp.servers
       prod:
         vault: kv-shop-prod-01
@@ -232,22 +229,32 @@ pgp:
 
 The vault you enter for an environment is what kvm compares and writes to, and where pgp stores the
 connection strings. `prod: true` makes both ask for confirmation before writing. You rarely edit the
-file by hand: **⚙ Shared settings** edits products, environments and the helmfile, kvm's Settings page
-edits its production lists and kube contexts, and pgp's Settings page edits the PostgreSQL servers and
-the service list. All of them write the same file, keep the previous one as `palamar.yaml.bak`, and
+file by hand, because each tool edits its part under **Settings**: hfm the helmfile, kvm the products with their
+environments and which vaults are production, and pgp the PostgreSQL servers and the service list. **Shared settings**
+has what belongs to all of them: the language, which tools are on, and where the file is. `kube_context` is read by kvm
+and is written in the file. All of them write the same file, keep the previous one as `palamar.yaml.bak`, and
 refuse to save if someone else changed it in the meantime. kvm and pgp pick changes up right away, hfm on
 **Reload**.
 
-`tools:` lists the tools palamar shows; without it all of them are on. A tool that is off is not started
+The pages are in English and in Turkish: pick one under **Language** on the **Shared settings** page. It changes
+every tool at once and is remembered by the browser. Logs, the command line and what Azure, Helm or kubectl say stay
+in English. A tool that runs on its own has the switch in its top bar.
+
+`naming:` is for teams whose Key Vault secrets are not called `<app>-<env>--<scope>--<key>`: it sets the template
+of the names and the prefixes of infrastructure secrets. Without it nothing changes; see
+[kvm's guide](docs/kvm.md#your-own-names).
+
+`tools:` lists the tools palamar shows; without it all of them are on, except pgp, which is on only when it has
+settings. Turn it on under **Tools** on the **Shared settings** page. A tool that is off is not started
 and leaves the portal and the top bar, and its settings stay in the file.
 
-When the file doesn't exist yet, setup and the Settings page offer to build it from what you already have: the
-tools' own files (`kvm.yaml`, `pgp.yaml`, `hfm.yaml`) or `~/.config/ops/config.yaml` from the earlier
-Python tools. Nothing is written until you press save. [examples/palamar.yaml](examples/palamar.yaml) is a commented example (named `palamar.yaml` at the
+If you don't have the file yet, palamar writes it when you finish the setup. If it finds the tools' own files
+(`kvm.yaml`, `pgp.yaml`, `hfm.yaml`) or `~/.config/ops/config.yaml` from the earlier Python tools, it takes over the
+settings in them. [examples/palamar.yaml](examples/palamar.yaml) is a commented example (named `palamar.yaml` at the
 root of the release archive).
 
-Without `palamar.yaml` every tool keeps using its own file in `~/.config/palamar/`, so running hfm, kvm or
-pgp on their own works as before. Once it exists, they read it too, also when they run on their own.
+palamar itself always works with `palamar.yaml`. If you run hfm, kvm or pgp on its own, without palamar, and the file
+doesn't exist, the tool uses its own file in `~/.config/palamar/`. Once `palamar.yaml` exists, it reads that one.
 Logs and pid files are kept in `~/.local/state/<tool>/` (or `$XDG_STATE_HOME/<tool>/`).
 
 ## AI assistants (MCP)
@@ -300,6 +307,10 @@ updates and secret changes work and are forgotten when it stops. `cluster.yaml` 
 versions) and `azure.yaml` (vaults, secrets) set the cases to show. Files you edit with `--dir` are read at
 the next start. Never put real names or values into `internal/demo/data`. pgp is not in the demo.
 
+The documentation website is in `site/`. Its pages are made from this README and `docs/`, so change the texts there.
+`make site` builds it and fails on a broken link; `make screenshots` takes the pictures in `docs/images` again from the
+demo data. Both need Node.js 24.
+
 `cmd/<tool>` holds the entry points, `internal/<tool>` the logic and API of each tool, `internal/palamar`
 the combined server, `internal/core` the parts every tool shares (command line, background service,
 hardened HTTP server, settings files, Key Vault client) and `web/` the embedded pages. A new tool gets
@@ -307,6 +318,7 @@ hardened HTTP server, settings files, Key Vault client) and `web/` the embedded 
 add one entry to the tool list in `cmd/palamar/main.go` with its name, title, a one-line description
 and the commands it needs. The portal, the top bar, Alt+N, setup and the Tools list are built from that
 list.
+How the pages look and speak is in [DESIGN.md](DESIGN.md); `go test ./web` guards it.
 
 Work happens on feature branches that are merged into `dev`; `dev` is merged into `main` for a release.
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`,

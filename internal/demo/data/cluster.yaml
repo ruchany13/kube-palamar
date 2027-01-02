@@ -36,11 +36,17 @@ contexts:
         apply_error: 'UPGRADE FAILED: context deadline exceeded while waiting for metrics-stage/metrics'
     crds:
       gateways.demo.example.com: v1.5.1 # routes.demo.example.com is missing: the diff adds it
-    vaults: [kv-demo-test-01, kv-demo-stage-01]
+    vaults: [kv-demo-test-01, kv-demo-shared-01] # each read through a ClusterSecretStore
+    secret_stores: {shop-stage: kv-demo-stage-01} # namespace: vault, read through a SecretStore there
+    volumes:
+      - {claim: data-kafka-0, namespace: shop-test, phase: Bound, disk: /subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/MC_rg-demo-test_aks-demo-test_westeurope/providers/Microsoft.Compute/disks/pvc-0a1}
+      - {claim: data-old-search-0, namespace: shop-stage, phase: Released, disk: /subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/MC_rg-demo-test_aks-demo-test_westeurope/providers/Microsoft.Compute/disks/pvc-0a3}
+      - {claim: reports, namespace: shop-test, phase: Bound, disk: /subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-demo-test/providers/Microsoft.Compute/disks/disk-imported}
     external_secrets:
-      - {namespace: shop-test, name: shop-api, target: shop-api-secrets, keys: [shop-test--api--ConnectionStrings--Default, shop-test--api--Stripe--ApiKey]}
-      - {namespace: shop-test, name: shared, target: shared-secrets, regexp: ^shop-test--common--}
-      - {namespace: shop-stage, name: shop-api, target: shop-api-secrets, keys: [shop-stage--api--ConnectionStrings--Default, shop-stage--api--Stripe--ApiKey], error: "secret shop-stage--api--Stripe--ApiKey does not exist"}
+      - {namespace: shop-test, store: kv-demo-test-01, name: shop-api, target: shop-api-secrets, keys: [shop-test--api--ConnectionStrings--Default, shop-test--api--Stripe--ApiKey]}
+      - {namespace: shop-test, store: kv-demo-test-01, name: shared, target: shared-secrets, regexp: ^shop-test--common--}
+      - {namespace: shop-stage, local: kv-demo-stage-01, name: shop-api, target: shop-api-secrets, keys: [shop-stage--api--ConnectionStrings--Default, shop-stage--api--Stripe--ApiKey], error: "secret shop-stage--api--Stripe--ApiKey does not exist"}
+      - {namespace: shop-test, store: kv-demo-shared-01, name: mail, target: mail-secrets, keys: [mail-sender]}
   demo-prod:
     releases:
       shop-prod/shop-api: {values: {replicas: 3}}
@@ -48,8 +54,9 @@ contexts:
     crds:
       gateways.demo.example.com: v1.7.0
       routes.demo.example.com: v1.7.0
-    vaults: [kv-demo-prod-01]
+    vaults: [kv-demo-prod-01, kv-demo-shared-01, kv-demo-locked-01]
     external_secrets:
-      - {namespace: shop-prod, name: shop-api, target: shop-api-secrets, keys: [shop-prod--api--ConnectionStrings--Default, shop-prod--api--Stripe--ApiKey]}
+      - {namespace: shop-prod, store: kv-demo-prod-01, name: shop-api, target: shop-api-secrets, keys: [shop-prod--api--ConnectionStrings--Default, shop-prod--api--Stripe--ApiKey]}
+      - {namespace: shop-prod, store: kv-demo-shared-01, name: mail, target: mail-secrets, keys: [mail-sender]}
   demo-dr:
     down: true

@@ -48,7 +48,7 @@ type Spec struct {
 	ServeArgs func() []string
 	// Service installs and controls the login service; nil uses service.New().
 	Service *service.Manager
-	// EnvPrefixes are kept in the service's environment besides PROG_ (palamar keeps HFM_, KVM_, PGP_).
+	// EnvPrefixes are kept in the service's environment besides PROG_ (palamar keeps HFM_, KVM_, PGP_, BGM_).
 	EnvPrefixes []string
 	// Commands are the tool's own commands besides the shared ones.
 	Commands []Command

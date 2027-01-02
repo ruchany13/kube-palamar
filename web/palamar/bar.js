@@ -4,29 +4,19 @@
   const here = location.pathname.split("/")[1] || "";
   const bar = document.createElement("nav");
   bar.id = "palamar-bar";
-  const link = (href, text, cls) => {
-    const a = document.createElement("a");
-    a.href = href;
-    a.className = cls || "";
-    a.textContent = text;
-    return a;
-  };
-  bar.append(link("/", "palamar", "home"));
-  const tools = document.createElement("span");
-  tools.style.display = "contents";
-  bar.append(tools, Object.assign(document.createElement("span"), { className: "sp" }), link("/#settings", "⚙ Shared settings"));
+  const tools = h("span", { style: "display: contents" });
+  const settings = h("a", { class: "btn sm", href: "/#settings" }, icon("gear"), T("Shared settings"));
+  bar.append(h("a", { class: "home", href: "/" }, "palamar"), tools, h("span", { class: "sp" }), settings);
+  const mark = () => settings.classList.toggle("cur", !here && location.hash === "#settings");
+  window.addEventListener("hashchange", mark);
+  mark();
   let list = [];
   let timer = 0;
 
   function draw() {
-    tools.replaceChildren(...list.map((t, i) => {
-      const a = link("/" + t.name + "/", "", t.name === here ? "cur" : "");
-      const dot = document.createElement("span");
-      dot.className = "dot " + t.state;
-      a.title = `${t.title} — ${t.state}${t.error ? ": " + t.error : ""} (Alt+${i + 1})`;
-      a.append(dot, `${t.icon} ${t.name}`);
-      return a;
-    }));
+    fill(tools, list.map((t, i) => h("a", { href: `/${t.name}/`, class: t.name === here ? "cur" : "",
+      title: `${t.title} — ${M(t.state)}${t.error ? ": " + M(t.error) : ""} (Alt+${i + 1})` },
+      h("span", { class: "dot " + t.state }), icon(t.name), t.name)));
   }
 
   async function poll() {

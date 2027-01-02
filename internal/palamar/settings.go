@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ruchany13/kube-palamar/internal/core/cli"
 	"github.com/ruchany13/kube-palamar/internal/core/config"
 	"github.com/ruchany13/kube-palamar/internal/core/server"
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
@@ -14,11 +15,11 @@ import (
 
 type settingsState struct {
 	File         string        `json:"file"`
-	Exists       bool          `json:"exists"`
 	SHA          string        `json:"sha"`
 	Config       shared.Config `json:"config"`
 	LegacyPath   string        `json:"legacy_path"`
 	LegacyExists bool          `json:"legacy_exists"`
+	Version      string        `json:"version"`
 }
 
 func (set Settings) legacy() string {
@@ -33,12 +34,12 @@ func (set Settings) state() (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, exists := set.Store.Get()
+	c, _ := set.Store.Get()
 	c = shared.Clone(c)
 	c.Port, c.Hosts = 0, nil
 	legacy := set.legacy()
 	_, lerr := os.Stat(legacy)
-	return settingsState{File: set.Store.File(), Exists: exists, SHA: sha, Config: c, LegacyPath: legacy, LegacyExists: lerr == nil}, nil
+	return settingsState{File: set.Store.File(), SHA: sha, Config: c, LegacyPath: legacy, LegacyExists: lerr == nil, Version: cli.Version}, nil
 }
 
 // checkTools rejects tool names palamar does not have; known is palamar's tools in order.
@@ -64,6 +65,11 @@ func (set Settings) routes(mux *http.ServeMux, known []string) {
 		if err := checkTools(body.Config.Tools, known); err != nil {
 			return nil, err
 		}
+		body.Config.Keyvault.ProdConfirmation = nil // kvm's own page asks for this, with its warning; the file's stays
+		// hfm's own page asks for these, with its warnings; here they stay as the file has them.
+		cur, _ := set.Store.Get()
+		h := cur.Helmfile.Clone()
+		body.Config.Helmfile.Environments, body.Config.Helmfile.ProdConfirmation, body.Config.Helmfile.TestEnvs = h.Environments, h.ProdConfirmation, h.TestEnvs
 		if err := set.Store.Save(body.Config, body.SHA); err != nil {
 			var inv *shared.Invalid
 			if errors.As(err, &inv) {
@@ -72,16 +78,6 @@ func (set Settings) routes(mux *http.ServeMux, known []string) {
 			return nil, err
 		}
 		return set.state()
-	}))
-	mux.Handle("GET /_palamar/api/settings/seed", server.Handler(500, func(*http.Request) (any, error) {
-		if set.Seed == nil {
-			return map[string]any{"config": shared.Config{}}, nil
-		}
-		c, err := set.Seed()
-		if err != nil {
-			return nil, server.BadRequest("%v", err)
-		}
-		return map[string]any{"config": c}, nil
 	}))
 	mux.Handle("GET /_palamar/api/settings/legacy", server.Handler(500, func(*http.Request) (any, error) {
 		path := set.legacy()
@@ -97,8 +93,8 @@ func (set Settings) routes(mux *http.ServeMux, known []string) {
 }
 
 // Seed builds a first palamar.yaml from the tools' own files: kvm's apps and vaults, pgp's product and
-// products, servers and services, and hfm's Helmfile.
-func Seed(kv shared.KVMView, pg shared.PGPView, helmfile string) (shared.Config, error) {
+// products, servers and services, and hfm's Helmfile with its settings.
+func Seed(kv shared.KVMView, pg shared.PGPView, helmfile shared.Helmfile) (shared.Config, error) {
 	var c shared.Config
 	c.ApplyKVM(kv)
 	if len(pg.Products) > 0 || !pg.PGP.Empty() {
@@ -130,7 +126,7 @@ func Seed(kv shared.KVMView, pg shared.PGPView, helmfile string) (shared.Config,
 		}
 	}
 	c.ApplyKVM(c.KVM()) // keeps only the production vaults no environment names
-	c.Helmfile.File = helmfile
+	c.Helmfile = helmfile
 	if err := c.Validate(); err != nil {
 		return shared.Config{}, err
 	}

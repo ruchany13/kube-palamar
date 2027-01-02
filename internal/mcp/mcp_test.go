@@ -145,11 +145,15 @@ func newEnv(t *testing.T, diffText bool) *env {
 			return hfm.NewServer(st, cli, hfm.Options{Hosts: hosts, Registry: registry{}}), nil
 		}},
 		{Name: "kvm", Title: "kvm", Build: func(hosts []string) (http.Handler, error) {
-			cfg := kvm.Config{Apps: kvm.Apps{{Name: "shop", Envs: []kvm.EnvVault{{Env: "test", Vault: "kv-test"}, {Env: "prod", Vault: "kv-prod"}}}}}
+			cfg := kvm.Config{Apps: kvm.Apps{{Name: "shop", Envs: []kvm.EnvVault{{Env: "test", Vault: "kv-test"}, {Env: "prod", Vault: "kv-prod"}}}}, NonProdVaults: []string{"kv-test"}}
 			return kvm.NewServer(fakeVaults{}, nil, func() kvm.Config { return cfg }, hosts, nil), nil
 		}},
 	}
-	p := palamar.New(tools, palamar.Settings{Store: shared.NewStore(filepath.Join(dir, "palamar.yaml"))}, []string{"127.0.0.1"})
+	settings := filepath.Join(dir, "palamar.yaml")
+	if err := os.WriteFile(settings, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := palamar.New(tools, palamar.Settings{Store: shared.NewStore(settings)}, []string{"127.0.0.1"})
 	p.Wait(5 * time.Second)
 	srv := httptest.NewServer(p)
 	t.Cleanup(srv.Close)
@@ -256,6 +260,9 @@ func TestStatusScanAndDiff(t *testing.T) {
 	}
 
 	e.ok("hfm_status", map[string]any{"env": "b-prod", "only_problems": true}, &st)
+	if len(st.Environments) != 2 || !st.Environments[0].Prod || st.Environments[0].Why != "not chosen yet" || st.ConfirmOff {
+		t.Fatalf("tier: test alone must not make a test environment: %+v", st.Environments)
+	}
 	if st.Total != 1 {
 		t.Fatalf("status: %+v", st)
 	}
@@ -352,6 +359,9 @@ func TestSecretNames(t *testing.T) {
 	}
 	var cmp kvmCompareOut
 	e.ok("kvm_compare", map[string]any{"app": "shop", "base": "test"}, &cmp)
+	if cmp.Naming.Template != "{app}-{env}--{scope}--{key}" {
+		t.Fatalf("naming: %+v", cmp.Naming)
+	}
 	if len(cmp.Rows) != 1 || cmp.Rows[0].Key != "web--Mail" || cmp.Rows[0].Cells["prod"] != "missing" {
 		t.Errorf("differences: %+v", cmp)
 	}
@@ -361,6 +371,9 @@ func TestSecretNames(t *testing.T) {
 	}
 	var list kvmListOut
 	e.ok("kvm_list_secrets", map[string]any{"vault": "kv-test", "search": "mail"}, &list)
+	if list.Naming == nil || list.Naming.Regex != "" || list.Naming.Template == "" {
+		t.Fatalf("naming: %+v", list.Naming)
+	}
 	if list.Total != 1 || list.Secrets[0].Name != "shop-test--web--Mail" || list.Prod {
 		t.Errorf("list: %+v", list)
 	}

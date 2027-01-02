@@ -10,7 +10,7 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">🐘 PG Provision</div>
+    <div class="brand" data-icon="pgp">PG Provision</div>
     <nav class="tabs" id="views">
       <button class="tab active" data-view="status">Status</button>
       <button class="tab" data-view="provision">Provision</button>
@@ -19,7 +19,7 @@
     <div class="envs" id="envs"></div>
     <div class="spacer"></div>
     <span class="muted mono small" id="kv-mode"></span>
-    <button id="btn-settings" class="btn" title="PostgreSQL servers, server roles, layouts and each product's services">⚙ Settings</button>
+    <button id="btn-settings" class="btn" data-icon="gear" title="PostgreSQL servers, server roles, layouts and each product's services">Settings</button>
   </header>
 
   <!-- Status -->
@@ -31,7 +31,7 @@
       <div class="spacer"></div>
       <button class="btn" id="to-form" disabled>Fill the form with the selected rows</button>
       <button class="btn sm" id="st-db" title="Connect as the admin and look at which roles and databases exist (changes nothing)">Check database</button>
-      <button class="btn sm" id="st-refresh" title="Read the Key Vault secret names again (never the values)">Refresh</button>
+      <button class="btn sm" data-icon="sync" id="st-refresh" title="Read the Key Vault secret names again (never the values)">Refresh</button>
     </div>
     <div id="st-admin" class="note" hidden></div>
     <table class="grid" id="st-table">
@@ -100,13 +100,13 @@
     </section>
     <section class="plan">
       <div class="muted small mono" id="plan-cmd"></div>
-      <pre class="log" id="plan-out">Make a selection and press Plan. A plan touches neither the database nor Key Vault.</pre>
+      <pre class="box log" id="plan-out">Make a selection and press Plan. A plan touches neither the database nor Key Vault.</pre>
     </section>
   </main>
 
   <!-- Runs -->
   <main class="main jobs" id="view-jobs" hidden>
-    <aside class="job-list" id="job-list"></aside>
+    <aside class="pick-list" id="job-list"></aside>
     <section class="job-detail" id="job-detail"><div class="placeholder">Pick a run.</div></section>
   </main>
 
@@ -115,6 +115,10 @@
 
   <div class="modal-bg" id="modal-bg" hidden><div class="modal" id="modal"></div></div>
   <div class="toasts" id="toasts"></div>
+  <script src="kit/tr.js"></script>
+  <script src="static/tr.js"></script>
+  <script src="kit/i18n.js"></script>
+  <script src="kit/ui.js"></script>
   <script src="static/app.js"></script>
 </body>
 </html>

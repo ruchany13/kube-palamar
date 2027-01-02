@@ -1,6 +1,7 @@
 # hfm config: copy to ~/.config/palamar/hfm.yaml (or $XDG_CONFIG_HOME/palamar/hfm.yaml).
 # Every key is optional. Precedence for the helmfile: --file/-f > $HFM_FILE > helmfile.file in the shared
 # palamar.yaml (when it exists) > file: here > ./helmfile.yaml(.gotmpl)
+# concurrency can also be under helmfile: in palamar.yaml, which wins.
 
 # Path to your helmfile (~ is expanded). Re-read on "Reload" in the UI.
 file: ~/src/infra/helmfile/helmfile.yaml.gotmpl
@@ -14,6 +15,6 @@ file: ~/src/infra/helmfile/helmfile.yaml.gotmpl
 # Extra host names allowed to reach the UI besides 127.0.0.1, localhost and *.internal (or $HFM_HOSTS).
 # hosts: [hfm.mybox.lan]
 
-# Environments that never need the PROD confirmation. By default an env is treated as production unless
-# its values set `tier: test`.
-# test_envs: [dev, staging]
+# hfm writes your answers to "which environments are for testing?" here when there is no palamar.yaml.
+# environments:
+#   stage: {test: true, contexts: [shop-test]}

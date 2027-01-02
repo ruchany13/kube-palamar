@@ -49,18 +49,26 @@ func New(o Options) (*palamar.Server, error) {
 	}
 	store := shared.NewStore(filepath.Join(o.Dir, "palamar.yaml"))
 	tools := []palamar.Tool{
-		{Name: "hfm", Title: "Helmfile Manager", Icon: "⎈", About: "Demo helmfile and clusters.",
+		{Name: "hfm", Title: "Helmfile Manager", About: "Demo helmfile and clusters.",
 			Build: func(hosts []string) (http.Handler, error) {
 				state := hfm.NewState(helmfile, cli)
+				state.PathProvider = func() string {
+					if c, _ := store.Get(); c.Helmfile.File != "" {
+						return config.ExpandHome(c.Helmfile.File)
+					}
+					return helmfile
+				}
+				// The demo's own files, never this computer's hfm.yaml.
+				state.Settings = hfm.NewSettings(store, filepath.Join(o.Dir, "hfm.yaml"))
 				if _, err := state.Load(); err != nil {
 					return nil, err
 				}
 				return hfm.NewServer(state, cli, hfm.Options{Hosts: hosts, Registry: cli}), nil
 			}},
-		{Name: "kvm", Title: "KV Manager", Icon: "🔐", About: "Demo Key Vaults.",
+		{Name: "kvm", Title: "KV Manager", About: "Demo Key Vaults.",
 			Build: func(hosts []string) (http.Handler, error) {
 				src := kvm.NewSource(filepath.Join(o.Dir, "kvm.yaml"), store)
-				kube := kubectl{kvm.NewKubectl(cli, func() map[string]string { return src.Get().KubeContexts })}
+				kube := kubectl{kvm.NewKubectl(cli)}
 				return kvm.NewServer(vaults, kube, src.Get, hosts, src), nil
 			}},
 	}

@@ -82,7 +82,7 @@ func (s *Source) View() shared.PGPView {
 		c, _ := s.Shared.Get()
 		return c.PGPView()
 	}
-	return s.OwnView()
+	return ownView(s.OwnConfig())
 }
 
 // Inventory resolves the settings in use.
@@ -107,6 +107,7 @@ const settingsHeader = `# pgp config, written by the pgp Settings page (the prev
 
 // Save writes the page's settings to the file in use, unless it changed since base.
 func (s *Source) Save(v shared.PGPView, base string) error {
+	v.Naming = s.View().Naming // not on the page
 	if err := ValidateView(v); err != nil {
 		return err
 	}
@@ -140,7 +141,12 @@ func ImportLegacy(path string) (shared.PGPView, error) {
 }
 
 // OwnView is pgp.yaml in the shared file's terms (palamar seeds palamar.yaml from it).
-func (s *Source) OwnView() shared.PGPView {
-	c := s.OwnConfig()
+func (s *Source) OwnView() (shared.PGPView, error) {
+	var c FileConfig
+	_, err := config.LoadFile(s.Own.Path, &c)
+	return ownView(c), err
+}
+
+func ownView(c FileConfig) shared.PGPView {
 	return shared.Config{PGP: c.PGP, Products: c.Products}.PGPView()
 }

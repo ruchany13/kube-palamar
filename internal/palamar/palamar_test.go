@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ruchany13/kube-palamar/internal/core/eso"
 	"github.com/ruchany13/kube-palamar/internal/core/server"
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
 )
@@ -45,20 +46,34 @@ type env struct {
 	gate  chan struct{}
 }
 
+// newEnv is palamar with a file that turns every tool on.
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	e := newPalamar(t, "{}\n")
+	waitFor(t, func() bool { return state(e.srv, "aaa") == "ready" && state(e.srv, "bbb") == "error" })
+	return e
+}
+
+// newPalamar has file as its palamar.yaml, "" for none. Seed says what the tools' own files hold.
+func newPalamar(t *testing.T, file string) *env {
+	t.Helper()
 	dir := t.TempDir()
+	if file != "" {
+		if err := os.WriteFile(filepath.Join(dir, "palamar.yaml"), []byte(file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	e := &env{store: shared.NewStore(filepath.Join(dir, "palamar.yaml")), tool: &fakeTool{}, dir: dir, gate: make(chan struct{})}
 	tools := []Tool{
-		{Name: "aaa", Title: "Fake A", Icon: "A", Build: func(h []string) (http.Handler, error) { e.tool.hosts = h; return e.tool, nil },
+		{Name: "aaa", Title: "Fake A", Build: func(h []string) (http.Handler, error) { e.tool.hosts = h; return e.tool, nil },
 			Needs: []Need{{Cmd: "go"}, {Cmd: "no-such-command-palamar", Optional: true}}},
-		{Name: "bbb", Title: "Fake B", Icon: "B", Build: func([]string) (http.Handler, error) { return nil, errors.New("no Helmfile found") }},
-		{Name: "ccc", Title: "Fake C", Icon: "C", Build: func([]string) (http.Handler, error) { <-e.gate; return e.tool, nil }},
+		{Name: "bbb", Title: "Fake B", Build: func([]string) (http.Handler, error) { return nil, errors.New("no Helmfile found") }},
+		{Name: "ccc", Title: "Fake C", Build: func([]string) (http.Handler, error) { <-e.gate; return e.tool, nil }},
 	}
 	set := Settings{Store: e.store, Legacy: func() string { return filepath.Join(dir, "ops.yaml") },
 		Seed: func() (shared.Config, error) {
 			return Seed(shared.KVMView{Apps: []shared.KVMApp{{Name: "shop", Envs: []shared.AppVault{{Env: "test", Vault: "kv-shop-test-01"}}}}},
-				shared.PGPView{}, "~/infra/helmfile.yaml")
+				shared.PGPView{}, shared.Helmfile{File: "~/infra/helmfile.yaml"})
 		}}
 	e.srv = New(tools, set, server.AllowedHosts("NO_SUCH_ENV", nil))
 	t.Cleanup(func() {
@@ -68,7 +83,6 @@ func newEnv(t *testing.T) *env {
 			close(e.gate)
 		}
 	})
-	waitFor(t, func() bool { return state(e.srv, "aaa") == "ready" && state(e.srv, "bbb") == "error" })
 	return e
 }
 
@@ -138,7 +152,7 @@ func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 func TestToolThatFailsOrIsLoading(t *testing.T) {
 	e := newEnv(t)
 	w := e.do("GET", "/bbb/", "", nil)
-	if w.Code != 503 || !strings.Contains(w.Body.String(), "no Helmfile found") || !strings.Contains(w.Body.String(), "Settings") {
+	if w.Code != 503 || !strings.Contains(w.Body.String(), "no Helmfile found") || !strings.Contains(w.Body.String(), "Retry") {
 		t.Fatalf("error page: %d %s", w.Code, w.Body)
 	}
 	if w := e.do("GET", "/bbb/api/state", "", nil); w.Code != 503 || !strings.Contains(w.Body.String(), "could not start") {
@@ -196,7 +210,6 @@ func TestSecurity(t *testing.T) {
 
 type settingsResp struct {
 	File         string        `json:"file"`
-	Exists       bool          `json:"exists"`
 	SHA          string        `json:"sha"`
 	Config       shared.Config `json:"config"`
 	LegacyExists bool          `json:"legacy_exists"`
@@ -214,20 +227,17 @@ func decode[T any](t *testing.T, w *httptest.ResponseRecorder) T {
 	return v
 }
 
-func TestSettingsCreateAndEdit(t *testing.T) {
+func TestSettingsEdit(t *testing.T) {
 	e := newEnv(t)
 	st := decode[settingsResp](t, e.do("GET", "/_palamar/api/settings", "", api))
-	if st.Exists || st.SHA != "" || st.LegacyExists {
-		t.Fatalf("fresh: %+v", st)
+	seed, err := e.srv.set.Seed()
+	if err != nil || st.LegacyExists {
+		t.Fatalf("%+v %v", st, err)
 	}
-	seed := decode[struct{ Config shared.Config }](t, e.do("GET", "/_palamar/api/settings/seed", "", api))
-	if len(seed.Config.Products) != 1 || seed.Config.Helmfile.File != "~/infra/helmfile.yaml" {
-		t.Fatalf("seed: %+v", seed.Config)
-	}
-	body, _ := json.Marshal(map[string]any{"sha": "", "config": seed.Config})
+	body, _ := json.Marshal(map[string]any{"sha": st.SHA, "config": seed})
 	st = decode[settingsResp](t, e.do("PUT", "/_palamar/api/settings", string(body), api))
-	if !st.Exists || st.SHA == "" || !e.store.Active() {
-		t.Fatalf("created: %+v", st)
+	if len(st.Config.Products) != 1 || st.Config.Helmfile.File != "~/infra/helmfile.yaml" {
+		t.Fatalf("saved: %+v", st)
 	}
 	raw, _ := os.ReadFile(e.store.File())
 	if !strings.Contains(string(raw), "kv-shop-test-01") || !strings.HasPrefix(string(raw), "# palamar") {
@@ -257,6 +267,33 @@ func TestSettingsCreateAndEdit(t *testing.T) {
 	}
 }
 
+func TestSettingsKeepNaming(t *testing.T) {
+	e := newEnv(t)
+	const file = `products: {shop: {environments: {test: {vault: kv-shop-test-01}}}}
+naming: {groups: [{prefix: infra, label: Infra}]}
+`
+	if err := os.WriteFile(e.store.File(), []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st := decode[settingsResp](t, e.do("GET", "/_palamar/api/settings", "", api))
+	put := func(config any) settingsResp {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"sha": st.SHA, "config": config})
+		return decode[settingsResp](t, e.do("PUT", "/_palamar/api/settings", string(body), api))
+	}
+	check := func(what string) {
+		t.Helper()
+		if n := st.Config.Naming; n == nil || len(n.Groups) != 1 || n.Groups[0].Prefix != "infra" {
+			t.Fatalf("%s: %+v", what, n)
+		}
+	}
+	check("read")
+	st = put(st.Config)
+	check("saved as it was loaded")
+	st = put(map[string]any{"products": st.Config.Products}) // e.g. a page from before naming
+	check("saved without it")
+}
+
 func TestSettingsKeepPortAndUpgradePostgres(t *testing.T) {
 	e := newEnv(t)
 	if err := os.WriteFile(e.store.File(), []byte(`port: 9000
@@ -275,11 +312,11 @@ products:
 		t.Fatalf("postgres not shown: %+v", st.Config)
 	}
 	c := st.Config
-	c.Products[0].Envs[0].Namespace = "shop-test"
+	c.Products[0].Envs[0].KubeContext = "shop-test"
 	body, _ := json.Marshal(map[string]any{"sha": st.SHA, "config": c})
 	decode[settingsResp](t, e.do("PUT", "/_palamar/api/settings", string(body), api))
 	raw, _ := os.ReadFile(e.store.File())
-	for _, want := range []string{"port: 9000", "palamar.example.internal", "admin_host: pg.example.internal", "namespace: shop-test", "postgres: shop-test"} {
+	for _, want := range []string{"port: 9000", "palamar.example.internal", "admin_host: pg.example.internal", "kube_context: shop-test", "postgres: shop-test"} {
 		if !strings.Contains(string(raw), want) {
 			t.Fatalf("missing %q in:\n%s", want, raw)
 		}
@@ -298,7 +335,7 @@ func TestSettingsLegacyImport(t *testing.T) {
 	if len(got.Config.Products) != 1 || !got.Config.Products[0].Envs[0].Prod {
 		t.Fatalf("legacy: %+v", got.Config)
 	}
-	if e.store.Active() {
+	if c, _ := e.store.Get(); len(c.Products) != 0 {
 		t.Fatal("import must not write")
 	}
 }
@@ -311,12 +348,12 @@ func TestSeedFromToolFiles(t *testing.T) {
 			ProdVaults: []string{"kv-shop-prod-01"}},
 		shared.PGPView{PGP: shared.PGP{KeyVault: true, Servers: srv},
 			Products: shared.Products{{Name: "shop", PGP: services, Envs: shared.Envs{{Name: "test", Vault: "kv-shop-test-01", Postgres: "shop-test"}}}}},
-		"~/infra/helmfile.yaml")
+		shared.Helmfile{File: "~/infra/helmfile.yaml", Environments: map[string]shared.HelmfileEnv{"dev": {Test: true}}, TestEnvs: []string{"lab"}, Concurrency: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := c.Products[0]
-	if p.Name != "shop" || len(p.Envs) != 2 || p.Envs[0].Postgres != "shop-test" || !c.PGP.KeyVault || c.Helmfile.File == "" || p.PGP == nil {
+	if p.Name != "shop" || len(p.Envs) != 2 || p.Envs[0].Postgres != "shop-test" || !c.PGP.KeyVault || !c.Helmfile.Environments["dev"].Test || len(c.Helmfile.TestEnvs) != 1 || c.Helmfile.Concurrency != 3 || c.Helmfile.File == "" || p.PGP == nil {
 		t.Fatalf("seed: %+v", c)
 	}
 	if kv := c.KVM(); len(kv.ProdVaults) != 1 || !p.Envs[1].Prod || len(c.Keyvault.ProdVaults) != 0 {
@@ -328,7 +365,7 @@ func TestSeedFromToolFiles(t *testing.T) {
 	// pgp.yaml without Key Vault does not clear kvm's vaults.
 	c, err = Seed(shared.KVMView{Apps: []shared.KVMApp{{Name: "shop", Envs: []shared.AppVault{{Env: "test", Vault: "kv-shop-test-01"}}}}},
 		shared.PGPView{PGP: shared.PGP{Servers: srv}, Products: shared.Products{{Name: "shop",
-			Envs: shared.Envs{{Name: "test", Postgres: "shop-test"}, {Name: "prod", Prod: true, Postgres: "shop-test"}}}}}, "")
+			Envs: shared.Envs{{Name: "test", Postgres: "shop-test"}, {Name: "prod", Prod: true, Postgres: "shop-test"}}}}}, shared.Helmfile{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,8 +373,16 @@ func TestSeedFromToolFiles(t *testing.T) {
 		t.Fatalf("merge: %+v", e)
 	}
 	// an empty pgp.yaml is skipped, not an error.
-	if _, err := Seed(shared.KVMView{}, shared.PGPView{}, ""); err != nil {
+	if _, err := Seed(shared.KVMView{}, shared.PGPView{}, shared.Helmfile{}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSeedTakesKVMsNaming(t *testing.T) {
+	n := &eso.Naming{Template: "{env}-{app}--{scope}--{key}"}
+	c, err := Seed(shared.KVMView{Naming: n}, shared.PGPView{}, shared.Helmfile{})
+	if err != nil || c.Naming == nil || c.Naming.Template != n.Template {
+		t.Fatalf("%+v %v", c.Naming, err)
 	}
 }
 
@@ -346,5 +391,21 @@ func TestDrainReachesTools(t *testing.T) {
 	e.srv.Drain(time.Second)
 	if !e.tool.drained.Load() {
 		t.Fatal("tool not drained")
+	}
+}
+
+// What hfm asks on its own page cannot be changed, or lost, by saving this one.
+func TestSettingsPageLeavesHfmsAnswers(t *testing.T) {
+	e := newEnv(t)
+	if err := os.WriteFile(e.store.File(), []byte("helmfile: {file: ~/x.yaml, environments: {dev: {test: true, contexts: [c1]}}, test_envs: [lab], concurrency: 3}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st := decode[settingsResp](t, e.do("GET", "/_palamar/api/settings", "", api))
+	c := st.Config
+	c.Helmfile = shared.Helmfile{File: "~/y.yaml", ProdConfirmation: new(bool), Environments: map[string]shared.HelmfileEnv{"live": {Test: true}}}
+	body, _ := json.Marshal(map[string]any{"sha": st.SHA, "config": c})
+	got := decode[settingsResp](t, e.do("PUT", "/_palamar/api/settings", string(body), api)).Config.Helmfile
+	if got.File != "~/y.yaml" || got.ProdConfirmation != nil || len(got.Environments) != 1 || !got.Environments["dev"].Test || len(got.TestEnvs) != 1 {
+		t.Fatalf("saved: %+v", got)
 	}
 }

@@ -15,16 +15,15 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/ruchany13/kube-palamar/internal/core/config"
+	"github.com/ruchany13/kube-palamar/internal/core/eso"
 	"github.com/ruchany13/kube-palamar/internal/core/server"
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
 )
 
-// The Settings page edits the parts of kvm.yaml that describe vaults: apps, production guards and
-// kube contexts. port and hosts are kept as they are.
+// The Settings page edits the parts of kvm.yaml that describe vaults: apps, production guards, kube contexts
+// and the naming of secrets. port and hosts are kept as they are.
 
 var (
-	// App and env form the `<app>-<env>--` prefix, so neither may contain a dash.
-	appNameRE = regexp.MustCompile(`^[a-z0-9]{1,40}$`)
 	vaultRE   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]{1,22}[A-Za-z0-9]$`)
 	contextRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,252}$`)
 )
@@ -43,11 +42,29 @@ func (a Apps) MarshalYAML() (any, error) {
 	return n, nil
 }
 
+// targets are the environments of the apps.
+func (c Config) targets() []eso.AppEnv {
+	var out []eso.AppEnv
+	for _, a := range c.Apps {
+		for _, e := range a.Envs {
+			out = append(out, eso.AppEnv{App: a.Name, Env: e.Env, Vault: e.Vault})
+		}
+	}
+	return out
+}
+
 // Validate checks what the Settings page can write.
 func (c Config) Validate() error {
+	conv, err := c.Naming.Resolve()
+	if err != nil {
+		return invalid("%v", err)
+	}
 	seenApp := map[string]bool{}
 	for _, app := range c.Apps {
-		if !appNameRE.MatchString(app.Name) {
+		if err := conv.CheckPart(app.Name, "app", app.Name); err != nil {
+			if !conv.DefaultLayout(app.Name) {
+				return invalid("%v", err)
+			}
 			return invalid("App name %q: use lowercase letters and digits only; it is the `<app>-<env>--` secret prefix.", app.Name)
 		}
 		if seenApp[app.Name] {
@@ -59,7 +76,10 @@ func (c Config) Validate() error {
 		}
 		seenEnv := map[string]bool{}
 		for _, e := range app.Envs {
-			if !appNameRE.MatchString(e.Env) {
+			if err := conv.CheckPart(app.Name, "env", e.Env); err != nil {
+				if !conv.DefaultLayout(app.Name) {
+					return invalid("%v", err)
+				}
 				return invalid("%s: environment name %q: use lowercase letters and digits only.", app.Name, e.Env)
 			}
 			if seenEnv[e.Env] {
@@ -91,6 +111,12 @@ func (c Config) Validate() error {
 			return invalid("Kube contexts: %q is not a kube context name.", ctx)
 		}
 	}
+	if err := c.Naming.Check(c.targets()); err != nil {
+		return invalid("%v", err)
+	}
+	if err := shared.ValidateFilters(c.Filters); err != nil {
+		return invalid("%v", err)
+	}
 	return nil
 }
 
@@ -116,9 +142,6 @@ func (l *LiveConfig) File() string { return l.Path }
 
 // Save validates c and writes it, unless the file changed since base (its hash when the page loaded).
 func (l *LiveConfig) Save(c Config, base string) error {
-	if err := c.Validate(); err != nil {
-		return err
-	}
 	old, sha, err := l.Raw()
 	if err != nil {
 		return err
@@ -126,10 +149,20 @@ func (l *LiveConfig) Save(c Config, base string) error {
 	if sha != base {
 		return invalid("%s changed since the page was loaded; reload the Settings page and try again.", l.Path)
 	}
-	// port and hosts are not on the page: keep them from the file.
+	// port and hosts are not on the page: keep them from the file. An import does not know naming either.
 	var current Config
 	if _, err := config.LoadFile(l.Path, &current); err == nil {
 		c.Port, c.Hosts = current.Port, current.Hosts
+		if c.Naming == nil {
+			c.Naming = current.Naming
+		}
+		c.Features = c.Features.Or(current.Features)
+	}
+	if old == nil {
+		c.Features = c.Features.Or(shared.Simple())
+	}
+	if err := c.Validate(); err != nil {
+		return err
 	}
 	sort.Strings(c.ProdVaults)
 	sort.Strings(c.NonProdVaults)
@@ -181,6 +214,24 @@ func fileConfig(c Config) map[string]any {
 	}
 	if len(c.Apps) > 0 {
 		out["apps"] = c.Apps
+	}
+	if c.UseNaming != nil {
+		out["use_naming"] = *c.UseNaming
+	}
+	if c.ExternalSecrets != nil {
+		out["external_secrets"] = *c.ExternalSecrets
+	}
+	if len(c.Filters) > 0 {
+		out["filters"] = c.Filters
+	}
+	if c.ShowFilters != nil {
+		out["show_filters"] = *c.ShowFilters
+	}
+	if c.ProdConfirmation != nil {
+		out["prod_confirmation"] = *c.ProdConfirmation
+	}
+	if c.Naming != nil && !c.Naming.IsZero() {
+		out["naming"] = c.Naming
 	}
 	return out
 }
@@ -257,7 +308,8 @@ func ImportLegacy(path string) (Config, error) {
 	if !found {
 		return Config{}, server.NotFound("No earlier settings file at %s.", path)
 	}
-	c := Config{ProdVaults: append([]string{}, f.Keyvault.ProdVaults...), KubeContexts: map[string]string{}}
+	c := Config{ProdVaults: append([]string{}, f.Keyvault.ProdVaults...), KubeContexts: map[string]string{},
+		Features: shared.Features{UseNaming: shared.Bool(true)}, Naming: &eso.Naming{Groups: eso.EarlierGroups()}}
 	contexts := map[string]map[string]bool{}
 	for _, name := range f.Products.names {
 		p := f.Products.products[name]
@@ -307,6 +359,8 @@ type settingsJSON struct {
 	NonProdVaults []string          `json:"non_prod_vaults"`
 	KubeContexts  map[string]string `json:"kube_contexts"`
 	Apps          []appJSON         `json:"apps"`
+	Naming        *eso.Naming       `json:"naming"` // as written; null: no section, or keep the file's
+	shared.Features
 }
 
 type appJSON struct {
@@ -316,7 +370,7 @@ type appJSON struct {
 
 func toSettingsJSON(c Config) settingsJSON {
 	out := settingsJSON{ProdVaults: append([]string{}, c.ProdVaults...), NonProdVaults: append([]string{}, c.NonProdVaults...),
-		KubeContexts: map[string]string{}, Apps: []appJSON{}}
+		KubeContexts: map[string]string{}, Apps: []appJSON{}, Naming: c.Naming, Features: c.Features}
 	for k, v := range c.KubeContexts {
 		out.KubeContexts[k] = v
 	}
@@ -327,7 +381,7 @@ func toSettingsJSON(c Config) settingsJSON {
 }
 
 func (s settingsJSON) config() Config {
-	c := Config{ProdVaults: s.ProdVaults, NonProdVaults: s.NonProdVaults, KubeContexts: s.KubeContexts}
+	c := Config{ProdVaults: s.ProdVaults, NonProdVaults: s.NonProdVaults, KubeContexts: s.KubeContexts, Naming: s.Naming, Features: s.Features}
 	for _, a := range s.Apps {
 		c.Apps = append(c.Apps, App{Name: a.App, Envs: a.Envs})
 	}
@@ -339,6 +393,9 @@ type SettingsStore interface {
 	Get() Config
 	Raw() ([]byte, string, error)
 	Save(c Config, base string) error
+	// Patch changes single settings; Problem is why the file cannot be read.
+	Patch(f func(*Config) error) error
+	Problem() error
 }
 
 func fileOf(store SettingsStore) string {
@@ -360,6 +417,9 @@ func settingsState(store SettingsStore, legacy string) (any, error) {
 	}
 	_, legacyErr := os.Stat(legacy)
 	return map[string]any{"file": fileOf(store), "sha": sha, "exists": sha != "", "config": toSettingsJSON(store.Get()),
-		"shared": usesShared(store),
+		"shared": usesShared(store), "prod_envs": store.Get().ProdEnvs, "pgp_envs": store.Get().PGPEnvs,
 		"legacy": map[string]any{"path": legacy, "found": legacyErr == nil}}, nil
 }
+
+// Patch is Source.Patch for kvm.yaml alone.
+func (l *LiveConfig) Patch(f func(*Config) error) error { return (&Source{Own: l}).Patch(f) }
