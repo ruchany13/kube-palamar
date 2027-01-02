@@ -241,17 +241,17 @@ da kubectl'in kendi mesajları İngilizce kalır. Tek başına çalışan bir ar
 sayfadaki düğme adları İngilizce arayüzdekilerdir; araçların Türkçe rehberleri Türkçe adları kullanır.
 
 `naming:` Key Vault secret'larının adı `<app>-<env>--<scope>--<key>` biçiminde olmayan ekipler içindir: adların
-şablonunu, ortak scope'u ve altyapı secret'larının ön eklerini belirler. Yazılmazsa hiçbir şey değişmez;
+şablonunu ve altyapı secret'larının ön eklerini belirler. Yazılmazsa hiçbir şey değişmez;
 [kvm rehberine](docs/kvm_TR.md#kendi-adlarınız) bakın.
 
 `tools:` palamar'ın gösterdiği araçları listeler; yoksa hepsi açıktır. Yalnızca pgp, ayarı
 varsa açık gelir; **Shared settings** sayfasındaki **Tools** bölümünden açabilirsiniz. Kapalı bir araç başlatılmaz,
 giriş sayfasından ve üst çubuktan kalkar, ayarları ise dosyada kalır.
 
-Dosya henüz yoksa kurulum ekranı onu elinizdekilerden oluşturmayı önerir: araçların kendi dosyaları
-(`kvm.yaml`, `pgp.yaml`, `hfm.yaml`) ya da eski Python araçlarından kalan `~/.config/ops/config.yaml`.
-Kaydet'e basana kadar hiçbir şey yazılmaz. Açıklamalı bir örnek:
-[examples/palamar.yaml](examples/palamar.yaml) (release arşivinin kökünde `palamar.yaml` adındadır).
+Dosya henüz yoksa kurulumu bitirdiğinizde palamar onu kendisi yazar. Araçların kendi dosyalarını (`kvm.yaml`,
+`pgp.yaml`, `hfm.yaml`) ya da eski Python araçlarından kalan `~/.config/ops/config.yaml`'ı bulursa içlerindeki ayarları
+da alır. Açıklamalı bir örnek: [examples/palamar.yaml](examples/palamar.yaml) (release arşivinin kökünde
+`palamar.yaml` adındadır).
 
 `palamar.yaml` yokken her araç `~/.config/palamar/` altındaki kendi dosyasını kullanmaya devam eder;
 yani hfm, kvm ya da pgp'yi tek başına çalıştırmak eskisi gibi işler. Dosya oluşunca, tek başlarına

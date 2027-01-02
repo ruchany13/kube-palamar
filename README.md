@@ -238,16 +238,16 @@ every tool at once and is remembered by the browser. Logs, the command line and 
 in English. A tool that runs on its own has the switch in its top bar.
 
 `naming:` is for teams whose Key Vault secrets are not called `<app>-<env>--<scope>--<key>`: it sets the template
-of the names, the shared scope and the prefixes of infrastructure secrets. Without it nothing changes; see
+of the names and the prefixes of infrastructure secrets. Without it nothing changes; see
 [kvm's guide](docs/kvm.md#your-own-names).
 
 `tools:` lists the tools palamar shows; without it all of them are on, except pgp, which is on only when it has
 settings. Turn it on under **Tools** on the **Shared settings** page. A tool that is off is not started
 and leaves the portal and the top bar, and its settings stay in the file.
 
-When the file doesn't exist yet, setup offers to build it from what you already have: the
-tools' own files (`kvm.yaml`, `pgp.yaml`, `hfm.yaml`) or `~/.config/ops/config.yaml` from the earlier
-Python tools. Nothing is written until you press save. [examples/palamar.yaml](examples/palamar.yaml) is a commented example (named `palamar.yaml` at the
+If you don't have the file yet, palamar writes it when you finish the setup. If it finds the tools' own files
+(`kvm.yaml`, `pgp.yaml`, `hfm.yaml`) or `~/.config/ops/config.yaml` from the earlier Python tools, it takes over the
+settings in them. [examples/palamar.yaml](examples/palamar.yaml) is a commented example (named `palamar.yaml` at the
 root of the release archive).
 
 Without `palamar.yaml` every tool keeps using its own file in `~/.config/palamar/`, so running hfm, kvm or
