@@ -1,0 +1,25 @@
+name: site
+
+# The documentation website: it builds, and no link between its pages is broken. It is not published from here.
+on:
+  push:
+    branches: [main, dev]
+    paths: &paths ["site/**", "docs/**", "README*.md", ".github/workflows/site.yml"]
+  pull_request:
+    branches: [main, dev]
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: site/.node-version
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: make site

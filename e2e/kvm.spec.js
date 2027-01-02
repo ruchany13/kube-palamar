@@ -271,6 +271,29 @@ test("Kubernetes is asked only with the button", async ({ page }) => {
   await saveSettings(page);
 });
 
+test("which cluster reads which vault is found with a button and written with Save", async ({ page }) => {
+  const calls = [];
+  page.on("request", (r) => { if (r.url().endsWith("/api/clusters")) calls.push(r.url()); });
+  const file = async () => (await (await page.request.get("/kvm/api/settings", { headers: { "X-KVM": "1" } })).json()).config.kube_contexts;
+  await openVault(page, "kv-demo-test-01");
+  await openSettings(page);
+  const box = page.locator("#set-kubernetes"), row = (vault) => box.locator(".mark-row", { hasText: vault });
+  await expect(row("kv-demo-test-01")).toContainText("demo-test"); // from the file, without a search
+  await expect(row("kv-demo-shared-01")).toHaveCount(0);
+  expect(calls).toEqual([]);
+
+  const before = await file();
+  await box.getByRole("button", { name: "Find clusters" }).click();
+  await expect(box).toContainText("Could not be reached: demo-dr");
+  await expect(row("kv-demo-locked-01").locator("select")).toHaveValue("demo-prod"); // the only one
+  await expect(row("kv-demo-shared-01").locator("select")).toHaveValue(""); // two: the user chooses
+  expect(await file()).toEqual(before);
+  await row("kv-demo-shared-01").locator("select").selectOption("demo-prod");
+  await saveSettings(page);
+  expect(await file()).toEqual({ ...before, "kv-demo-locked-01": "demo-prod", "kv-demo-shared-01": "demo-prod" });
+  await expect(row("kv-demo-shared-01")).toContainText("demo-prod");
+});
+
 test("apps and environments are a view that can be turned on", async ({ page }) => {
   await openVault(page, "kv-demo-test-01");
   await openSettings(page);
@@ -281,12 +304,33 @@ test("apps and environments are a view that can be turned on", async ({ page }) 
   await chip(page, "shop-test").click();
   await expect(page.locator("th.scope")).toBeVisible();
 
+  // The last button has what is behind no other, also the names of a button that was hidden. No secret is counted twice.
+  const last = page.locator("#presets .chip").last();
+  const counts = async () => (await page.locator("#presets .chip .n").allTextContents()).map(Number);
+  const left = (await counts()).at(-1);
+  await last.click();
+  await expect(last).toContainText("Not in a filter");
+  await expect(rows(page)).toHaveCount(left);
+  expect((await counts()).slice(1).reduce((a, b) => a + b)).toBe(ALL);
+  // A name outside the layout is no mistake: nothing in its row or its panel warns about it.
+  const odd = rows(page).filter({ hasText: "manual-note" });
+  await expect(odd.locator("td.scope")).toBeEmpty();
+  await odd.click();
+  await expect(page.locator("#drawer")).toContainText("Content-Type");
+  await expect(page.locator("#drawer .note")).toHaveCount(0);
+  await page.getByRole("button", { name: "Change the button mail" }).click();
+  await modal(page).getByRole("button", { name: "Hide this button" }).click();
+  await expect(last).toContainText(String(left + 5));
+  await expect(rows(page)).toHaveCount(left + 5);
+  await page.request.put("/kvm/api/filters", { headers: { "X-KVM": "1" }, data: { remove: "mail-*" } });
+  await openVault(page, "kv-demo-test-01");
+  await chip(page, "shop-test").click();
+
   // The form builds the name from its parts, for several environments; the full name is one click away.
   await page.locator("#btn-new").click();
   await modal(page).getByPlaceholder("DATABASE-URL").fill("Redis:Host");
   await modal(page).locator("select").nth(1).selectOption("api");
   await expect(modal(page).locator(".preview")).toHaveText("shop-test--api--Redis--Host");
-  await expect(modal(page)).toContainText("exists in the common scope");
   await expect(modal(page).locator(".env-option")).toHaveCount(3);
   await modal(page).locator("select").nth(1).selectOption("__manual");
   await modal(page).getByPlaceholder(/new scope/).fill("Api_v2");
@@ -327,13 +371,17 @@ test("the user shows with one name how the names are built", async ({ page }) =>
   await expect(piece("shop")).toHaveValue("app");
   await expect(piece("test")).toHaveValue("env");
   await expect(piece("api")).toHaveValue("scope");
+  // The next choice comes before the answer to this one; both count.
+  await page.route("**/api/layout", async (route) => { await new Promise((r) => setTimeout(r, 300)); await route.continue(); });
   await modal(page).getByLabel("Every app that has no names of its own").check();
   await expect(modal(page)).toContainText("App: shop · Environment: test · Service: api");
   await expect(modal(page)).not.toContainText("{");
 
   // A choice that is not clear says why, and cannot be saved.
   await piece("test").selectOption("join");
+  await expect(modal(page).locator(".joined")).toHaveCount(2); // the answer is here; the end of the key was one before
   await expect(modal(page).getByRole("button", { name: "Save" })).toBeEnabled(); // shop-test is then the app
+  await expect(modal(page).getByLabel("Every app that has no names of its own")).toBeChecked();
   await piece("api").selectOption("app");
   await expect(modal(page)).toContainText("Two parts have the same meaning");
   await expect(modal(page).getByRole("button", { name: "Save" })).toBeDisabled();

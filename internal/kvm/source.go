@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/ruchany13/kube-palamar/internal/core/config"
 	"github.com/ruchany13/kube-palamar/internal/core/server"
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
 )
@@ -101,11 +102,15 @@ func (s *Source) File() string {
 	return s.Own.Path
 }
 
-// OwnView is kvm.yaml in the shared file's terms (palamar seeds palamar.yaml from it).
-func (s *Source) OwnView() shared.KVMView {
-	c := s.Own.Get()
+// OwnView is kvm.yaml in the shared file's terms (palamar seeds palamar.yaml from it); empty without the file.
+func (s *Source) OwnView() (shared.KVMView, error) {
+	var c Config
+	found, err := config.LoadFile(s.Own.Path, &c)
+	if !found || err != nil {
+		return shared.KVMView{}, err
+	}
 	c.UseNaming = shared.Bool(c.NamingOn()) // a kvm.yaml from before the setting has it on
-	return toShared(c)
+	return toShared(c), nil
 }
 
 // Problem is why the file in use cannot be read now.

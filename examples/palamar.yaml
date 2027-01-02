@@ -1,5 +1,5 @@
 # palamar shared settings: copy to ~/.config/palamar/palamar.yaml (or $PALAMAR_CONFIG).
-# palamar's setup page can create this file from your kvm.yaml, pgp.yaml and hfm.yaml, or from
+# palamar creates this file by itself and takes over your kvm.yaml, pgp.yaml and hfm.yaml, or
 # the earlier ~/.config/ops/config.yaml. Once it exists, hfm, kvm and pgp read it (also when they run on
 # their own) and their Settings pages edit their part of it. Edits apply without a restart.
 # Never put secret values here: only names and addresses.
@@ -21,12 +21,10 @@ products:
       test:
         vault: kv-shop-test-01
         kube_context: shop-test
-        namespace: shop-test
         postgres: shop-test         # a server under pgp.servers
       prod:
         vault: kv-shop-prod-01
         kube_context: shop-prod
-        namespace: shop-prod
         prod: true
         postgres: shop-prod
     pgp:                            # the product's services (see examples/pgp.yaml)
@@ -40,7 +38,6 @@ products:
 #   template: "{app}-{env}--{scope}--{key}"   # names are built from this
 #   regex: ""                                 # reads names instead of the template: (?P<app>…), (?P<env>…), (?P<scope>…), (?P<key>…)
 #   apps: {blog: "{app}--{scope}--{key}"}     # apps with names of their own
-#   shared_scope: common                      # the scope every service of an app gets
 #   groups: []                                # secrets of no app, e.g. [{prefix: platform, label: Infra}]
 
 # kvm writes these itself when you answer its questions (all optional, docs/kvm.md).

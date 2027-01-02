@@ -84,6 +84,8 @@ Icons come from one set, GitHub's Octicons (MIT), in one color and ordinary: no 
 
 - The word comes first. An action that is not in the list has no icon; the same action always has the same one.
 - An icon stands before the text, 6px away (`--s2`), is 1.1em big, just above the text, and has its color and its middle line.
+  Whatever holds an icon is a flex row by itself and centers both. Never move one with a margin or `vertical-align`: the right
+  number for one font is wrong for the next.
 - The text is not repeated for a screen reader. An icon that stands alone has a label: `icon("alert", T("out of sync"))`, and
   an icon-only button has an `aria-label`.
 - The environments in hfm's list: the color says test or production, the icon after the name what the diff found.

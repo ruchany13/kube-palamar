@@ -43,6 +43,26 @@ test("the color of an environment stays, an icon tells what its diff found", asy
   await expect(env("diff error")).toHaveClass(/\bprod\b/);
 });
 
+test("icon and text are in the middle of a badge and a button, in every font", async ({ page }) => {
+  await page.goto("/hfm/");
+  await expect(page.locator("#rows .badge .icon").first()).toBeVisible();
+  for (const font of ["sans-serif", "serif", "monospace"]) for (const line of ["1.2", "2"]) {
+    const off = await page.evaluate(([font, line]) => {
+      document.body.style.fontFamily = font;
+      document.body.style.lineHeight = line;
+      const middle = (r) => r.top + r.height / 2;
+      return [...document.querySelectorAll(".badge, .btn")].filter((el) => el.offsetParent && el.querySelector(":scope > .icon")).flatMap((el) =>
+        [...el.childNodes].filter((n) => n.nodeType === 3 || n.matches(".icon")).map((n) => {
+          const range = document.createRange();
+          range.selectNode(n);
+          return Math.abs(middle(range.getBoundingClientRect()) - middle(el.getBoundingClientRect()));
+        }));
+    }, [font, line]);
+    expect(off.length).toBeGreaterThan(4);
+    expect(Math.max(...off)).toBeLessThanOrEqual(1);
+  }
+});
+
 test("a whole cluster is marked with one click", async ({ page }) => {
   await page.goto("/hfm/");
   await page.locator("#env-open").click();

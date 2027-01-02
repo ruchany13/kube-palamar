@@ -8,6 +8,8 @@ seçin: secret'larınızı arayabilir, okuyabilir ve düzenleyebilirsiniz. Önce
 Rehber, Türkçe arayüzdeki adları kullanır. Arayüz İngilizce açılır; dili **Shared settings** sayfasındaki **Language**
 bölümünden, araç tek başına çalışıyorsa kendi üst çubuğundan değiştirebilirsiniz.
 
+![kvm: solda vault'lar, ortada seçilen vault'un secret'ları, sağda bir secret'ın detayları](images/kvm_TR.png)
+
 ## Kurulum
 
 kvm, `palamar`'ın içinde gelir ([README](../README_TR.md)); orada diğer araçların yanında
@@ -111,17 +113,30 @@ açıp **Cluster'da bul**'a basın. kvm onu okuyan ExternalSecret'ları, yazdık
 kvm bir cluster'a yalnızca düğmeye bastığınızda bağlanır. Vault'u birden fazla cluster okuyorsa hangisine bakacağını bir
 kez sorar; **Başka bir cluster'a bak** bunu değiştirir. kubectl yoksa bu bölüm görünmez.
 
+**Ayarlar > Kubernetes** hangi vault'u hangi cluster'ın okuduğunu listeler. **Cluster'ları bul** bunu kubeconfig'inizdeki
+bütün context'lerde arar. Listeye bakın, birden fazla cluster varsa birini seçin ve **Kaydet**'e basın; kaydetmeden hiçbir
+şey yazılmaz. Ayarlarınızda zaten yazılı olan cluster değişmez; vault başka bir yerde bulunduysa liste bunu söyler. kvm yeni
+bir seçimi, cluster'ın o vault'u okuduğunu görmeden kaydetmez.
+
+- kvm `ClusterSecretStore` ve `SecretStore` arar. `SecretStore` yalnızca kendi namespace'ine hizmet eder; bu yüzden yalnızca
+  oradaki, o store'u kullanan ExternalSecret'lar gösterilir. Başka bir vault'tan okunan aynı adlı secret gösterilmez.
+  Ayarlarınızdaki cluster'da store bulunamazsa kvm yalnızca secret'ın adına bakar.
+- Ulaşılamayan cluster'lar adıyla söylenir; VPN kapalı olabilir. Store'ları listeleme yetkinizin eksik olduğu cluster'lar da
+  ayrıca söylenir. Bulunanlar yine kullanılır.
+- Yalnızca `kubectl get` çalışır, sizin yetkinizle: `clustersecretstores`, `secretstores` ve `externalsecrets` için `list`.
+  Yalnızca **Force-sync** bir şey değiştirir.
+
 ## Uygulamalar ve ortamlar
 
 Secret adlarınız `shop-test--api--ConnectionStrings--Default` gibiyse Ayarlar'dan **Uygulama ve ortam görünümünü** açın. kvm
 adları şöyle okur:
 
 ```text
-<app>-<env>--common--<key>      uygulamanın bütün servisleri için ortak
-<app>-<env>--<service>--<key>   tek bir servis; ortak değerin yerine geçer
+<app>-<env>--<service>--<key>
 ```
 
-Uymayan adların sıradan filtre düğmeleri kalır. Her uygulama ve ortam için bir düğme, servis için bir sütun ve hangi değerin hangisinin yerine geçtiği bilgisi gelir.
+Uymayan adların sıradan filtre düğmeleri kalır. Her uygulama ve ortam için bir düğme ve servis için bir sütun gelir.
+**Filtre dışı**, başka hiçbir düğmenin göstermediği secret'ları listeler; gizlediğiniz bir düğmenin secret'ları da buradadır.
 **Yeni secret** adı parçalarından kurar ve onu birkaç ortamda aynı anda, her birinde ayrı değerle oluşturabilir. Geri
 okuyamayacağı bir adı kabul etmez. Başka adlar için formun üstünde **Ortam ve scope dışına ekle** vardır.
 
@@ -163,7 +178,6 @@ naming:
   apps:                          # adları farklı kurulan uygulamalar
     blog: "{app}--{scope}--{key}"
     crm: "{app}-{scope}-{key}"
-  shared_scope: common
   groups: []                     # ör. [{prefix: platform, label: Infra}]
 ```
 
@@ -175,7 +189,6 @@ naming:
   gerekir, adın tamamıyla eşleşmelidir ve [Go'nun yazımını](https://pkg.go.dev/regexp/syntax) kullanır
   (lookahead yoktur). Yalnızca adların nasıl okunduğunu değiştirir:
   `(?P<app>shop|web)-(?P<env>test|prod)--(?P<scope>.+?)--(?P<key>.+)`.
-- **`shared_scope`** değerleri uygulamanın bütün servislerine giden scope'tur.
 - **`groups`** bir uygulamaya ait olmayan secret'ların ön ekleridir: her düzende `<ön ek>--<bileşen>--<yol>`.
   Etiket, filtrede görünen addır. Bu ayardan önce yazılmış dosyalarda Infra adlı `platform` grubu vardır; kvm bir sonraki
   kayıtta onu dosyaya yazar.

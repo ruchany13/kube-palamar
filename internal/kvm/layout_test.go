@@ -51,7 +51,7 @@ func TestExplainingTheNames(t *testing.T) {
 		}
 		var list struct{ Presets []Preset }
 		c.req("GET", "/api/vaults/kv-x-test-01/secrets", nil, hd).json(t, &list)
-		eq(t, [2]any{list.Presets[0].App, list.Presets[0].Count}, [2]any{"shop", 2}, template+": button")
+		eq(t, [2]any{list.Presets[0].App, len(list.Presets[0].Names)}, [2]any{"shop", 2}, template+": button")
 	}
 }
 
@@ -112,11 +112,10 @@ func TestNamesWithoutEnvOrService(t *testing.T) {
 		t.Errorf("%+v", built)
 	}
 	var det struct {
-		ESO     ESOName
-		Related map[string]any
+		ESO ESOName
 	}
 	c.req("GET", "/api/vaults/kv-b/secrets/shop--Db--Pwd", nil, hd).json(t, &det)
-	if det.ESO.Env != "live" || det.Related["overrides"] != nil {
+	if det.ESO.Env != "live" {
 		t.Errorf("%+v", det)
 	}
 	if _, prod := c.mark("kv-b"); !prod {
@@ -136,12 +135,12 @@ func TestAnAppWithNamesOfItsOwn(t *testing.T) {
 		c.req("GET", "/api/vaults/kv-t/secrets", nil, hd).json(t, &r)
 		out := map[string]int{}
 		for _, p := range r.Presets {
-			out[p.Kind+" "+p.Label] = p.Count
+			out[p.Kind+" "+p.Label] = len(p.Names)
 		}
 		return out
 	}
 	// An app that was only added has its button already.
-	eq(t, buttons(), map[string]int{"app shop-test": 2, "filter platform": 2, "other Other names": 5}, "added")
+	eq(t, buttons(), map[string]int{"app shop-test": 2, "filter platform": 2, "other Not in a filter": 3}, "added")
 	for _, app := range []string{"platform", "crm"} { // crm is not in the settings yet
 		p, _ := c.layout("POST", map[string]any{"vault": "kv-t", "app": app})
 		if p.App != app || !p.Own || p.Error != "" || p.Known || len(p.Samples) < 2 {

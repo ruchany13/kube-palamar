@@ -1,12 +1,16 @@
 /* palamar's top bar, added to each tool's page when it runs inside palamar. Uses the values of kit/base.css. */
-html { padding-top: 30px; }
-#palamar-bar { position: fixed; top: 0; left: 0; right: 0; height: 30px; z-index: 5; display: flex; align-items: center;
-  gap: 2px; padding: 0 var(--s3); background: var(--bg-deep); border-bottom: 1px solid var(--line); font: var(--fs-sm)/1 var(--sans); overflow-x: auto; }
-#palamar-bar a:not(.btn) { color: var(--muted); text-decoration: none; padding: var(--s1) var(--s3); border-radius: var(--r-sm);
+html { padding-top: var(--bar); }
+#palamar-bar { position: fixed; top: 0; left: 0; right: 0; height: var(--bar); z-index: 5; display: flex; align-items: center;
+  gap: 2px; padding: 0 var(--s3); background: var(--bg-deep); border-bottom: 1px solid var(--line); font: var(--fs-md)/1 var(--sans); overflow-x: auto; }
+#palamar-bar a:not(.btn) { color: var(--muted); text-decoration: none; padding: var(--s2) var(--s3); border-radius: var(--r-sm);
   display: inline-flex; align-items: center; gap: var(--s2); white-space: nowrap; }
 #palamar-bar a:not(.btn):hover, #palamar-bar a.cur { color: var(--text); background: var(--panel2); }
 #palamar-bar a:focus-visible { outline-offset: -2px; }
 #palamar-bar .home { font-weight: 600; color: var(--text); margin-right: var(--s2); }
-#palamar-bar .btn { flex: none; line-height: 1.2; }
+#palamar-bar .btn { flex: none; font-size: inherit; }
 #palamar-bar .btn.cur { border-color: var(--accent); }
 #palamar-bar .sp { flex: 1; }
+@media (max-width: 480px) { /* the words are enough */
+  #palamar-bar .icon { display: none; }
+  #palamar-bar a:not(.btn) { padding: var(--s2); }
+}

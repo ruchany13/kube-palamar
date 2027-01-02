@@ -149,7 +149,11 @@ func newEnv(t *testing.T, diffText bool) *env {
 			return kvm.NewServer(fakeVaults{}, nil, func() kvm.Config { return cfg }, hosts, nil), nil
 		}},
 	}
-	p := palamar.New(tools, palamar.Settings{Store: shared.NewStore(filepath.Join(dir, "palamar.yaml"))}, []string{"127.0.0.1"})
+	settings := filepath.Join(dir, "palamar.yaml")
+	if err := os.WriteFile(settings, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := palamar.New(tools, palamar.Settings{Store: shared.NewStore(settings)}, []string{"127.0.0.1"})
 	p.Wait(5 * time.Second)
 	srv := httptest.NewServer(p)
 	t.Cleanup(srv.Close)
@@ -355,7 +359,7 @@ func TestSecretNames(t *testing.T) {
 	}
 	var cmp kvmCompareOut
 	e.ok("kvm_compare", map[string]any{"app": "shop", "base": "test"}, &cmp)
-	if cmp.Naming.SharedScope != "common" || cmp.Naming.Template != "{app}-{env}--{scope}--{key}" {
+	if cmp.Naming.Template != "{app}-{env}--{scope}--{key}" {
 		t.Fatalf("naming: %+v", cmp.Naming)
 	}
 	if len(cmp.Rows) != 1 || cmp.Rows[0].Key != "web--Mail" || cmp.Rows[0].Cells["prod"] != "missing" {

@@ -1,11 +1,10 @@
 // Package eso is the Key Vault secret naming convention that External Secrets Operator syncs:
 //
-//	<app>-<env>--common--<config-path>
 //	<app>-<env>--<service>--<config-path>
 //	platform--<component>--<secret-path>
 //
-// This is the default. The layout of the first two, the shared scope (`common`) and the groups
-// (`platform`) are settings: Naming, the `naming:` section. Naming.Resolve gives the
+// This is the default. The layout of the first two, and the groups (`platform`)
+// are settings: Naming, the `naming:` section. Naming.Resolve gives the
 // Convention that reads (Parse) and builds (AppSecret, GroupSecret) names.
 package eso
 

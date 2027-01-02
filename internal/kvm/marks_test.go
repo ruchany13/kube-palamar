@@ -112,7 +112,7 @@ func TestProductionEnvironmentBecomesTest(t *testing.T) {
 	const product = `products:
   shop:
     environments:
-      live: {vault: kv-a-01, prod: true, namespace: shop, kube_context: c1%s}
+      live: {vault: kv-a-01, prod: true, kube_context: c1%s}
       twin: {vault: kv-a-01, prod: true}
       other: {vault: kv-b-01, prod: true}%s
 `
@@ -154,7 +154,7 @@ func TestProductionEnvironmentBecomesTest(t *testing.T) {
 			eq(t, src.Get().mark("kv-b-01").State, markProd, x.name+": the other vault")
 			sc, _ := src.Shared.Get()
 			live, _ := sc.Products[0].Envs.Find("live")
-			if live.Prod || live.Namespace != "shop" || live.KubeContext != "c1" || (live.Postgres == "") == strings.Contains(x.body, "postgres: s1") {
+			if live.Prod || live.KubeContext != "c1" || (live.Postgres == "") == strings.Contains(x.body, "postgres: s1") {
 				t.Errorf("%s: %+v", x.name, live)
 			}
 		}
@@ -167,9 +167,9 @@ func TestProductionAgainUndoesTest(t *testing.T) {
 	const body = `products:
   shop:
     environments:
-      live: {vault: kv-a-01, prod: true, postgres: s1, namespace: shop}
+      live: {vault: kv-a-01, prod: true, postgres: s1}
       other: {vault: kv-b-01}
-      later: {namespace: shop}
+      later: {kube_context: c1}
   crm:
     environments:
       demo: {vault: kv-a-01, postgres: s1}

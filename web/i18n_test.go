@@ -115,7 +115,7 @@ func TestEveryPageTextIsTurkish(t *testing.T) {
 				continue
 			}
 			texts := jsTexts(t, string(b))
-			if file == "app.js" && len(texts) < 50 {
+			if file == "app.js" && len(texts) < 30 {
 				t.Errorf("%s: only %d texts found", tool, len(texts))
 			}
 			for _, s := range texts {

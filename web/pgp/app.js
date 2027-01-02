@@ -601,7 +601,7 @@ function renderJobList() {
     class: j.id === S.jobId ? "active" : "", onclick: () => openJob(j.id) },
     h("div", {}, h("strong", {}, `${j.product}/${j.env}`), j.server && j.server !== "default" ? h("span", { class: "muted small" }, ` · ${j.server}`) : null,
       " ", j.prod ? [prodBadge(), " "] : null, h("span", { class: "badge " + STATUS_CLS[j.status] }, STATUS_TEXT[j.status] || j.status),
-      j.credentials ? h("span", { class: "badge warn with-icon", title: T`${j.credentials} generated value${j.credentials === 1 ? "" : "s"}` }, icon("key"), j.credentials) : null),
+      j.credentials ? h("span", { class: "badge warn", title: T`${j.credentials} generated value${j.credentials === 1 ? "" : "s"}` }, icon("key"), j.credentials) : null),
     h("div", { class: "small" }, j.scope === "service" ? j.services.join(", ") : j.scope + (j.server_roles.length ? ` (${j.server_roles.join(",")})` : ""),
       j.instances.length ? ` · ${j.instances.join(",")}` : ""),
     h("div", { class: "t" }, fmtTime(j.started), j.counts.ok ? ` · ✓${j.counts.ok}` : "", j.counts.error ? ` · ✗${j.counts.error}` : ""))));

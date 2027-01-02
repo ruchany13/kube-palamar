@@ -1,0 +1,16 @@
+/* palamar's colors (web/kit/base.css) in Starlight's own theme. The pages of palamar are only dark; light is the same
+   accent on white. */
+:root {
+  --sl-color-accent-low: #1d2b44; --sl-color-accent: #2f6fe0; --sl-color-accent-high: #9cc0ff;
+  --sl-color-white: #ffffff;
+  --sl-color-gray-1: #e6e8ec; --sl-color-gray-2: #c3c8d1; --sl-color-gray-3: #8a93a3;
+  --sl-color-gray-4: #545c6b; --sl-color-gray-5: #2a2f3a; --sl-color-gray-6: #171a21;
+  --sl-color-black: #0f1115;
+}
+:root[data-theme="light"] {
+  --sl-color-accent-low: #dbe7ff; --sl-color-accent: #2f6fe0; --sl-color-accent-high: #1b428a;
+  --sl-color-white: #0f1115;
+  --sl-color-gray-1: #171a21; --sl-color-gray-2: #2a2f3a; --sl-color-gray-3: #545c6b;
+  --sl-color-gray-4: #8a93a3; --sl-color-gray-5: #c3c8d1; --sl-color-gray-6: #eceef2; --sl-color-gray-7: #f6f7f9;
+  --sl-color-black: #ffffff;
+}

@@ -110,13 +110,9 @@ func TestEarlierFilesReadNamesAsBefore(t *testing.T) {
 	}
 }
 
-func TestSharedScopeAndGroups(t *testing.T) {
+func TestGroups(t *testing.T) {
 	c := resolve(t, `naming:
-  shared_scope: shared
   groups: [{prefix: infra, label: Infrastructure}, {prefix: data-team-x}]`)
-	if c.SharedScope != "shared" {
-		t.Errorf("shared scope: %s", c.SharedScope)
-	}
 	if n := c.Parse("data-team-x--Kafka--admin"); n.Kind != KindGroup || *n.Prefix != "data-team-x" || *n.Scope != "Kafka" || *n.Path != "admin" {
 		t.Errorf("group: %+v", n)
 	}
@@ -210,13 +206,11 @@ func TestANameThatReadsBackDifferentlyIsRefused(t *testing.T) {
 
 func TestNamingIsChecked(t *testing.T) {
 	for doc, want := range map[string]string{
-		`{shared_scope: "a--b"}`:                       "shared_scope",
-		`{shared_scope: Common}`:                       "shared_scope",
-		`{groups: [{label: X}]}`:                       "needs a prefix",
-		`{groups: [{prefix: Infra_x}]}`:                "lowercase letters",
-		`{groups: [{prefix: "a--b"}]}`:                 "lowercase letters",
-		`{groups: [{prefix: infra}, {prefix: infra}]}`: "listed twice",
-		`{groups: [{prefix: shop-test}]}`:              "could not be told apart",
+		`{groups: [{label: X}]}`:                                                   "needs a prefix",
+		`{groups: [{prefix: Infra_x}]}`:                                            "lowercase letters",
+		`{groups: [{prefix: "a--b"}]}`:                                             "lowercase letters",
+		`{groups: [{prefix: infra}, {prefix: infra}]}`:                             "listed twice",
+		`{groups: [{prefix: shop-test}]}`:                                          "could not be told apart",
 		`{template: "{env}-{app}--{scope}--{key}", groups: [{prefix: test-shop}]}`: "could not be told apart",
 		`{groups: [{prefix: infra, label: "a\nb"}]}`:                               "one line",
 		`{template: "{env}--{scope}--{key}"}`:                                      "no {app}",

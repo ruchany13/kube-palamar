@@ -2,42 +2,43 @@
 
 Türkçe | [English](README.md)
 
-Palamar, gemiyi iskeleye bağlayan kalın halattır. Bu repo da benim için aynı işi gören küçük araçlardan
-oluşuyor: komut satırında uğraştırıcı olan günlük Kubernetes işleri için terminalin yanında açık tuttuğum
-sade web arayüzleri.
+Merhaba, hoş geldiniz. Palamar, gemiyi iskeleye bağlamakta kullanılan kalın halatın ismidir. Osmanlı zamanından beri
+kullanılan bir denizci kelimesidir. Palamar uygulaması da konteynerlerimizi taşıyan gemileri iskeleye bağlamaktadır.
+İskeleye bağlayıp istediğiniz bakımı yapabilirsiniz :)
 
-Her araç kendi bilgisayarınızda (`127.0.0.1`) bir web sayfası açar ve işini zaten kullandığınız CLI'lar ve
-oturumlarla yapar: `helmfile`, `helm`, `kubectl`, `az`. Cluster'a kurulacak bir agent yoktur.
-Araçlar mevcut erişiminizi kullanır; pgp isteğe bağlı olarak admin parolasını bu bilgisayara kaydedebilir.
+Uygulamanın çıkışına sebep olan sorunlar: \*Ops olarak çalışırken terminalde tekrar tekrar yazmak istemediğim komutlar,
+operasyonel ekipler için açılan ama işlevselliği az olan ya da benim ihtiyaçlarımı karşılayamayan uygulamaları tek arayüz
+ve mcp desteği ile rahat kullanamamamdı. MCP desteği; agent'ınız release'lerinizin ve secret'larınızın durumunu palamar'a
+sorabilir. Değişiklik yapmak ise sizde kalır. MCP desteği gelişmeye devam etmektedir.
 
-Dört araç var, **palamar** da hepsini birlikte çalıştırıyor:
+Uygulama kendi bilgisayarınızda çalışıyor ve yalnızca `127.0.0.1`'i dinliyor. palamar için cluster'a ve azure'a bir şey
+kurmanız gerekmiyor, kubeconfig'inizden ve azure cli ile erişebildiğiniz her ortamda çalışabilir. Arkada zaten
+kullandığınız `helmfile`, `helm`, `kubectl` ve `az` komutları var, onları da sizin oturumunuzla çalıştırıyor. Yani sizin
+yetkiniz neye yetiyorsa palamar da onu yapabiliyor.
 
-**hfm (Helmfile Manager).** Bir helmfile'ı gösterin, tüm ortamlardaki bütün release'leri tek sayfada
-görün. `diff` ve `apply`'ı tek bir release için ya da birden fazlası için aynı anda çalıştırıp çıktıyı
-canlı izleyin. Cluster'da gerçekte kurulu olanı helmfile'ın istediğiyle yan yana gösterir, böylece drift
-hemen göze çarpar. Yeni chart versiyonlarını bulur ve onay verdiğinizde helmfile'ınıza yazar.
+Şu anda palamar'ın içinde 4 araç bulunuyor. İhtiyacınız olanı kullanıp diğerlerini kapatabilirsiniz, ama onlara da göz
+atmanızı tavsiye ederim.
 
-**kvm (Key Vault Manager).** Azure Key Vault için daha rahat bir arayüz: açın, bir vault seçin, secret'larınızı tek tek ya
-da toplu olarak arayın, okuyun, düzenleyin. Secret adlarınızdan filtreler çıkarır, prod bir vault'u değiştirmeden önce sorar
-ve ortamları karşılaştırabilir. External Secrets Operator kullanıyorsanız bir secret'ı okuyan ExternalSecret'ları bulup
-hemen sync eder.
+**hfm (Helmfile Manager).** Helmfile'ınızın yerini gösteriyorsunuz, bütün ortamlardaki release'ler tek sayfaya
+geliyor. Cluster'da ne kurulu, helmfile ne istiyor, yan yana görüyorsunuz. `diff` ve `apply`'ı tek release için de
+birkaçı için birden de çalıştırabilir, çıktıyı canlı izleyebilirsiniz. Yeni chart sürümlerini de buluyor, siz
+onaylayınca helmfile'a yazıyor.
 
-**pgp (PG Provision Manager)** (isteğe bağlı, çok servisli ekipler için). Birden çok ürün ve sunucu üzerinde her servisin (hücre ya da
-tenant'lara bölünmüş servislerde her instance'ın) PostgreSQL rolünü ve veritabanını, sunucu başına izleme
-ya da CDC rolleriyle birlikte doğru yetkilerle oluşturur, bağlantı cümlelerini hazırlar. Azure Key Vault açıkken
-admin parolasını vault'tan okur ve bağlantı cümlelerini oraya yazar; kapalıyken hiç Azure gerektirmez ve
-yeni bağlantı cümlelerini sayfada bir kez gösterir.
+**kvm (Key Vault Manager).** Azure Key Vault'a bakmanın daha rahat yolu. Bir vault seçip secret'ları arıyor, okuyor
+ve düzenliyorsunuz, isterseniz toplu olarak. Prod bir vault'ta değişiklik yapmadan önce size soruyor. Ortamları
+karşılaştırabiliyor; External Secrets Operator kullanıyorsanız secret'ı okuyan ExternalSecret'ları bulup hemen sync
+edebiliyor.
 
-**bgm (Budget Manager).** Azure aboneliklerinizde ne olduğunu tek tek ya da birlikte gösterir: her kaynak türü
-için (AKS, PostgreSQL, PVC, Redis…) tek satırda adedi ve son bir ila altı aydaki maliyeti. Türe tıklayınca kaynakları
-açılır. Neye harcandığını ve neyin değiştiğini anlatan raporu PDF ya da Excel olarak verir. Yalnızca okur.
+**pgp (PG Provision Manager).** Bu isteğe bağlı, daha çok servisi olan ekiplerin işine yarar. Her servis için
+PostgreSQL rolünü ve veritabanını doğru yetkilerle oluşturuyor, bağlantı cümlesini de hazırlıyor. Key Vault'u
+açarsanız bağlantı cümlelerini oraya yazıyor, açmazsanız sayfada bir kez gösteriyor.
 
-**palamar** hepsini tek bir portta, http://127.0.0.1:8760 adresinde toplar: bir giriş sayfası, araçlar
-arasında geçiş için bir üst çubuk (Alt+1 – Alt+4) ve tek bir ayar dosyası. Ürünlerinizi ve
-ortamlarınızı vault, kube context, namespace ve PostgreSQL sunucusuyla bir kez tanımlarsınız, her araç
-bunu kullanır.
+**bgm (Budget Manager).** Azure aboneliklerinizde ne olduğunu ve ne kadar tuttuğunu tek tek ya da birlikte gösteriyor.
+Her kaynak türü (AKS, PostgreSQL, PVC, Redis…) adedi ve son bir ila altı aydaki maliyetiyle tek satırda duruyor,
+tıklayınca arkasındaki kaynaklar açılıyor. Neye harcandığını ve neyin değiştiğini anlatan raporu PDF ya da Excel olarak
+alabiliyorsunuz. Yalnızca okuyor.
 
-Hepsi macOS, Linux ve Windows'ta çalışır.
+Ruchan tarafından tasarlandı, Claude tarafından üretildi. \*Bu sayfa Ruchan tarafından yazıldı.
 
 ## Gereksinimler
 
@@ -99,10 +100,8 @@ yeniden çalıştırın.
 
 ## Kurulum
 
-[Releases](https://github.com/ruchany13/kube-palamar/releases) sayfasından hazır derlemeyi alın. Linux,
-macOS ve Windows'a, Intel/AMD ve ARM'a uygun birer palamar arşivi var; her birinde binary, İngilizce README,
-`palamar.yaml` ve araçların İngilizce rehberleri bulunur. macOS ve Linux'ta aşağıdaki komutlar en son sürümü ve makinenize uygun arşivi
-kendisi seçer:
+palamar tek bir dosya. macOS ve Linux'ta aşağıdaki komutları olduğu gibi yapıştırabilirsiniz, son sürümü ve
+makinenize uygun arşivi kendisi buluyor:
 
 ```bash
 VERSION=$(curl -fsSL https://api.github.com/repos/ruchany13/kube-palamar/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
@@ -113,11 +112,11 @@ sudo install "palamar_${VERSION}_${OS}_${ARCH}/palamar" /usr/local/bin/
 palamar version
 ```
 
-Komutları `~/Downloads` gibi geçici bir klasörde çalıştırın; arşivi ve açılan klasörü sonra
-silebilirsiniz. Güncellemek için aynı komutlar, ardından `palamar service restart` yeterli.
+Ben bunu `~/Downloads` gibi bir klasörde çalıştırmanızı öneririm, indirdiği arşivi ve açtığı klasörü sonra
+silebilirsiniz. Güncellemek için de aynı komutları çalıştırın, ardından `palamar service restart` deyin.
 
-Windows'ta şunu PowerShell'de çalıştırın, ardından `palamar`'ı bulması için yeni bir terminal açın.
-Güncellemeden önce `palamar stop` çalıştırın, çünkü Windows çalışan bir programın üzerine yazmaz:
+Windows kullanıyorsanız şunu PowerShell'de çalıştırın, sonra yeni bir terminal açın ki `palamar` komutunu bulsun.
+Güncelleme yapıyorsanız önce `palamar stop` deyin, çünkü Windows çalışan bir programın üzerine yazmıyor:
 
 ```powershell
 $Version = (Invoke-RestMethod https://api.github.com/repos/ruchany13/kube-palamar/releases/latest).tag_name.TrimStart('v')
@@ -132,49 +131,49 @@ $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 if ($UserPath -notlike "*$Bin*") { [Environment]::SetEnvironmentVariable('Path', "$UserPath;$Bin", 'User') }
 ```
 
-`palamar` binary'si dört aracı da içerir; ilk çalıştırmadaki kurulum ekranından kullandıklarınızı
-seçersiniz. Release'lerde yalnızca palamar var. Bir aracı tek başına çalıştırmak isterseniz, rehberinde
-anlatıldığı gibi Go ile derleyin: [hfm](docs/hfm_TR.md), [kvm](docs/kvm_TR.md), [pgp](docs/pgp_TR.md), [bgm](docs/bgm_TR.md).
+Komutlarla uğraşmak istemezseniz arşivi [Releases](https://github.com/ruchany13/kube-palamar/releases) sayfasından
+kendiniz de indirebilirsiniz. Linux, macOS ve Windows için, Intel/AMD ve ARM sürümleri orada.
 
-Takılabileceğiniz birkaç nokta:
+Bir yerde takılırsanız:
 
-- İndirmeyi doğrulamak için aynı release'teki `checksums.txt` dosyasını da aynı klasöre indirin ve
+- `palamar version` hata veriyorsa büyük ihtimalle `PATH`'inizde aynı adlı eski bir kurulum var. `type -a palamar`
+  hangisinin çalıştığını gösterir.
+- Dosyayı tarayıcıyla indirdiyseniz macOS onu karantinaya almış olabilir. Bir kez
+  `xattr -d com.apple.quarantine /usr/local/bin/palamar` çalıştırmanız yeterli.
+- Windows sürümü imzalı değil, o yüzden SmartScreen uyarı verebilir. **Ek bilgi → Yine de çalıştır** deyip
+  geçebilirsiniz.
+- İndirdiğiniz dosyayı doğrulamak isterseniz aynı release'teki `checksums.txt`'yi de aynı klasöre indirin ve
   `shasum -a 256 -c checksums.txt --ignore-missing` çalıştırın.
-- `curl` yerine tarayıcıyla indirirseniz macOS dosyayı karantinaya alabilir; bir kez
-  `xattr -d com.apple.quarantine /usr/local/bin/palamar` çalıştırmak yeterli.
-- Windows derlemesi imzalı değil; tarayıcıyla indirilen dosya için SmartScreen uyarı verebilir.
-  **Ek bilgi → Yine de çalıştır** ile başlatabilirsiniz.
-- `palamar version` hata veriyorsa `PATH`'inizde aynı adlı eski bir kurulum önce bulunuyordur.
-  `type -a palamar` hangisinin çalıştığını gösterir.
 
-Go 1.26 veya daha yenisi kuruluysa `go install github.com/ruchany13/kube-palamar/cmd/palamar@latest` da
-olur; `make build` ise her şeyi kaynaktan `bin/` altına derler.
+Go 1.26 ya da daha yenisi varsa `go install github.com/ruchany13/kube-palamar/cmd/palamar@latest` da olur. Araçlardan
+birini palamar olmadan, tek başına çalıştırmak isterseniz nasıl derleneceği rehberinde yazıyor: [hfm](docs/hfm_TR.md),
+[kvm](docs/kvm_TR.md), [pgp](docs/pgp_TR.md), [bgm](docs/bgm_TR.md).
 
 ## İlk çalıştırma
 
-palamar'ı başlatıp sayfayı açın:
+Kurduysanız başlatalım:
 
 ```bash
 palamar --open
 ```
 
-İlk çalıştırmada sayfa **Set up palamar** ekranıyla açılır. Kullandığınız araçları işaretleyin.
-palamar her birinin yanında, çalıştırdığı komutların (`helmfile`, `az` …) `PATH`'te olup olmadığını
-gösterir. Ardından ayarların neyle başlayacağını seçin: daha önce kullandıysanız araçların kendi
-dosyaları, eski ops config'i ya da hiçbir şey. Kurulum `~/.config/palamar/palamar.yaml` dosyasını yazar ve
-palamar yalnızca seçtiğiniz araçları gösterir. Araçları sonradan **Shared settings** sayfasındaki
-**Tools** bölümünden, yeniden başlatmadan açıp kapatabilirsiniz. **Skip for now** bütün araçları açık ve
-kendi dosyalarıyla bırakır.
+Tarayıcıda **Set up palamar** sayfası açılacak. Burada kullanacağınız araçları işaretliyorsunuz. Her aracın yanında
+ihtiyaç duyduğu komutların (`helmfile`, `az` gibi) kurulu olup olmadığı yazıyor. Eksik varsa
+[Gereksinimler](#gereksinimler) bölümünde nasıl kurulacağı var.
 
-http://127.0.0.1:8760 adresindeki giriş sayfasında her araç için bir kart var. Araçlar arka planda
-başlar, sayfa hemen açılır; hfm biraz daha uzun sürer çünkü önce helmfile'ınızın her ortamını render
-eder. hfm helmfile'ınızın yerini bilmiyorsa size sorar. Başlayamayan bir araç (`az` olmadan kvm gibi) nedenini kartında gösterir; sorunu
-düzelttikten sonra **Retry**, palamar'ı yeniden başlatmadan tekrar dener.
+Araçları daha önce tek başına kullandıysanız palamar onların ayarlarını buluyor ve neyi alacağını aynı sayfada, tek
+satırda söylüyor. Sonra **Start**'a basın, hepsi bu kadar. palamar `~/.config/palamar/palamar.yaml` dosyasını kendisi
+yazıyor. Zaten bir `palamar.yaml`'ınız varsa ona dokunmuyor.
 
-Eksik bir komut varsa [Gereksinimler](#gereksinimler) bölümüne bakın.
+Bundan sonra http://127.0.0.1:8760 adresinde her araç için bir kart göreceksiniz. hfm'in hazır olması biraz sürebilir,
+çünkü önce helmfile'ınızdaki bütün ortamları render ediyor. Bir araç başlayamazsa nedeni kartında yazar. Sorunu
+düzeltip **Retry**'a basın, palamar'ı kapatıp açmanıza gerek yok.
 
-Sonra bir aracı açın. Her araç ihtiyacı olanı sorar ve kendi **Settings** düğmesi vardır. Araçların her birini
-rehberleri adım adım anlatıyor: [hfm](docs/hfm_TR.md), [kvm](docs/kvm_TR.md), [pgp](docs/pgp_TR.md), [bgm](docs/bgm_TR.md).
+Şimdi bir aracı açabilirsiniz. Neye ihtiyacı varsa size kendisi soracak; hfm mesela helmfile'ınızın yerini bilmiyorsa
+onu sorar. Araçları sonradan açıp kapatmak için **Shared settings** sayfasındaki **Tools** bölümüne bakın.
+
+Her aracın ayrıntılı bir rehberi de var: [hfm](docs/hfm_TR.md), [kvm](docs/kvm_TR.md), [pgp](docs/pgp_TR.md),
+[bgm](docs/bgm_TR.md).
 
 ## Sürekli açık tutmak
 
@@ -225,7 +224,6 @@ products:
       test:
         vault: kv-shop-test-01
         kube_context: shop-test
-        namespace: shop-test
         postgres: shop-test     # pgp.servers altındaki bir sunucu
       prod:
         vault: kv-shop-prod-01
@@ -243,7 +241,7 @@ sakladığı yerdir. `prod: true` ikisinin de yazmadan önce onay istemesini sa�
 düzenlemeniz nadiren gerekir, çünkü her araç kendi bölümünü **Settings** altında düzenler: hfm helmfile'ı, kvm
 ürünleri, ortamlarını ve hangi vault'ların prod olduğunu, pgp de PostgreSQL sunucularını ve servis listesini.
 **Shared settings** sayfasında hepsine ait olanlar durur: dil, hangi araçların açık olduğu ve dosyanın yeri.
-`kube_context`'i kvm ve bgm okur, dosyaya elle yazılır; `namespace` dosyada kalır ama kullanılmaz. Hepsi aynı dosyaya yazar, öncekini `palamar.yaml.bak` olarak saklar ve arada başka
+`kube_context`'i kvm ve bgm okur, dosyaya elle yazılır. Hepsi aynı dosyaya yazar, öncekini `palamar.yaml.bak` olarak saklar ve arada başka
 biri dosyayı değiştirdiyse kaydetmeyi reddeder. kvm ve pgp değişikliği hemen görür, hfm ise **Reload**
 ile.
 
@@ -253,21 +251,21 @@ da kubectl'in kendi mesajları İngilizce kalır. Tek başına çalışan bir ar
 sayfadaki düğme adları İngilizce arayüzdekilerdir; araçların Türkçe rehberleri Türkçe adları kullanır.
 
 `naming:` Key Vault secret'larının adı `<app>-<env>--<scope>--<key>` biçiminde olmayan ekipler içindir: adların
-şablonunu, ortak scope'u ve altyapı secret'larının ön eklerini belirler. Yazılmazsa hiçbir şey değişmez;
+şablonunu ve altyapı secret'larının ön eklerini belirler. Yazılmazsa hiçbir şey değişmez;
 [kvm rehberine](docs/kvm_TR.md#kendi-adlarınız) bakın.
 
 `tools:` palamar'ın gösterdiği araçları listeler; yoksa hepsi açıktır. Yalnızca pgp, ayarı
 varsa açık gelir; **Shared settings** sayfasındaki **Tools** bölümünden açabilirsiniz. Kapalı bir araç başlatılmaz,
 giriş sayfasından ve üst çubuktan kalkar, ayarları ise dosyada kalır.
 
-Dosya henüz yoksa kurulum ekranı onu elinizdekilerden oluşturmayı önerir: araçların kendi dosyaları
-(`kvm.yaml`, `pgp.yaml`, `hfm.yaml`) ya da eski Python araçlarından kalan `~/.config/ops/config.yaml`.
-Kaydet'e basana kadar hiçbir şey yazılmaz. Açıklamalı bir örnek:
-[examples/palamar.yaml](examples/palamar.yaml) (release arşivinin kökünde `palamar.yaml` adındadır).
+Dosya henüz yoksa kurulumu bitirdiğinizde palamar onu kendisi yazar. Araçların kendi dosyalarını (`kvm.yaml`,
+`pgp.yaml`, `hfm.yaml`) ya da eski Python araçlarından kalan `~/.config/ops/config.yaml`'ı bulursa içlerindeki ayarları
+da alır. Açıklamalı bir örnek: [examples/palamar.yaml](examples/palamar.yaml) (release arşivinin kökünde
+`palamar.yaml` adındadır).
 
-`palamar.yaml` yokken her araç `~/.config/palamar/` altındaki kendi dosyasını kullanmaya devam eder;
-yani hfm, kvm ya da pgp'yi tek başına çalıştırmak eskisi gibi işler. Dosya oluşunca, tek başlarına
-çalışırken de onu okurlar. Loglar ve pid dosyaları `~/.local/state/<araç>/` (veya
+palamar'ın kendisi her zaman `palamar.yaml` ile çalışır. hfm, kvm ya da pgp'yi palamar olmadan, tek başına
+çalıştırırsanız ve bu dosya yoksa araç `~/.config/palamar/` altındaki kendi dosyasını kullanır. `palamar.yaml`
+oluşunca onu okur. Loglar ve pid dosyaları `~/.local/state/<araç>/` (veya
 `$XDG_STATE_HOME/<araç>/`) altında tutulur.
 
 ## Yapay zekâ asistanı (MCP)
@@ -323,6 +321,10 @@ Diff, apply, sürüm güncelleme ve secret değişiklikleri çalışır, sunucu 
 durumları `cluster.yaml` (kurulu release'ler, chart sürümleri), `azure.yaml` (vault'lar, secret'lar) ve `budget.yaml` (kaynaklar, maliyetler)
 belirler. `--dir` ile düzenlediğiniz dosyalar bir sonraki başlatmada okunur. `internal/demo/data` içine
 gerçek isim veya değer koymayın. pgp demoda yoktur.
+
+Belge sitesi `site/` klasöründedir. Sayfaları bu README'den ve `docs/` klasöründen oluşur, metinleri orada değiştirin.
+`make site` siteyi derler ve kırık bir bağlantı bulursa hata verir; `make screenshots` `docs/images` içindeki görüntüleri
+demo verisiyle yeniden çeker. İkisi de Node.js 24 ister.
 
 `cmd/<araç>` giriş noktalarını, `internal/<araç>` her aracın mantığını ve API'sini, `internal/palamar`
 birleşik sunucuyu, `internal/core` bütün araçların paylaştığı kısımları (komut satırı, arka plan servisi,

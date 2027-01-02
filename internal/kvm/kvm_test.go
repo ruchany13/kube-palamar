@@ -52,14 +52,11 @@ func TestDiscoverPresets(t *testing.T) {
 	for _, p := range DiscoverPresets(earlierConv, names) {
 		byID[p.ID] = p
 	}
-	if byID["platform"].Label != "Infra" || byID["platform"].Count != 1 {
+	if byID["platform"].Label != "Infra" || len(byID["platform"].Names) != 1 {
 		t.Fatalf("platform preset: %+v", byID["platform"])
 	}
-	if byID["lumo-test"].Count != 2 || *byID["lumo-test"].Regex != `^lumo-test--` {
-		t.Fatalf("lumo-test preset: %+v %s", byID["lumo-test"], *byID["lumo-test"].Regex)
-	}
-	if byID["other"].Count != 1 {
-		t.Fatalf("other preset: %+v", byID["other"])
+	if len(byID["lumo-test"].Names) != 2 {
+		t.Fatalf("lumo-test preset: %+v", byID["lumo-test"])
 	}
 }
 
@@ -75,16 +72,6 @@ func TestBuildNameNormalizes(t *testing.T) {
 	}
 }
 
-func TestRelatedOverride(t *testing.T) {
-	names := map[string]bool{"lumo-test--common--Db--Pwd": true, "lumo-test--web--Db--Pwd": true, "lumo-stage--web--Db--Pwd": true}
-	if r := Related(eso.Default(), "lumo-test--web--Db--Pwd", names); r["overrides"] != "lumo-test--common--Db--Pwd" {
-		t.Fatalf("%v", r)
-	}
-	if r := Related(eso.Default(), "lumo-test--common--Db--Pwd", names); !reflect.DeepEqual(r["overridden_by"], []string{"lumo-test--web--Db--Pwd"}) {
-		t.Fatalf("%v", r)
-	}
-}
-
 func TestESMatches(t *testing.T) {
 	var es externalSecret
 	raw := `{"spec": {"dataFrom": [{"find": {"name": {"regexp": "^lumo-test--web--"}}}, {"find": {"name": {"regexp": "(?<=bad)"}}}],
@@ -92,7 +79,7 @@ func TestESMatches(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &es); err != nil {
 		t.Fatal(err)
 	}
-	if !es.Matches("lumo-test--web--A") || !es.Matches("platform--gateway--AdminKey") || es.Matches("lumo-test--common--A") {
+	if !es.Matches("lumo-test--web--A", nil) || !es.Matches("platform--gateway--AdminKey", nil) || es.Matches("lumo-test--common--A", nil) {
 		t.Fatal("unexpected match result")
 	}
 }
@@ -197,21 +184,35 @@ func (b *fakeBackend) Purge(_, name string) error { b.call("purge " + name); ret
 
 type fakeKube struct {
 	readers []string
+	missed  Missed
 	matches []map[string]any
 	calls   []string
+	scans   []string // the contexts asked for; "" is all of them
 }
 
 func (k *fakeKube) Available() bool { return true }
-func (k *fakeKube) ContextsFor(uri, _ string, refresh bool) ([]string, error) {
-	return k.Readers(uri, refresh)
-}
-func (k *fakeKube) Readers(string, bool) ([]string, error) {
-	if k.readers != nil {
-		return k.readers, nil
+
+// Scan: every reader reads every vault of these tests.
+func (k *fakeKube) Scan(context string, _ bool) (Scan, error) {
+	k.scans = append(k.scans, context)
+	names := k.readers
+	if names == nil {
+		names = []string{"prod-context"}
 	}
-	return []string{"prod-context"}, nil
+	scan := Scan{Readers: map[string][]Reader{}, Missed: k.missed}
+	for _, vault := range []string{"kv-t", "kv-core-01"} {
+		for _, name := range names {
+			if context == "" || context == name {
+				host := vault + ".vault.azure.net"
+				scan.Readers[host] = append(scan.Readers[host], Reader{Context: name, Stores: []Store{{Name: "store"}}})
+			}
+		}
+	}
+	return scan, nil
 }
-func (k *fakeKube) Find(string, string) ([]map[string]any, error) { return k.matches, nil }
+func (k *fakeKube) Find(string, string, []Store) ([]map[string]any, error) {
+	return append([]map[string]any{}, k.matches...), nil
+}
 func (k *fakeKube) ForceSync(c, ns, name string) (map[string]any, error) {
 	k.calls = append(k.calls, c+"/"+ns+"/"+name)
 	return map[string]any{"context": c, "namespace": ns, "name": name, "ready": "True"}, nil
@@ -759,10 +760,6 @@ kube_contexts:
 	}
 	if !reflect.DeepEqual(order, []string{"test", "stage", "prod"}) || c.ProdVaults[0] != "kv-prd" || c.KubeContexts["kv-prd"] != "lumo-prod" {
 		t.Fatalf("%+v", c)
-	}
-	kube := NewKubectl(nil, func() map[string]string { return live.Get().KubeContexts })
-	if got, err := kube.ContextsFor("https://kv-prd.vault.azure.net/", "kv-prd", false); err != nil || !reflect.DeepEqual(got, []string{"lumo-prod"}) {
-		t.Fatalf("%v %v", got, err)
 	}
 	// A broken edit keeps the last good config.
 	_ = os.WriteFile(path, []byte("apps: [broken\n"), 0o600)

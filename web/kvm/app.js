@@ -42,13 +42,11 @@ async function api(method, path, body, opts = {}) {
 const vpath = (p = "") => `/api/vaults/${enc(S.vault.name)}${p}`;
 const isProd = () => !!S.data?.prod;
 // What the secret names mean (the naming settings with their defaults), as the server read them. Without the apps and
-// environments view S.data.naming, every secret's eso and its relations are null, and the page shows none of it.
-const isShared = (e, naming = S.data.naming) => e.kind === "app" && e.scope === naming.shared_scope;
+// environments view S.data.naming, every secret's eso is null, and the page shows none of it.
 // How the names of an app are built; an app may have its own way. The names may be without a service.
 const layoutOf = (naming, app) => naming.apps?.[app] || naming.template;
 const hasScope = (naming, app) => layoutOf(naming, app).includes("{scope}");
 const presetKey = (p) => `${p.kind}:${p.id}`;
-const ofApp = (app, env) => (x) => x.kind === "app" && x.app === app && x.env === env;
 
 // ---- modal ----------------------------------------------------------------
 function modal(build) {
@@ -301,7 +299,7 @@ function renderPresets() {
     onclick: () => { S.preset = S.preset === id ? null : id; renderPresets(); render(); } }, label, h("span", { class: "n" }, count));
   $("#presets").replaceChildren(chip("all", T("All"), S.data?.secrets.length || 0),
     ...p.map((x) => {
-      const button = chip(presetKey(x), x.kind === "other" ? M(x.label) : x.label, x.count);
+      const button = chip(presetKey(x), x.kind === "other" ? M(x.label) : x.label, x.names.length);
       return x.match ? h("span", { class: "chip-box" }, button,
         h("button", { class: "chip-edit", title: T`Change the button ${x.label}`, "aria-label": T`Change the button ${x.label}`, onclick: () => editFilter(x) }, icon("pencil"))) : button;
     }));
@@ -353,11 +351,10 @@ function filtered() {
   // With apps and environments a vault starts from their buttons; otherwise everything is listed.
   if (!S.data || (S.state.naming && S.state.show_filters && !S.preset && !S.query.trim())) return null;
   const preset = S.data.presets.find((p) => presetKey(p) === S.preset);
-  const re = preset?.regex ? new RegExp(preset.regex, preset.kind === "filter" ? "i" : "") : null;
+  const names = preset && new Set(preset.names);
   const m = matcher();
   const rows = S.data.secrets.filter((s) => {
-    if (preset?.kind === "other" && s.eso.kind !== "other") return false;
-    if (re ? !re.test(s.name) : preset?.kind === "app" && !ofApp(preset.app, preset.env)(s.eso)) return false;
+    if (names && !names.has(s.name)) return false;
     if (S.status === "enabled" && !s.enabled) return false;
     if (S.status === "disabled" && s.enabled) return false;
     return m(s.name);
@@ -373,10 +370,9 @@ function nameCell(s) {
   return h("span", { class: "name" }, h("span", { class: "pfx" }, pfx), s.name.slice(pfx.length));
 }
 function scopeBadge(e) {
-  if (e.kind === "app" && !e.scope) return null;
-  if (e.kind === "app") return h("span", { class: "badge " + (isShared(e) ? "k2" : "k1") }, e.scope);
+  if (e.kind === "app" && e.scope) return h("span", { class: "badge k1" }, e.scope);
   if (e.kind === "platform") return h("span", { class: "badge k3" }, e.scope);
-  return h("span", { class: "badge warn", title: T("Does not follow the ESO naming convention") }, T("non-standard"));
+  return null;
 }
 const stateBadge = (on) => h("span", { class: "badge " + (on ? "on" : "off") }, on ? T("enabled") : T("disabled"));
 
@@ -459,7 +455,7 @@ async function openSecret(name) {
 }
 
 function renderDrawer(det) {
-  const { props: p, versions, eso: e, related } = det; // e and related are null without the name layout
+  const { props: p, versions, eso: e } = det; // e is null without the name layout
   const d = $("#drawer");
   const valueBox = h("div", { class: "box value-box", hidden: true });
   let hideTimer = null;
@@ -494,11 +490,7 @@ function renderDrawer(det) {
         h("dt", {}, T("Created")), h("dd", {}, fmt(p.created_on)),
         h("dt", {}, T("Updated")), h("dd", {}, fmt(p.updated_on)),
         p.expires_on ? [h("dt", {}, T("Expires")), h("dd", {}, fmt(p.expires_on))] : null,
-        Object.keys(p.tags).length ? [h("dt", {}, T("Tags")), h("dd", { class: "mono" }, Object.entries(p.tags).map(([k, v]) => `${k}=${v}`).join(", "))] : null),
-      related?.overrides ? h("div", { class: "note" }, T("This service-specific value overrides the common value: "), h("span", { class: "mono" }, related.overrides)) : null,
-      related?.overridden_by.length ? h("div", { class: "note" }, T("This common value is overridden in these services: "),
-        related.overridden_by.map((n) => h("div", { class: "mono" }, n))) : null,
-      e?.kind === "other" ? h("div", { class: "note" }, T("The name does not follow the ESO naming convention; ExternalSecret regexes may not match it.")) : null),
+        Object.keys(p.tags).length ? [h("dt", {}, T("Tags")), h("dd", { class: "mono" }, Object.entries(p.tags).map(([k, v]) => `${k}=${v}`).join(", "))] : null)),
     h("section", {}, h("div", { class: "row" }, showBtn, copyBtn), valueBox),
     h("section", {}, h("div", { class: "row" },
       h("button", { class: "btn primary", onclick: () => newVersion(p) }, icon("pencil"), T("New version")),
@@ -630,9 +622,7 @@ async function newSecret() {
   let compareApps = [];
   if (naming) { try { compareApps = await api("GET", "/api/compare/apps"); } catch { compareApps = []; } }
   const scopesFor = (o) => {
-    const set = new Set(S.data.secrets.filter((s) => o && s.eso.kind === o.kind && s.eso.prefix === o.id).map((s) => s.eso.scope));
-    const shared = o?.kind === "platform" || !naming ? [] : [naming.shared_scope];
-    return [...shared, ...[...set].filter((s) => !shared.includes(s)).sort()];
+    return [...new Set(S.data.secrets.filter((s) => o && s.eso.kind === o.kind && s.eso.prefix === o.id).map((s) => s.eso.scope))].sort();
   };
   const ed = valueEditor();
 
@@ -742,9 +732,6 @@ async function newSecret() {
       const apps = built.map((b) => b.eso).filter((e) => e?.kind === "app");
       if (apps.length) {
         msgs.push(["", T`.NET key: ${apps[0].dotnet_key}`]);
-        const overrides = ({ eso: e }) => e?.kind === "app" && !isShared(e)
-          && S.data.secrets.some((s) => isShared(s.eso) && ofApp(e.app, e.env)(s.eso) && s.eso.path === e.path);
-        if (local.some(overrides)) msgs.push(["", T`The same key exists in the ${naming.shared_scope} scope; this value will override it.`]);
       }
       notes.replaceChildren(...msgs.map(([c, m]) => h("div", { class: "note " + c }, m)));
     };
@@ -849,6 +836,12 @@ async function newSecret() {
 }
 
 // ---- ESO force-sync -------------------------------------------------------
+// The clusters a search could not look at, or not completely.
+const missed = (r) => [
+  r.unreachable.length ? h("div", { class: "note" }, T`Could not be reached: ${r.unreachable.join(", ")}. The VPN may be off.`) : null,
+  r.denied.length ? h("div", { class: "note" }, T`You may not list all secret stores in: ${r.denied.join(", ")}. Something may be missing here.`) : null,
+].filter(Boolean);
+
 async function loadEso(name, box, options = {}) {
   const again = (opts, text) => h("button", { class: "btn sm", onclick: () => loadEso(name, box, opts) }, text);
   box.replaceChildren(h("div", { class: "muted" }, T("Searching with kubectl…")));
@@ -862,11 +855,12 @@ async function loadEso(name, box, options = {}) {
       h("button", { class: "btn sm primary", onclick: async () => {
         try { await api("PUT", "/api/vault-context", { vault: S.vault.name, context: pick }); } catch (e) { toast(e.message, true); return; }
         loadEso(name, box);
-      } }, T("Look here")));
+      } }, T("Look here")), ...missed(r));
     return;
   }
   if (!r.items.length) {
-    box.replaceChildren(h("div", { class: "muted small" }, M(r.detail) || T`Nothing in ${r.contexts.join(", ")} reads this secret.`),
+    const text = M(r.detail) || (r.contexts.length ? T`Nothing in ${r.contexts.join(", ")} reads this secret.` : "");
+    box.replaceChildren(...(text ? [h("div", { class: "muted small" }, text)] : []), ...missed(r),
       again({ refresh: true, choose: true }, T("Look for clusters again")));
     return;
   }
@@ -892,7 +886,7 @@ async function loadEso(name, box, options = {}) {
         } catch (e) { toast(e.message, true); }
         ev.target.disabled = false;
       } }, "Force-sync"));
-  }), h("div", { class: "muted" }, T("Note: pods using envFrom see the new value after a rollout.")),
+  }), h("div", { class: "muted" }, T("Note: pods using envFrom see the new value after a rollout.")), ...missed(r),
     again({ refresh: true, choose: true }, T("Look in another cluster")));
 }
 
@@ -1048,7 +1042,7 @@ function renderCompare() {
       v.envs.map((e) => h("th", { class: "cell" }, e.env + (e.base ? T(" (base)") : ""))))),
     h("tbody", {}, rows.map((x) => h("tr", {},
       h("td", {}, h("span", { class: "name" },
-        x.scope && h("span", { class: "badge " + (x.scope === r.naming.shared_scope ? "k2" : "k1"), style: "margin-right:6px" }, x.scope), x.path)),
+        x.scope && h("span", { class: "badge k1", style: "margin-right:6px" }, x.scope), x.path)),
       v.envs.map((e) => h("td", { class: "cell" }, CELL[x.cells[e.env]]()))))));
   $("#cmp-body").replaceChildren(
     h("div", { class: "cmp-h" }, T`Base (${r.base}) secrets — ${v.scopeLabel}: `,
@@ -1177,7 +1171,7 @@ async function explainNames(app) {
           ROLES.map(([v, text]) => h("option", { value: v, selected: p.role === v }, text)),
           i ? h("option", { value: "join", selected: p.role === "join" }, T("same as before")) : null))));
       const pick = (own, text) => h("label", { class: "check" }, h("input", { type: "radio", name: "for-whom", checked: st.own === own,
-        onchange: () => load({ name: st.name, pieces: st.pieces, own }) }), text);
+        onchange: () => { st.own = own; load({ name: st.name, pieces: st.pieces, own }); } }), text); // kept for a choice made before the answer
       forWhom.replaceChildren(...(st.app ? [pick(true, T`Only ${st.app}`), pick(false, T("Every app that has no names of its own"))] : []));
       result.replaceChildren();
       if (st.error) add(result, h("div", { class: "note" }, M(st.error)));
@@ -1339,6 +1333,35 @@ function renderSettings() {
       h("button", { class: "btn sm", onclick: () => { app.envs.push({ env: "", vault: "" }); rerender(); } }, icon("plus"), T("Add environment")));
   };
 
+  // ---- clusters: what the settings say, and what a search found. Only Save writes it down.
+  const written = st.saved.kube_contexts, search = st.clusters;
+  const clusterRow = (vault) => {
+    const found = (search?.vaults[vault] || []).map((r) => r.context), now = d.kube_contexts[vault] || "";
+    const choices = [...new Set([written[vault], now, ...found])].filter(Boolean);
+    const looked = search && ![...search.unreachable, ...search.denied].includes(written[vault]);
+    const note = !written[vault] ? "" : found.length && !found.includes(written[vault]) ? T`found in: ${found.join(", ")}`
+      : looked && !found.length ? T("no store that reads it was found there") : "";
+    const pick = (e) => { if (e.target.value) d.kube_contexts[vault] = e.target.value; else delete d.kube_contexts[vault]; changed(); };
+    return h("div", { class: "mark-row" },
+      h("div", {}, h("div", { class: "mono" }, vault), note ? h("div", { class: "muted small" }, note) : null),
+      !choices.length ? h("span", { class: "muted" }, T("not found"))
+        : written[vault] && choices.length === 1 ? h("span", { class: "mono" }, now)
+          : h("select", { "aria-label": T`Cluster of ${vault}`, onchange: pick },
+            written[vault] ? null : h("option", { value: "" }, T("Choose…")),
+            choices.map((c) => h("option", { value: c, selected: c === now }, c))));
+  };
+  const clusterRows = [...new Set([...Object.keys(written), ...Object.keys(d.kube_contexts), ...(search ? [...names, ...Object.keys(search.vaults)] : [])])].sort().map(clusterRow);
+  const findClusters = async () => {
+    st.searching = true; rerender();
+    try {
+      st.clusters = await api("GET", "/api/clusters");
+      // One cluster and nothing chosen: put it in for review.
+      for (const [vault, found] of Object.entries(st.clusters.vaults)) if (found.length === 1) st.draft.kube_contexts[vault] ||= found[0].context;
+    } catch (e) { toast(e.message, true); }
+    st.searching = false;
+    if (S.settings && S.set === st) renderSettings();
+  };
+
   view.replaceChildren();
   add(view,
     h("div", { class: "vault-head" },
@@ -1361,9 +1384,15 @@ function renderSettings() {
         d.apps.map(appCard),
         h("button", { class: "btn", onclick: () => { const app = { app: "", envs: ["test", "prod"].map((env) => ({ env, vault: usualVault(env) })) };
           d.apps.push(app); openApps.add(app); rerender(); } }, icon("plus"), T("Add app")),
-        d.naming?.regex || d.naming?.shared_scope ? h("p", { class: "muted small custom-naming" }, T("Your settings file describes your own way of naming secrets (naming:). kvm uses it.")) : null] : null),
+        d.naming?.regex ? h("p", { class: "muted small custom-naming" }, T("Your settings file describes your own way of naming secrets (naming:). kvm uses it.")) : null] : null),
     section("set-kubernetes", "Kubernetes", T("If your cluster reads secrets from Key Vault (External Secrets Operator), kvm can find where a secret is used and sync it. It goes to a cluster only when you press the button."),
-      toggle("external_secrets", T("Show Find in cluster"))),
+      toggle("external_secrets", T("Show Find in cluster")),
+      on("external_secrets") && S.state.external_secrets ? [
+        h("h4", {}, T("Which cluster reads each vault?")),
+        clusterRows,
+        h("div", { class: "row protect" }, h("button", { class: "btn sm", disabled: !!st.searching, onclick: findClusters }, st.searching ? T("Searching with kubectl…") : T("Find clusters")),
+          search ? h("span", { class: "muted small" }, T("Check the list and press Save. Nothing is written before that.")) : null),
+        search ? missed(search) : null] : null),
   );
   changed();
 }
