@@ -345,7 +345,7 @@ func attention(v View, labels map[string]string, name func(string) string, last 
 	unattached := Finding{Title: l.T("Disks no node uses"), Why: l.T("They are not attached to any node and are charged all the same.")}
 	stopped := Finding{Title: l.T("Stopped, but still charged"), Why: l.T("A stopped cluster or server still costs its disks, addresses and storage.")}
 	ending := Finding{Title: l.T("Reservations that end soon"), Why: l.T("They end within %d days. Unless they renew, the resources go back to the full price.", endsWithin)}
-	unused := Finding{Title: l.T("Reservations that are not fully used"), Why: l.T("Less than %d%% was used in the last 30 days. The rest is paid for nothing.", lowUse)}
+	unused := Finding{Title: l.T("Reservations used less than %d%%", lowUse), Why: l.T("Less than %d%% was used in the last 30 days. The rest is paid for nothing.", lowUse)}
 	if v.Spread {
 		unused.Why = l.T("Less than %d%% was used in %s. The amounts are the part that nothing in these subscriptions used.", lowUse, monthLabel(l, v.Months[last].Key))
 	}

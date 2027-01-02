@@ -233,7 +233,7 @@
   "A stopped cluster or server still costs its disks, addresses and storage.": "Durdurulan bir cluster ya da sunucunun diskleri, IP adresleri ve depolaması ücretlendirilmeye devam eder.",
   "Reservations that end soon": "Yakında bitecek rezervasyonlar",
   "They end within %d days. Unless they renew, the resources go back to the full price.": "{0} gün içinde bitiyorlar. Yenilenmezlerse kaynaklar tam fiyattan ücretlendirilir.",
-  "Reservations that are not fully used": "Tam kullanılmayan rezervasyonlar",
+  "Reservations used less than %d%%": "%{0}'den az kullanılan rezervasyonlar",
   "Less than %d%% was used in the last 30 days. The rest is paid for nothing.": "Son 30 günde %{0} oranından az kullanıldılar. Kalan kısım boşa ödeniyor.",
   "claim deleted": "PVC silinmiş",
   "ends %s": "bitiş: {0}",
