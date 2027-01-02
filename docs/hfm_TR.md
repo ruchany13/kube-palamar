@@ -12,6 +12,8 @@ Bu rehber hfm ile sıradan bir günü anlatıyor.
 Rehber, Türkçe arayüzdeki adları kullanır. Arayüz İngilizce açılır; dili **Shared settings** sayfasındaki **Language**
 bölümünden, araç tek başına çalışıyorsa kendi üst çubuğundan değiştirebilirsiniz.
 
+![hfm'in Release'ler sekmesi: her release bir satır, yanında kurulu olduğu ortamlar](images/hfm_TR.png)
+
 ## Kurulum
 
 hfm, `palamar`'ın içinde gelir ([README](../README_TR.md)); orada diğer araçların yanında

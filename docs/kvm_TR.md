@@ -8,6 +8,8 @@ seçin: secret'larınızı arayabilir, okuyabilir ve düzenleyebilirsiniz. Önce
 Rehber, Türkçe arayüzdeki adları kullanır. Arayüz İngilizce açılır; dili **Shared settings** sayfasındaki **Language**
 bölümünden, araç tek başına çalışıyorsa kendi üst çubuğundan değiştirebilirsiniz.
 
+![kvm: solda vault'lar, ortada seçilen vault'un secret'ları, sağda bir secret'ın detayları](images/kvm_TR.png)
+
 ## Kurulum
 
 kvm, `palamar`'ın içinde gelir ([README](../README_TR.md)); orada diğer araçların yanında
