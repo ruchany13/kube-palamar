@@ -849,6 +849,12 @@ async function newSecret() {
 }
 
 // ---- ESO force-sync -------------------------------------------------------
+// The clusters a search could not look at, or not completely.
+const missed = (r) => [
+  r.unreachable.length ? h("div", { class: "note" }, T`Could not be reached: ${r.unreachable.join(", ")}. The VPN may be off.`) : null,
+  r.denied.length ? h("div", { class: "note" }, T`You may not list all secret stores in: ${r.denied.join(", ")}. Something may be missing here.`) : null,
+].filter(Boolean);
+
 async function loadEso(name, box, options = {}) {
   const again = (opts, text) => h("button", { class: "btn sm", onclick: () => loadEso(name, box, opts) }, text);
   box.replaceChildren(h("div", { class: "muted" }, T("Searching with kubectl…")));
@@ -862,11 +868,12 @@ async function loadEso(name, box, options = {}) {
       h("button", { class: "btn sm primary", onclick: async () => {
         try { await api("PUT", "/api/vault-context", { vault: S.vault.name, context: pick }); } catch (e) { toast(e.message, true); return; }
         loadEso(name, box);
-      } }, T("Look here")));
+      } }, T("Look here")), ...missed(r));
     return;
   }
   if (!r.items.length) {
-    box.replaceChildren(h("div", { class: "muted small" }, M(r.detail) || T`Nothing in ${r.contexts.join(", ")} reads this secret.`),
+    const text = M(r.detail) || (r.contexts.length ? T`Nothing in ${r.contexts.join(", ")} reads this secret.` : "");
+    box.replaceChildren(...(text ? [h("div", { class: "muted small" }, text)] : []), ...missed(r),
       again({ refresh: true, choose: true }, T("Look for clusters again")));
     return;
   }
@@ -892,7 +899,7 @@ async function loadEso(name, box, options = {}) {
         } catch (e) { toast(e.message, true); }
         ev.target.disabled = false;
       } }, "Force-sync"));
-  }), h("div", { class: "muted" }, T("Note: pods using envFrom see the new value after a rollout.")),
+  }), h("div", { class: "muted" }, T("Note: pods using envFrom see the new value after a rollout.")), ...missed(r),
     again({ refresh: true, choose: true }, T("Look in another cluster")));
 }
 
@@ -1339,6 +1346,35 @@ function renderSettings() {
       h("button", { class: "btn sm", onclick: () => { app.envs.push({ env: "", vault: "" }); rerender(); } }, icon("plus"), T("Add environment")));
   };
 
+  // ---- clusters: what the settings say, and what a search found. Only Save writes it down.
+  const written = st.saved.kube_contexts, search = st.clusters;
+  const clusterRow = (vault) => {
+    const found = (search?.vaults[vault] || []).map((r) => r.context), now = d.kube_contexts[vault] || "";
+    const choices = [...new Set([written[vault], now, ...found])].filter(Boolean);
+    const looked = search && ![...search.unreachable, ...search.denied].includes(written[vault]);
+    const note = !written[vault] ? "" : found.length && !found.includes(written[vault]) ? T`found in: ${found.join(", ")}`
+      : looked && !found.length ? T("no store that reads it was found there") : "";
+    const pick = (e) => { if (e.target.value) d.kube_contexts[vault] = e.target.value; else delete d.kube_contexts[vault]; changed(); };
+    return h("div", { class: "mark-row" },
+      h("div", {}, h("div", { class: "mono" }, vault), note ? h("div", { class: "muted small" }, note) : null),
+      !choices.length ? h("span", { class: "muted" }, T("not found"))
+        : written[vault] && choices.length === 1 ? h("span", { class: "mono" }, now)
+          : h("select", { "aria-label": T`Cluster of ${vault}`, onchange: pick },
+            written[vault] ? null : h("option", { value: "" }, T("Choose…")),
+            choices.map((c) => h("option", { value: c, selected: c === now }, c))));
+  };
+  const clusterRows = [...new Set([...Object.keys(written), ...Object.keys(d.kube_contexts), ...(search ? [...names, ...Object.keys(search.vaults)] : [])])].sort().map(clusterRow);
+  const findClusters = async () => {
+    st.searching = true; rerender();
+    try {
+      st.clusters = await api("GET", "/api/clusters");
+      // One cluster and nothing chosen: put it in for review.
+      for (const [vault, found] of Object.entries(st.clusters.vaults)) if (found.length === 1) st.draft.kube_contexts[vault] ||= found[0].context;
+    } catch (e) { toast(e.message, true); }
+    st.searching = false;
+    if (S.settings && S.set === st) renderSettings();
+  };
+
   view.replaceChildren();
   add(view,
     h("div", { class: "vault-head" },
@@ -1363,7 +1399,13 @@ function renderSettings() {
           d.apps.push(app); openApps.add(app); rerender(); } }, icon("plus"), T("Add app")),
         d.naming?.regex || d.naming?.shared_scope ? h("p", { class: "muted small custom-naming" }, T("Your settings file describes your own way of naming secrets (naming:). kvm uses it.")) : null] : null),
     section("set-kubernetes", "Kubernetes", T("If your cluster reads secrets from Key Vault (External Secrets Operator), kvm can find where a secret is used and sync it. It goes to a cluster only when you press the button."),
-      toggle("external_secrets", T("Show Find in cluster"))),
+      toggle("external_secrets", T("Show Find in cluster")),
+      on("external_secrets") && S.state.external_secrets ? [
+        h("h4", {}, T("Which cluster reads each vault?")),
+        clusterRows,
+        h("div", { class: "row protect" }, h("button", { class: "btn sm", disabled: !!st.searching, onclick: findClusters }, st.searching ? T("Searching with kubectl…") : T("Find clusters")),
+          search ? h("span", { class: "muted small" }, T("Check the list and press Save. Nothing is written before that.")) : null),
+        search ? missed(search) : null] : null),
   );
   changed();
 }

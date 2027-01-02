@@ -111,6 +111,19 @@ açıp **Cluster'da bul**'a basın. kvm onu okuyan ExternalSecret'ları, yazdık
 kvm bir cluster'a yalnızca düğmeye bastığınızda bağlanır. Vault'u birden fazla cluster okuyorsa hangisine bakacağını bir
 kez sorar; **Başka bir cluster'a bak** bunu değiştirir. kubectl yoksa bu bölüm görünmez.
 
+**Ayarlar > Kubernetes** hangi vault'u hangi cluster'ın okuduğunu listeler. **Cluster'ları bul** bunu kubeconfig'inizdeki
+bütün context'lerde arar. Listeye bakın, birden fazla cluster varsa birini seçin ve **Kaydet**'e basın; kaydetmeden hiçbir
+şey yazılmaz. Ayarlarınızda zaten yazılı olan cluster değişmez; vault başka bir yerde bulunduysa liste bunu söyler. kvm yeni
+bir seçimi, cluster'ın o vault'u okuduğunu görmeden kaydetmez.
+
+- kvm `ClusterSecretStore` ve `SecretStore` arar. `SecretStore` yalnızca kendi namespace'ine hizmet eder; bu yüzden yalnızca
+  oradaki, o store'u kullanan ExternalSecret'lar gösterilir. Başka bir vault'tan okunan aynı adlı secret gösterilmez.
+  Ayarlarınızdaki cluster'da store bulunamazsa kvm yalnızca secret'ın adına bakar.
+- Ulaşılamayan cluster'lar adıyla söylenir; VPN kapalı olabilir. Store'ları listeleme yetkinizin eksik olduğu cluster'lar da
+  ayrıca söylenir. Bulunanlar yine kullanılır.
+- Yalnızca `kubectl get` çalışır, sizin yetkinizle: `clustersecretstores`, `secretstores` ve `externalsecrets` için `list`.
+  Yalnızca **Force-sync** bir şey değiştirir.
+
 ## Uygulamalar ve ortamlar
 
 Secret adlarınız `shop-test--api--ConnectionStrings--Default` gibiyse Ayarlar'dan **Uygulama ve ortam görünümünü** açın. kvm

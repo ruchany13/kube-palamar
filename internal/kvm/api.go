@@ -3,6 +3,7 @@ package kvm
 import (
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/ruchany13/kube-palamar/internal/core/eso"
@@ -98,6 +99,42 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 			return server.Errf(http.StatusServiceUnavailable, "kubectl not found.")
 		}
 		return nil
+	}
+
+	// readers are the clusters to look in for a vault: the one in the settings, else, or with all, every one that reads
+	// it. The one in the settings is taken without a check when none of its stores is known to read the vault.
+	readers := func(vault string, all, refresh bool) ([]Reader, Missed, error) {
+		chosen := cfg().KubeContexts[vault]
+		if all {
+			chosen = ""
+		}
+		scan, err := kube.Scan(chosen, refresh)
+		found := scan.of(backend.VaultInfo(vault).URI)
+		if err == nil && chosen != "" && len(found) == 0 && !contains(scan.Unreachable, chosen) {
+			found = []Reader{{Context: chosen}}
+		}
+		return found, scan.Missed, err
+	}
+	// reads checks a cluster before it is written down for a vault.
+	reads := func(context, vault string) error {
+		if err := external(); err != nil {
+			return err
+		}
+		if context == "" {
+			return server.BadRequest("The context does not read this vault.")
+		}
+		scan, err := kube.Scan(context, false)
+		switch {
+		case err != nil:
+			return err
+		case len(scan.of(backend.VaultInfo(vault).URI)) > 0:
+			return nil
+		case len(scan.Unreachable) > 0:
+			return server.Errf(http.StatusBadGateway, "%s cannot be reached, so kvm cannot check that it reads %s.", context, vault)
+		case len(scan.Denied) > 0:
+			return server.BadRequest("You may not list all stores of %s, so kvm cannot check that it reads %s.", context, vault)
+		}
+		return server.BadRequest("%s does not read %s.", context, vault)
 	}
 
 	mux := http.NewServeMux()
@@ -269,12 +306,8 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 		if err := external(); err != nil {
 			return nil, err
 		}
-		readers, err := kube.Readers(backend.VaultInfo(body.Vault).URI, false)
-		if err != nil {
+		if err := reads(body.Context, body.Vault); err != nil {
 			return nil, err
-		}
-		if !contains(readers, body.Context) {
-			return nil, server.BadRequest("The context does not read this vault.")
 		}
 		return func(c *Config) error {
 			if c.KubeContexts == nil {
@@ -311,6 +344,23 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 		body.Config.ProdConfirmation = nil // has its own question
 		for _, vault := range body.Config.NonProdVaults {
 			if err := cfg().confirmTest(vault, r.Header.Get("X-KVM-Confirm")); err != nil {
+				return nil, err
+			}
+		}
+		var earlier Config // what the earlier tools' file says may be imported as it is
+		now := cfg().KubeContexts
+		for _, vault := range sortedKeys(body.Config.KubeContexts) {
+			context := body.Config.KubeContexts[vault]
+			if context == now[vault] {
+				continue
+			}
+			if earlier.KubeContexts == nil {
+				earlier, _ = ImportLegacy(legacy)
+			}
+			if context != "" && earlier.KubeContexts[vault] == context {
+				continue
+			}
+			if err := reads(context, vault); err != nil {
 				return nil, err
 			}
 		}
@@ -620,6 +670,27 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 	})
 
 	// ---- ESO / kubectl ---------------------------------------------------
+	// Which cluster reads which vault. The page shows it for review; nothing is written here.
+	h("GET /api/clusters", func(*http.Request) (any, error) {
+		if err := external(); err != nil {
+			return nil, err
+		}
+		scan, err := kube.Scan("", true)
+		if err != nil {
+			return nil, err
+		}
+		vaults := map[string][]Reader{}
+		for host, found := range scan.Readers {
+			vault, _, _ := strings.Cut(host, ".")
+			if hostOf(backend.VaultInfo(vault).URI) == host {
+				vaults[vault] = found
+			}
+		}
+		return struct {
+			Vaults map[string][]Reader `json:"vaults"`
+			Missed
+		}{vaults, scan.Missed}, nil
+	})
 	h("GET /api/vaults/{vault}/externalsecrets", func(r *http.Request) (any, error) {
 		vault, name := r.PathValue("vault"), r.URL.Query().Get("name")
 		if err := checkName(name); err != nil {
@@ -629,30 +700,34 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 			return nil, err
 		}
 		q := r.URL.Query()
-		again := q.Get("refresh") == "true"
-		contexts, err := kube.ContextsFor(backend.VaultInfo(vault).URI, vault, again)
-		if err == nil && q.Get("choose") == "true" {
-			contexts, err = kube.Readers(backend.VaultInfo(vault).URI, again)
-		}
+		choose := q.Get("choose") == "true"
+		readers, missed, err := readers(vault, choose, q.Get("refresh") == "true")
 		if err != nil {
 			return nil, err
 		}
-		if len(contexts) > 1 { // the page asks once; the answer is kept in the settings
-			return map[string]any{"contexts": contexts, "choose": true, "items": []any{}}, nil
+		contexts := []string{}
+		for _, x := range readers {
+			contexts = append(contexts, x.Context)
 		}
-		if len(contexts) == 0 {
-			return map[string]any{"contexts": []string{}, "items": []any{},
-				"detail": "No cluster was found that reads this vault."}, nil
-		}
-		items := []map[string]any{}
-		for _, c := range contexts {
-			found, err := kube.Find(c, name)
-			if err != nil {
+		out := struct {
+			Contexts []string         `json:"contexts"`
+			Choose   bool             `json:"choose,omitempty"`
+			Items    []map[string]any `json:"items"`
+			Detail   string           `json:"detail,omitempty"`
+			Missed
+		}{contexts, false, []map[string]any{}, "", missed}
+		chosen := cfg().KubeContexts[vault]
+		switch {
+		case len(readers) > 1, choose && len(readers) == 1 && chosen != "" && contexts[0] != chosen:
+			out.Choose = true // the page asks once; the answer is kept in the settings
+		case len(readers) == 1:
+			if out.Items, err = kube.Find(contexts[0], name, readers[0].Stores); err != nil {
 				return nil, err
 			}
-			items = append(items, found...)
+		case chosen == "" || choose:
+			out.Detail = "No cluster was found that reads this vault."
 		}
-		return map[string]any{"contexts": contexts, "items": items}, nil
+		return out, nil
 	})
 	h("POST /api/vaults/{vault}/force-sync", func(r *http.Request) (any, error) {
 		vault := r.PathValue("vault")
@@ -669,14 +744,18 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 		if err := external(); err != nil {
 			return nil, err
 		}
-		contexts, err := kube.ContextsFor(backend.VaultInfo(vault).URI, vault, false)
+		all, missed, err := readers(vault, false, false)
 		if err != nil {
 			return nil, err
 		}
-		if !contains(contexts, body.Context) {
+		i := slices.IndexFunc(all, func(x Reader) bool { return x.Context == body.Context })
+		if i < 0 {
+			if contains(missed.Unreachable, body.Context) {
+				return nil, server.Errf(http.StatusBadGateway, "%s cannot be reached.", body.Context)
+			}
 			return nil, server.BadRequest("The context does not read this vault.")
 		}
-		matches, err := kube.Find(body.Context, body.Secret)
+		matches, err := kube.Find(body.Context, body.Secret, all[i].Stores)
 		if err != nil {
 			return nil, err
 		}
