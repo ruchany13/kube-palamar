@@ -33,6 +33,8 @@
   .grid.list th, .grid.list td { padding-left: var(--s1); padding-right: var(--s1); }
   .grid.list th:first-child { width: auto; }
 }
+/* The trend outlives the other columns that give way: it is what the page is opened for. Only a phone has no room. */
+@media (max-width: 420px) { .grid .trend { display: none; } }
 
 /* One resource. */
 .cards { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); gap: var(--s4); align-items: start; }

@@ -206,11 +206,11 @@ function subsTable(open) {
   const c = cols(), wide = S.months > 1;
   const list = [...S.data.subscriptions].sort(byCost);
   const all = sum(list.map((x) => spent(x.cost)));
-  return h("div", { class: "scroll" }, h("table", { class: `grid list kinds${open ? "" : " still"}` }, h("thead", {}, h("tr", {}, h("th", {}, T("Subscription")), h("th", { class: "n" }, T("Count")), h("th", { class: "n" }, T("Last month")), h("th", { class: "n opt" }, T("Trend")),
+  return h("div", { class: "scroll" }, h("table", { class: `grid list kinds${open ? "" : " still"}` }, h("thead", {}, h("tr", {}, h("th", {}, T("Subscription")), h("th", { class: "n" }, T("Count")), h("th", { class: "n" }, T("Last month")), h("th", { class: "n trend" }, T("Trend")),
     h("th", { class: "opt" }, T("Share")), wide && [h("th", { class: "n" }, periodName()), h("th", { class: "n opt" }, averageName())], h("th", { class: "n" }, T("This month so far")))),
   h("tbody", {}, list.map((x) => h("tr", open ? { title: T("Show only this one"), onclick: () => open(x) } : {}, h("td", {}, h("b", {}, x.name)), h("td", { class: "n" }, x.count),
-    ...(x.problem ? ["", " opt", " opt", ...(wide ? ["", " opt"] : []), ""].map((cls) => h("td", { class: `n muted${cls}` }, "—"))
-      : [cost(x.cost, [c.last]), h("td", { class: "n opt" }, trend(x.cost)), h("td", { class: "share opt" }, shareBar(x.cost, all).bar),
+    ...(x.problem ? ["", " trend", " opt", ...(wide ? ["", " opt"] : []), ""].map((cls) => h("td", { class: `n muted${cls}` }, "—"))
+      : [cost(x.cost, [c.last]), h("td", { class: "n trend" }, trend(x.cost)), h("td", { class: "share opt" }, shareBar(x.cost, all).bar),
         ...(wide ? [cost(x.cost, c.range), cost(x.cost.map((v) => v / S.months), c.range, "opt")] : []), cost(x.cost, [c.cur])]))))));
 }
 
@@ -250,7 +250,7 @@ function table(head, rows, foot) {
   $("#table").classList.toggle("kinds", !route().kind);
   // A cell is text or a node; {n} is a number, {opt} a column a phone has no room for.
   const cell = (tag) => (c) => {
-    if (c instanceof Node && c.tagName === "TD") return c;
+    if (c instanceof Node && (c.tagName === "TD" || c.tagName === "TH")) return c;
     if (c?.opt !== undefined) return h(tag, { class: "opt" }, c.opt);
     if (c?.n !== undefined) return h(tag, { class: c.less ? "n opt" : "n" }, c.n);
     return h(tag, {}, c);
@@ -277,7 +277,7 @@ function renderKinds() {
   const wide = S.months > 1;
   const all = S.data.months.map((_, m) => sum(list.map((k) => k.cost[m])));
   const total = sum(c.range.map((m) => all[m]));
-  const row = (v, bar) => [cost(v, [c.last]), { n: trend(v), less: true }, h("td", { class: "share opt" }, bar ? shareBar(v, total).bar : ""),
+  const row = (v, bar) => [cost(v, [c.last]), h("td", { class: "n trend" }, trend(v)), h("td", { class: "share opt" }, bar ? shareBar(v, total).bar : ""),
     ...(wide ? [cost(v, c.range), cost(v.map((x) => x / S.months), c.range, "opt")] : []), cost(v, [c.cur])];
   const line = (sub) => (k) => ({
     class: sub ? "child" : "",
@@ -306,7 +306,7 @@ function renderKinds() {
       h("div", { class: "about" }, free.slice(0, 4).map((k) => M(k.label)).join(", ") + (free.length > 4 ? "…" : ""))),
     { n: sum(free.map((k) => k.count)) }, ...row(S.data.months.map(() => 0), false)],
   });
-  table([T("Resource"), { n: T("Count") }, { n: T("Last month") }, { n: T("Trend"), less: true }, { opt: T("Share") }, ...(wide ? [{ n: T`Last ${S.months} months` }, { n: averageName(), less: true }] : []), { n: T("This month so far") }],
+  table([T("Resource"), { n: T("Count") }, { n: T("Last month") }, h("th", { class: "n trend" }, T("Trend")), { opt: T("Share") }, ...(wide ? [{ n: T`Last ${S.months} months` }, { n: averageName(), less: true }] : []), { n: T("This month so far") }],
     [...list.filter((k) => !(fold && free.includes(k)) && !(foldPast && past.includes(k))).map(line()),
       ...(foldPast ? [pastRow(), ...(onPast ? past.map(line(true)) : [])] : []), ...(fold ? [freeRow(), ...(on ? free.map(line(true)) : [])] : [])],
     [T("Total"), { n: sum(list.map((k) => k.count)) }, ...row(all, false)]);

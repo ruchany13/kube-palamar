@@ -261,6 +261,19 @@ test("a list printed from the browser's menu has every property", async ({ page 
   await expect(page.locator("#table thead th", { hasText: "High availability" })).toHaveCount(0);
 });
 
+test("the trend stays in a narrow window, and a phone does without it", async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 850 });
+  await together(page);
+  const trends = page.locator("th:visible", { hasText: "Trend" });
+  await expect(trends).toHaveCount(2); // the subscriptions and the kinds
+  await expect(page.locator("#table th", { hasText: "Share" })).toBeHidden();
+  const over = () => page.locator(".scroll:visible").evaluateAll((all) => all.map((el) => el.scrollWidth - el.clientWidth));
+  expect(await over()).toEqual([0, 0]);
+  await page.setViewportSize({ width: 390, height: 850 });
+  await expect(trends).toHaveCount(0);
+  expect(await over()).toEqual([0, 0]);
+});
+
 test("nothing sticks out of a small screen", async ({ page }) => {
   await page.setViewportSize({ width: 480, height: 850 });
   const fits = async () => expect(await page.locator(".main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
