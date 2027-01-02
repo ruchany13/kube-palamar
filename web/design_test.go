@@ -17,8 +17,6 @@ import (
 
 // The exceptions. Keep this list short, and say why.
 var (
-	// From this line on bgm's style.css is the PDF export: paper is white, its text small, and @page knows no variables.
-	paper = map[string]string{"bgm/style.css": "\n@page"}
 	// How far a row is indented below its parent says something; it is no distance between parts.
 	indent = regexp.MustCompile(`padding-left: [^;}]*`)
 )
@@ -95,11 +93,8 @@ func TestStylesUseTheSharedValues(t *testing.T) {
 		}
 	}
 	check("kit/base.css, after :root", parts, false)
-	for _, name := range []string{"palamar/bar.css", "palamar/style.css", "hfm/style.css", "kvm/style.css", "pgp/style.css", "bgm/style.css"} {
+	for _, name := range []string{"palamar/bar.css", "palamar/style.css", "hfm/style.css", "kvm/style.css", "pgp/style.css"} {
 		css := read(t, name)
-		if from := paper[name]; from != "" {
-			css = css[:strings.Index(css, from)]
-		}
 		check(name, css, true)
 	}
 }
@@ -140,7 +135,7 @@ func TestIconsComeFromTheKit(t *testing.T) {
 		}
 	}
 	all += read(t, "palamar/bar.js")
-	icons := map[string]bool{"hfm": true, "kvm": true, "pgp": true, "bgm": true}
+	icons := map[string]bool{"hfm": true, "kvm": true, "pgp": true}
 	for _, m := range regexp.MustCompile(`(?m)^  "?([\w-]+)"?: "M`).FindAllStringSubmatch(list, -1) {
 		icons[m[1]] = true
 		if !strings.Contains(all, `"`+m[1]+`"`) {
@@ -154,7 +149,6 @@ func TestIconsComeFromTheKit(t *testing.T) {
 	}
 }
 
-// bgm's tables use a plain looking .link for names and for rows that open.
 func TestActionsAreButtons(t *testing.T) {
 	linked := regexp.MustCompile(`h\("button", \{ class: "[^"]*\blink\b|<button[^>]*class="[^"]*\blink\b|h\("a", \{[^}]*href: "#", onclick`)
 	for _, tool := range []string{"palamar", "hfm", "kvm", "pgp"} {

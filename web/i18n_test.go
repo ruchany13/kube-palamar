@@ -32,7 +32,7 @@ func dictionary(t *testing.T, tool string) map[string]string {
 	return all
 }
 
-var tools = []string{"palamar", "hfm", "kvm", "pgp", "bgm"}
+var tools = []string{"palamar", "hfm", "kvm", "pgp"}
 
 // jsTexts finds the keys of T("…") and T`…`, also inside the values of another template.
 func jsTexts(t *testing.T, src string) []string {
@@ -128,8 +128,8 @@ func TestEveryPageTextIsTurkish(t *testing.T) {
 }
 
 // What is the same in both languages.
-var same = regexp.MustCompile(`^(palamar|bgm|Helmfile Manager|Helmfile|Release|Chart|KV Manager|PG Provision Manager|PG Provision|Budget Manager|` +
-	`Scope|Content-Type|regex|<app>.*|infra|Provision|Admin|Key Vault|PDF|Excel|\(.*orders.*|kube context|[^A-Za-z]*)$`)
+var same = regexp.MustCompile(`^(palamar|Helmfile Manager|Helmfile|Release|Chart|KV Manager|PG Provision Manager|PG Provision|` +
+	`Scope|Content-Type|regex|<app>.*|infra|Provision|Admin|Key Vault|\(.*orders.*|kube context|[^A-Za-z]*)$`)
 
 func TestEveryStaticTextIsTurkish(t *testing.T) {
 	tag := regexp.MustCompile(`(?s)<(script|style|code|pre)[ >].*?</(script|style|code|pre)>|<!--.*?-->|<[^>]*>`)
@@ -158,7 +158,7 @@ func TestEveryStaticTextIsTurkish(t *testing.T) {
 func TestEveryServerTextIsTurkish(t *testing.T) {
 	calls := map[string]bool{"BadRequest": true, "Conflict": true, "NotFound": true, "Errf": true, "T": true, "say": true, "add": true}
 	n := 0
-	for dir, tool := range map[string]string{"palamar": "palamar", "hfm": "hfm", "kvm": "kvm", "pgp": "pgp", "bgm": "bgm", "core/server": "kit", "core/shared": "kit", "core/keyvault": "kit", "core/eso": "kit"} {
+	for dir, tool := range map[string]string{"palamar": "palamar", "hfm": "hfm", "kvm": "kvm", "pgp": "pgp", "core/server": "kit", "core/shared": "kit", "core/keyvault": "kit", "core/eso": "kit"} {
 		dict := dictionary(t, tool)
 		files, _ := filepath.Glob(filepath.Join("..", "internal", filepath.FromSlash(dir), "*.go"))
 		for _, file := range files {
@@ -203,7 +203,7 @@ func TestEveryServerTextIsTurkish(t *testing.T) {
 			})
 		}
 	}
-	if n < 150 {
+	if n < 80 {
 		t.Errorf("only %d texts found", n)
 	}
 }

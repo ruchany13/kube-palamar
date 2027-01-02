@@ -73,7 +73,8 @@ async function findEarlier() {
 function importEarlier() {
   const now = S.set.config, kv = now.keyvault;
   const keep = Object.fromEntries(["use_naming", "external_secrets", "show_filters", "filters"].filter((k) => kv[k] != null).map((k) => [k, kv[k]]));
-  save({ ...S.found, tools: now.tools, naming: now.naming || S.found.naming, keyvault: { ...S.found.keyvault, ...keep },
+  const tools = (now.tools || []).filter((name) => S.tools.some((t) => t.name === name)); // the file may name one this version lacks
+  save({ ...S.found, tools, naming: now.naming || S.found.naming, keyvault: { ...S.found.keyvault, ...keep },
     helmfile: S.found.helmfile.file ? S.found.helmfile : now.helmfile, pgp: S.found.pgp.servers?.length ? S.found.pgp : now.pgp }, T`Imported into ${S.set.file}.`);
 }
 
