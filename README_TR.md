@@ -7,8 +7,8 @@ kullanılan bir denizci kelimesidir. Palamar uygulaması da konteynerlerimizi ta
 İskeleye bağlayıp istediğiniz bakımı yapabilirsiniz :)
 
 Uygulamanın çıkışına sebep olan sorunlar: \*Ops olarak çalışırken terminalde tekrar tekrar yazmak istemediğim komutlar,
-operasyonel ekipler için açılan ama işlevselliği az olan yada benim ihtiyaçlarımı karşılayamayan uygulamaları tek arayüz
-ve mcp desteği ile rahat kullanamamdı. MCP desteği; agent'ınız release'lerinizin ve secret'larınızın durumunu palamar'a
+operasyonel ekipler için açılan ama işlevselliği az olan ya da benim ihtiyaçlarımı karşılayamayan uygulamaları tek arayüz
+ve mcp desteği ile rahat kullanamamamdı. MCP desteği; agent'ınız release'lerinizin ve secret'larınızın durumunu palamar'a
 sorabilir. Değişiklik yapmak ise sizde kalır. MCP desteği gelişmeye devam etmektedir.
 
 Uygulama kendi bilgisayarınızda çalışıyor ve yalnızca `127.0.0.1`'i dinliyor. palamar için cluster'a ve azure'a bir şey
@@ -33,7 +33,7 @@ edebiliyor.
 PostgreSQL rolünü ve veritabanını doğru yetkilerle oluşturuyor, bağlantı cümlesini de hazırlıyor. Key Vault'u
 açarsanız bağlantı cümlelerini oraya yazıyor, açmazsanız sayfada bir kez gösteriyor.
 
-Ruchan tarafından tasarlandı, Claude tarafından üretildi. \*Bu sayfa Ruchan tarafında yazıldı.
+Ruchan tarafından tasarlandı, Claude tarafından üretildi. \*Bu sayfa Ruchan tarafından yazıldı.
 
 ## Gereksinimler
 
