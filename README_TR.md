@@ -36,7 +36,10 @@ açarsanız bağlantı cümlelerini oraya yazıyor, açmazsanız sayfada bir kez
 **bgm (Budget Manager).** Azure aboneliklerinizde ne olduğunu ve ne kadar tuttuğunu tek tek ya da birlikte gösteriyor.
 Her kaynak türü (AKS, PostgreSQL, PVC, Redis…) adedi ve son bir ila altı aydaki maliyetiyle tek satırda duruyor,
 tıklayınca arkasındaki kaynaklar açılıyor. Neye harcandığını ve neyin değiştiğini anlatan raporu PDF ya da Excel olarak
-alabiliyorsunuz. Yalnızca okuyor.
+alabiliyorsunuz. Öneriler sayfası da daha az ödemek için neler yapabileceğinizi gösteriyor: kimsenin kullanmadığı
+diskler, ücreti ödenip boşta duran rezervasyonlar, gereğinden büyük node pool'lar ve PostgreSQL sunucuları. Her önerinin
+yanında ne kadar tasarruf sağlayacağı, bunun nasıl hesaplandığı ve önce neyi kontrol etmeniz gerektiği yazıyor. bgm
+yalnızca okuyor, değişikliği yapmak ise sizde kalıyor.
 
 Ruchan tarafından tasarlandı, Claude tarafından üretildi. \*Bu sayfa Ruchan tarafından yazıldı.
 
