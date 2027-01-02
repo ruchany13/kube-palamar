@@ -152,9 +152,9 @@ Tarayıcıda **Set up palamar** sayfası açılacak. Burada kullanacağınız ar
 ihtiyaç duyduğu komutların (`helmfile`, `az` gibi) kurulu olup olmadığı yazıyor. Eksik varsa
 [Gereksinimler](#gereksinimler) bölümünde nasıl kurulacağı var.
 
-Hepsi bu kadar. palamar `~/.config/palamar/palamar.yaml` dosyasını kendisi yazıyor. Araçları daha önce tek başına
-kullandıysanız onların ayarlarını da bulup alıyor ve ne aldığını tek satırda söylüyor. Zaten bir `palamar.yaml`'ınız
-varsa ona dokunmuyor.
+Araçları daha önce tek başına kullandıysanız palamar onların ayarlarını buluyor ve neyi alacağını aynı sayfada, tek
+satırda söylüyor. Sonra **Start**'a basın, hepsi bu kadar. palamar `~/.config/palamar/palamar.yaml` dosyasını kendisi
+yazıyor. Zaten bir `palamar.yaml`'ınız varsa ona dokunmuyor.
 
 Bundan sonra http://127.0.0.1:8760 adresinde her araç için bir kart göreceksiniz. hfm'in hazır olması biraz sürebilir,
 çünkü önce helmfile'ınızdaki bütün ortamları render ediyor. Bir araç başlayamazsa nedeni kartında yazar. Sorunu
@@ -253,9 +253,9 @@ Dosya henüz yoksa kurulumu bitirdiğinizde palamar onu kendisi yazar. Araçlar�
 da alır. Açıklamalı bir örnek: [examples/palamar.yaml](examples/palamar.yaml) (release arşivinin kökünde
 `palamar.yaml` adındadır).
 
-`palamar.yaml` yokken her araç `~/.config/palamar/` altındaki kendi dosyasını kullanmaya devam eder;
-yani hfm, kvm ya da pgp'yi tek başına çalıştırmak eskisi gibi işler. Dosya oluşunca, tek başlarına
-çalışırken de onu okurlar. Loglar ve pid dosyaları `~/.local/state/<araç>/` (veya
+palamar'ın kendisi her zaman `palamar.yaml` ile çalışır. hfm, kvm ya da pgp'yi palamar olmadan, tek başına
+çalıştırırsanız ve bu dosya yoksa araç `~/.config/palamar/` altındaki kendi dosyasını kullanır. `palamar.yaml`
+oluşunca onu okur. Loglar ve pid dosyaları `~/.local/state/<araç>/` (veya
 `$XDG_STATE_HOME/<araç>/`) altında tutulur.
 
 ## Yapay zekâ asistanı (MCP)

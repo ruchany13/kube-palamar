@@ -151,9 +151,9 @@ The **Set up palamar** page will open in your browser. Here you tick the tools y
 see if the commands it needs (like `helmfile` or `az`) are installed. If something is missing, the
 [Requirements](#requirements) show how to install it.
 
-That's all. palamar writes `~/.config/palamar/palamar.yaml` itself. If you used the tools on their own before, it finds
-their settings, takes them over and tells you in one line what it took. If you already have a `palamar.yaml`, it doesn't
-touch it.
+If you used the tools on their own before, palamar finds their settings and tells you on the same page, in one line, what
+it takes over. Then click **Start**, and that's all. palamar writes `~/.config/palamar/palamar.yaml` itself. If you
+already have a `palamar.yaml`, it doesn't touch it.
 
 After that you will see a card for each tool at http://127.0.0.1:8760. hfm may need a moment, because it first renders
 all the environments in your helmfile. If a tool can't start, its card says why. Fix the problem and click **Retry**, you
@@ -250,8 +250,8 @@ If you don't have the file yet, palamar writes it when you finish the setup. If 
 settings in them. [examples/palamar.yaml](examples/palamar.yaml) is a commented example (named `palamar.yaml` at the
 root of the release archive).
 
-Without `palamar.yaml` every tool keeps using its own file in `~/.config/palamar/`, so running hfm, kvm or
-pgp on their own works as before. Once it exists, they read it too, also when they run on their own.
+palamar itself always works with `palamar.yaml`. If you run hfm, kvm or pgp on its own, without palamar, and the file
+doesn't exist, the tool uses its own file in `~/.config/palamar/`. Once `palamar.yaml` exists, it reads that one.
 Logs and pid files are kept in `~/.local/state/<tool>/` (or `$XDG_STATE_HOME/<tool>/`).
 
 ## AI assistants (MCP)
