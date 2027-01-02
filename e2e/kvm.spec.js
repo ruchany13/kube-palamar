@@ -312,6 +312,12 @@ test("apps and environments are a view that can be turned on", async ({ page }) 
   await expect(last).toContainText("Not in a filter");
   await expect(rows(page)).toHaveCount(left);
   expect((await counts()).slice(1).reduce((a, b) => a + b)).toBe(ALL);
+  // A name outside the layout is no mistake: nothing in its row or its panel warns about it.
+  const odd = rows(page).filter({ hasText: "manual-note" });
+  await expect(odd.locator("td.scope")).toBeEmpty();
+  await odd.click();
+  await expect(page.locator("#drawer")).toContainText("Content-Type");
+  await expect(page.locator("#drawer .note")).toHaveCount(0);
   await page.getByRole("button", { name: "Change the button mail" }).click();
   await modal(page).getByRole("button", { name: "Hide this button" }).click();
   await expect(last).toContainText(String(left + 5));

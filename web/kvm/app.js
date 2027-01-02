@@ -370,10 +370,9 @@ function nameCell(s) {
   return h("span", { class: "name" }, h("span", { class: "pfx" }, pfx), s.name.slice(pfx.length));
 }
 function scopeBadge(e) {
-  if (e.kind === "app" && !e.scope) return null;
-  if (e.kind === "app") return h("span", { class: "badge k1" }, e.scope);
+  if (e.kind === "app" && e.scope) return h("span", { class: "badge k1" }, e.scope);
   if (e.kind === "platform") return h("span", { class: "badge k3" }, e.scope);
-  return h("span", { class: "badge warn", title: T("Does not follow the ESO naming convention") }, T("non-standard"));
+  return null;
 }
 const stateBadge = (on) => h("span", { class: "badge " + (on ? "on" : "off") }, on ? T("enabled") : T("disabled"));
 
@@ -491,8 +490,7 @@ function renderDrawer(det) {
         h("dt", {}, T("Created")), h("dd", {}, fmt(p.created_on)),
         h("dt", {}, T("Updated")), h("dd", {}, fmt(p.updated_on)),
         p.expires_on ? [h("dt", {}, T("Expires")), h("dd", {}, fmt(p.expires_on))] : null,
-        Object.keys(p.tags).length ? [h("dt", {}, T("Tags")), h("dd", { class: "mono" }, Object.entries(p.tags).map(([k, v]) => `${k}=${v}`).join(", "))] : null),
-      e?.kind === "other" ? h("div", { class: "note" }, T("The name does not follow the ESO naming convention; ExternalSecret regexes may not match it.")) : null),
+        Object.keys(p.tags).length ? [h("dt", {}, T("Tags")), h("dd", { class: "mono" }, Object.entries(p.tags).map(([k, v]) => `${k}=${v}`).join(", "))] : null)),
     h("section", {}, h("div", { class: "row" }, showBtn, copyBtn), valueBox),
     h("section", {}, h("div", { class: "row" },
       h("button", { class: "btn primary", onclick: () => newVersion(p) }, icon("pencil"), T("New version")),
