@@ -40,8 +40,8 @@ diskleri ve PVC'si silinmiş volume'ları (`Released`) da bulur.
 
 ## İlk sayfa
 
-Bir ya da birden çok abonelik ve bir dönem seçin. Menüde ada tıklamak yalnızca o aboneliği açar, **Tümü**
-hepsini birlikte gösterir. Yalnızca birkaçını görmek için onları işaretleyip **Göster**'e basın. Birlikte görünümde
+Dönemi ve abonelikleri seçin. Menüdeki **Tüm abonelikler** onları birlikte gösterir; bir ya da birkaçını görmek için
+işaretleyip **Göster**'e basın. Birlikte görünümde
 sayfa seçilenleri toplar, en üstte her birinin maliyetini verir ve her kaynağın altına hangi abonelikte olduğunu
 yazar. Maliyetini okuyamadığınız ya da başka para biriminde faturalanan abonelik toplama girmez, sayfa bunu
 belirtir.
@@ -143,7 +143,7 @@ Administrator olan biri verebilir. Rol yoksa **Kullanılmayan rezervasyon** sayf
   gidenler işaretlidir
 - **Bakılması gerekenler**: hiçbir node'un kullanmadığı diskler, durdurulmuş ama ücreti işleyen cluster ve sunucular, 90 gün
   içinde biten ya da %80'den az kullanılan rezervasyonlar
-- Ay ay **Türlere göre maliyet** ve maliyeti olan her kaynak (**Maliyeti olan bütün kaynaklar**)
+- Ay ay **Türlere göre maliyet** ve **Kaynaklar**: maliyeti olanlar ve listeye alınmayan ücretsizlerin sayısı
 - Node pool'larıyla **Cluster'lar**, kullanımlarıyla **Veritabanları**
 - **Eksik olanlar**: okunamayan ne varsa; böylece boşluk sıfır sanılmaz
 

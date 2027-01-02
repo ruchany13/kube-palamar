@@ -38,8 +38,8 @@ hand and volumes whose claim is gone (`Released`).
 
 ## The first page
 
-Pick one or more subscriptions and a period. In the menu a name opens that subscription alone, and **All**
-shows all of them together. To see only some, tick them and press **Show**. The page then adds them up,
+Pick a period and the subscriptions. **All subscriptions** in the menu shows them together; to see one or some, tick
+them and press **Show**. The page then adds them up,
 starts with what each one costs, and says under every resource where it is. A subscription whose costs you may
 not read, or that is billed in another currency, is not in the totals, and the page says so.
 
@@ -137,7 +137,7 @@ else works.
   with those that are new or gone
 - **Worth a look**: disks no node uses, clusters and servers that are stopped but still charged, reservations that end
   within 90 days or were used less than 80%
-- **Cost by kind**, month by month, and **Every resource with a cost**
+- **Cost by kind**, month by month, and **Resources**: those with a cost, and how many without one are left out
 - **Clusters** with their node pools, and **Databases** with their usage
 - **What is missing**: whatever could not be read, so nobody takes a gap for a zero
 

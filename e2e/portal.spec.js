@@ -47,7 +47,8 @@ test("the language is changed in the settings, for every tool", async ({ page })
   await page.goto("/bgm/");
   await expect(page.locator("#to-report")).toHaveText("Rapor");
   await page.locator("#subs summary").click();
-  await page.locator("#subs").getByRole("button", { name: "demo-nonprod", exact: true }).click();
+  await page.locator("#subs").getByLabel("demo-nonprod", { exact: true }).check();
+  await page.getByRole("button", { name: "Göster", exact: true }).click();
   await expect(page.locator("#tiles")).toContainText("€2.153", { timeout: 15_000 });
   await page.locator("#to-report").click();
   await expect(page.locator("#report-body")).toContainText("En büyük maliyetler", { timeout: 15_000 });

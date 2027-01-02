@@ -109,6 +109,7 @@ a.btn { color: var(--text); text-decoration: none; }
 .picker .rows > div { display: flex; align-items: center; padding-left: var(--s3); border-radius: var(--r); }
 .picker .rows > div:hover { background: var(--panel2); }
 .picker .item { flex: 1; padding: var(--s2) var(--s3); background: none; border: 0; border-radius: var(--r); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.picker label.item { display: flex; align-items: center; gap: var(--s3); }
 .picker .item:focus-visible { outline-offset: -2px; }
 .picker .foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--line); }
 

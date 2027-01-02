@@ -54,7 +54,7 @@ const several = () => S.subs.length > 1;
 /** What the chosen subscriptions are called together. */
 function subsName() {
   if (!several()) return S.subs.length ? subName(S.subs[0]) : "";
-  return S.subs.length === S.all.length ? T`All - ${S.all.length} Subscriptions` : T`${S.subs.length} Subscriptions`;
+  return S.subs.length === S.all.length ? T("All subscriptions") : T`${S.subs.length} subscriptions`;
 }
 
 async function loadSubs() {
@@ -70,13 +70,13 @@ async function loadSubs() {
 
 const allTogether = () => several() && S.subs.length === S.all.length;
 
-/** The menu: a button for all of them, and below it a name opens that one alone and the boxes put some together. */
+/** The menu: a button for all of them, or boxes for one or some. With all of them shown no box is ticked, so two of four are two clicks. */
 function renderPicker() {
   $("#subs summary span").textContent = subsName() || (S.all.length ? T("Pick one or more…") : T("No subscriptions"));
   const several = S.all.length > 1, on = allTogether();
   const all = h("button", { id: "all-subs", class: "btn primary", "aria-pressed": String(on), onclick: () => pick(S.all.map((x) => x.id)) },
-    on && icon("check"), T`All - ${S.all.length} Subscriptions`);
-  const boxes = S.all.map((x) => h("input", { type: "checkbox", value: x.id, checked: S.subs.includes(x.id), "aria-label": T`Include ${x.name}` }));
+    on && icon("check"), T("All subscriptions"));
+  const boxes = S.all.map((x) => h("input", { type: "checkbox", value: x.id, checked: !on && S.subs.includes(x.id) }));
   const show = h("button", { class: "btn", onclick: () => pick(boxes.filter((b) => b.checked).map((b) => b.value)) });
   const update = () => {
     const n = boxes.filter((b) => b.checked).length;
@@ -86,8 +86,8 @@ function renderPicker() {
   for (const b of boxes) b.addEventListener("change", update);
   update();
   $("#subs .menu").replaceChildren(
-    ...(several ? [all] : []),
-    h("div", { class: "rows" }, S.all.map((x, i) => h("div", {}, several && boxes[i], h("button", { class: "item", title: T("Show only this one"), onclick: () => pick([x.id]) }, x.name)))),
+    ...(several ? [all, h("p", { class: "muted small" }, T("Or choose the ones to show:"))] : []),
+    h("div", { class: "rows" }, S.all.map((x, i) => h("div", {}, several ? h("label", { class: "item" }, boxes[i], x.name) : h("button", { class: "item", onclick: () => pick([x.id]) }, x.name)))),
     h("div", { class: "foot" }, h("span", { class: "muted small" }, T("The first reading of a subscription takes a few minutes.")), several && show));
 }
 
@@ -171,7 +171,7 @@ function renderHead(kind, item) {
   $("#title").hidden = !!kind;
   $(".filters").hidden = !!item;
   if (!kind) return;
-  fill($("#back"), icon("arrow-left"), item ? M(kind.label) : T("All resources"));
+  fill($("#back"), icon("arrow-left"), item ? M(kind.label) : T("Resources"));
   $("#page-title").textContent = item ? item.name : M(kind.label);
   $("#page-badges").replaceChildren(...(item ? badges(item) : []));
 }
@@ -463,7 +463,7 @@ function toggle(key) {
   render();
 }
 
-const DISKS = T("Every disk that was charged in these months, not only those that exist now. Each new node gets its own OS disk, and the autoscaler and upgrades replace nodes all the time.");
+const DISKS = T("The disks that were charged in these months, not only those that exist now. Each new node gets its own OS disk, and the autoscaler and upgrades replace nodes all the time.");
 
 const SCALE_SET = "VM scale set", DISK = "Managed disk"; // the labels of the server
 const EARLIER = T("Azure keeps the nodes of a pool in a scale set. It stays the same through upgrades and autoscaling; a new one means that the pool was deleted and made again.");
@@ -656,7 +656,7 @@ function renderReport() {
   renderTiles(r.total, tiles);
   const kinds = [...r.kinds].sort(byCost);
   const costs = (x) => [...c.range, c.cur].some((m) => Math.abs(x.cost[m]) >= 0.005);
-  const free = kinds.filter((k) => !costs(k));
+  const free = kinds.filter((k) => !costs(k)), unlisted = r.items.filter((i) => !costs(i)).length;
   const clusters = r.items.filter((i) => i.pools?.length), servers = r.items.filter((i) => i.usage && !i.pools);
   fill(box,
     h("header", {}, h("h1", {}, T("Azure cost report")),
@@ -681,7 +681,7 @@ function renderReport() {
       servers.map((i) => h("tr", {}, h("td", {}, h("b", {}, i.name), h("div", { class: "about" }, summary(i))),
         ...[0, 1, 2, 3].map((n) => { const m = S.usage[i.id].metrics?.[n]; return h("td", { class: "load" }, m && [m.unit === "%" ? meter(m) : "", h("div", { class: "about" }, none(m.average) ? T("no data") : T`${num(m.average, m.unit)}, peak ${num(m.peak, m.unit)}`)]); }),
         ...amounts(i.cost)))), h("p", { class: "muted" }, T("Usage of the last 30 days: the bar is the average, the mark the highest value of an hour."))),
-    section(T("Every resource with a cost"), kinds.filter(costs).map((k) => {
+    section(T("Resources"), unlisted > 0 && h("p", { class: "muted" }, T`Resources without a cost are not listed here (${unlisted}). The Excel file has them.`), kinds.filter(costs).map((k) => {
       const list = r.items.filter((i) => i.kind === k.key && costs(i)).sort(byCost);
       const disks = ["pvc", "disk"].includes(k.key), gone = disks ? list.filter((i) => !i.listed) : [];
       const rows = list.filter((i) => !gone.includes(i)).map((i) => h("tr", {}, h("td", {}, h("div", { class: "name row" }, h("b", {}, i.name), badges(i)), h("div", { class: "about" }, summary(i))), wide && h("td", { class: "opt" }, spark(i.cost)), ...amounts(i.cost)));
@@ -695,7 +695,7 @@ function renderReport() {
       wide && h("li", {}, T("A resource younger than the period counts as zero in the months before it, so its average is lower than what it costs per month today.")),
       h("li", {}, r.spread ? T("The price of a reservation is in the cost of what used it, by the hours Azure bills. Only what nothing used is a cost of its own. The total is that of the bill.") : T("A reservation is a cost of its own. What it covers costs little or nothing where it is used.")),
       h("li", {}, T("Deleted and probably deleted: Azure still has a cost for the resource in these months but does not list it any more.")),
-      h("li", {}, T("The Excel file has every resource, also those without a cost, and every deleted disk.")))));
+      h("li", {}, T("The Excel file also has the resources without a cost, and each deleted disk on its own.")))));
 }
 
 /** The largest changes, with a bar to the right for more and to the left for less. */
@@ -703,7 +703,7 @@ function changeTable(title, list, before, after, known) {
   if (!known) return h("p", { class: "muted" }, T`${title}: a month could not be read.`);
   if (!list.length) return h("p", { class: "muted" }, T`${title}: nothing changed by 1 or more.`);
   const top = Math.max(...list.map((x) => Math.abs(x.after - x.before)));
-  return h("div", { class: "block" }, h("h3", {}, title), h("div", { class: "scroll" }, h("table", { class: "grid still changes" },
+  return h("div", { class: "block" }, h("h3", {}, title), list.length >= 10 && h("p", { class: "muted" }, T`The ${list.length} largest changes.`), h("div", { class: "scroll" }, h("table", { class: "grid still changes" },
     h("thead", {}, h("tr", {}, h("th", {}, T("Resource")), h("th", { class: "n" }, before), h("th", { class: "n" }, after), h("th", {}, ""), h("th", { class: "n" }, T("Difference")))),
     h("tbody", {}, list.map((x) => {
       const d = x.after - x.before, bar = h("i", { class: d > 0 ? "more" : "less" });
