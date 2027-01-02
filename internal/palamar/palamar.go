@@ -1,5 +1,5 @@
-// Package palamar runs hfm, kvm, pgp and bgm in one process on one port: each tool under its own path
-// (/hfm/, /kvm/, /pgp/, /bgm/), a portal page at /, a shared top bar, a Settings page for the shared
+// Package palamar runs hfm, kvm and pgp in one process on one port: each tool under its own path
+// (/hfm/, /kvm/, /pgp/), a portal page at /, a shared top bar, a Settings page for the shared
 // palamar.yaml, and a setup page that creates it on the first run and picks the tools to show.
 package palamar
 
