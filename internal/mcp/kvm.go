@@ -32,7 +32,7 @@ type kvmAppsOut struct {
 type kvmCompareIn struct {
 	App     string `json:"app" jsonschema:"app name from kvm_apps"`
 	Base    string `json:"base" jsonschema:"environment the others are compared with, e.g. stage"`
-	Scope   string `json:"scope,omitempty" jsonschema:"only this scope: a service name, or the shared scope (naming.shared_scope in the answer, usually common)"`
+	Scope   string `json:"scope,omitempty" jsonschema:"only this scope, e.g. a service name"`
 	All     bool   `json:"all,omitempty" jsonschema:"also list secrets that are present and enabled in every environment"`
 	Refresh bool   `json:"refresh,omitempty" jsonschema:"read the vaults again instead of palamar's cached names"`
 }

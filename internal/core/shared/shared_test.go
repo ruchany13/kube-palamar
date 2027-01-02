@@ -16,7 +16,6 @@ products:
       test:
         vault: kv-shop-test-01
         kube_context: shop-test
-        namespace: shop-test
         postgres: shop-test
       stage:
         vault: kv-shop-test-01
@@ -136,7 +135,7 @@ func TestApplyKVMEdits(t *testing.T) {
 		t.Fatalf("envs: %v", names)
 	}
 	test, _ := shop.Envs.Find("test")
-	if test.Postgres != "shop-test" || test.Namespace != "shop-test" || shop.PGP == nil {
+	if test.Postgres != "shop-test" || shop.PGP == nil {
 		t.Fatal("other fields must be kept")
 	}
 	prod, _ := shop.Envs.Find("prod")

@@ -30,7 +30,7 @@ yeni bağlantı cümlelerini sayfada bir kez gösterir.
 
 **palamar** hepsini tek bir portta, http://127.0.0.1:8760 adresinde toplar: bir giriş sayfası, araçlar
 arasında geçiş için bir üst çubuk (Alt+1 – Alt+3) ve tek bir ayar dosyası. Ürünlerinizi ve
-ortamlarınızı vault, kube context, namespace ve PostgreSQL sunucusuyla bir kez tanımlarsınız, her araç
+ortamlarınızı vault, kube context ve PostgreSQL sunucusuyla bir kez tanımlarsınız, her araç
 bunu kullanır.
 
 Hepsi macOS, Linux ve Windows'ta çalışır.
@@ -220,7 +220,6 @@ products:
       test:
         vault: kv-shop-test-01
         kube_context: shop-test
-        namespace: shop-test
         postgres: shop-test     # pgp.servers altındaki bir sunucu
       prod:
         vault: kv-shop-prod-01
@@ -238,7 +237,7 @@ sakladığı yerdir. `prod: true` ikisinin de yazmadan önce onay istemesini sa�
 düzenlemeniz nadiren gerekir, çünkü her araç kendi bölümünü **Settings** altında düzenler: hfm helmfile'ı, kvm
 ürünleri, ortamlarını ve hangi vault'ların prod olduğunu, pgp de PostgreSQL sunucularını ve servis listesini.
 **Shared settings** sayfasında hepsine ait olanlar durur: dil, hangi araçların açık olduğu ve dosyanın yeri.
-`kube_context`'i kvm okur, dosyaya elle yazılır; `namespace` dosyada kalır ama kullanılmaz. Hepsi aynı dosyaya yazar, öncekini `palamar.yaml.bak` olarak saklar ve arada başka
+`kube_context`'i kvm okur, dosyaya elle yazılır. Hepsi aynı dosyaya yazar, öncekini `palamar.yaml.bak` olarak saklar ve arada başka
 biri dosyayı değiştirdiyse kaydetmeyi reddeder. kvm ve pgp değişikliği hemen görür, hfm ise **Reload**
 ile.
 

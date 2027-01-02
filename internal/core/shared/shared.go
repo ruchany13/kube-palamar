@@ -1,6 +1,6 @@
 // Package shared is the settings file every tool can read: ~/.config/palamar/palamar.yaml
 // ($PALAMAR_CONFIG overrides the path). It describes products and their environments once — vault, kube
-// context, namespace, production flag and PostgreSQL server — so a vault mapping entered in one tool is
+// context, production flag and PostgreSQL server — so a vault mapping entered in one tool is
 // what the others use. No secret values live here: only names and addresses (and the *name* of the
 // PostgreSQL admin password secret).
 //
@@ -10,13 +10,12 @@
 //	      test:
 //	        vault: kv-shop-test-01
 //	        kube_context: shop-test
-//	        namespace: shop-test
 //	        postgres: shop-test        # a server under pgp.servers
 //	      prod:
 //	        vault: kv-shop-prod-01
 //	        prod: true
 //	    pgp: {services: [{role: orders}]}
-//	naming:    {template: "{app}-{env}--{scope}--{key}", shared_scope: common, ...} (see eso.Naming)
+//	naming:    {template: "{app}-{env}--{scope}--{key}", ...} (see eso.Naming)
 //	keyvault:  {prod_vaults: [], non_prod_vaults: [], kube_contexts: {}, use_naming: true, external_secrets: true, filters: []}
 //	helmfile:  {file: ~/src/infra/helmfile.yaml.gotmpl, environments: {test: {test: true, contexts: [shop-test]}}}
 //	pgp:       {key_vault: true, servers: {...}, server_roles: {...}, layouts: {...}} (see pgp.go)
@@ -39,17 +38,16 @@ import (
 )
 
 var (
-	VaultRE     = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]{1,22}[A-Za-z0-9]$`)
-	ContextRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,252}$`)
-	NamespaceRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	HostRE      = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
-	UserRE      = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_@.-]{0,62}$`)
-	EnvVarRE    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
-	LooseRE     = regexp.MustCompile(`^[A-Za-z0-9_-]{1,63}$`)
-	RoleRE      = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
-	CellRE      = regexp.MustCompile(`^[a-z][a-z0-9-]{0,40}$`)
-	ToolRE      = regexp.MustCompile(`^[a-z][a-z0-9]{0,31}$`)
-	SSLModes    = []string{"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}
+	VaultRE   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]{1,22}[A-Za-z0-9]$`)
+	ContextRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,252}$`)
+	HostRE    = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
+	UserRE    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_@.-]{0,62}$`)
+	EnvVarRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+	LooseRE   = regexp.MustCompile(`^[A-Za-z0-9_-]{1,63}$`)
+	RoleRE    = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
+	CellRE    = regexp.MustCompile(`^[a-z][a-z0-9-]{0,40}$`)
+	ToolRE    = regexp.MustCompile(`^[a-z][a-z0-9]{0,31}$`)
+	SSLModes  = []string{"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}
 )
 
 // Env is one environment of a product.
@@ -57,7 +55,6 @@ type Env struct {
 	Name        string `yaml:"-" json:"name"`
 	Vault       string `yaml:"vault,omitempty" json:"vault"`
 	KubeContext string `yaml:"kube_context,omitempty" json:"kube_context"`
-	Namespace   string `yaml:"namespace,omitempty" json:"namespace"`
 	Prod        bool   `yaml:"prod,omitempty" json:"prod"`
 	// Postgres names the env's PostgreSQL server (pgp.servers); PostgresServers adds more under logical
 	// names, for services that say `server: <logical>`.
@@ -66,7 +63,7 @@ type Env struct {
 }
 
 func (e Env) empty() bool {
-	return e.Vault == "" && e.KubeContext == "" && e.Namespace == "" && !e.Prod && e.Postgres == "" && len(e.PostgresServers) == 0
+	return e.Vault == "" && e.KubeContext == "" && !e.Prod && e.Postgres == "" && len(e.PostgresServers) == 0
 }
 
 // Envs keeps the order of the YAML mapping (env -> settings).
@@ -298,9 +295,6 @@ func validateEnvs(product string, envs Envs, conv eso.Convention) error {
 		}
 		if e.KubeContext != "" && !ContextRE.MatchString(e.KubeContext) {
 			return invalid("%s: %q is not a kube context name.", w, e.KubeContext)
-		}
-		if e.Namespace != "" && !NamespaceRE.MatchString(e.Namespace) {
-			return invalid("%s: %q is not a namespace name.", w, e.Namespace)
 		}
 	}
 	return nil
