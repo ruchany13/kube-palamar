@@ -5,6 +5,8 @@
 kvm is a clearer window onto Azure Key Vault. Run `az login`, open kvm, pick a vault: you can search, read and edit your
 secrets. There is nothing to set up first.
 
+![kvm: the vaults on the left, the secrets of the picked one, and the details of one secret](images/kvm.png)
+
 ## Installation
 
 kvm ships inside `palamar` (see the [README](../README.md)), where it runs under

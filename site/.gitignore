@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.astro/
+# written by pages.mjs from ../README.md and ../docs/
+src/content/docs/

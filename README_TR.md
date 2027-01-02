@@ -10,7 +10,7 @@ Her araç kendi bilgisayarınızda (`127.0.0.1`) bir web sayfası açar ve işin
 oturumlarla yapar: `helmfile`, `helm`, `kubectl`, `az`. Cluster'a kurulacak bir agent yoktur.
 Araçlar mevcut erişiminizi kullanır; pgp isteğe bağlı olarak admin parolasını bu bilgisayara kaydedebilir.
 
-Dört araç var, **palamar** da hepsini birlikte çalıştırıyor:
+Üç araç var, **palamar** da hepsini birlikte çalıştırıyor:
 
 **hfm (Helmfile Manager).** Bir helmfile'ı gösterin, tüm ortamlardaki bütün release'leri tek sayfada
 görün. `diff` ve `apply`'ı tek bir release için ya da birden fazlası için aynı anda çalıştırıp çıktıyı
@@ -127,7 +127,7 @@ $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 if ($UserPath -notlike "*$Bin*") { [Environment]::SetEnvironmentVariable('Path', "$UserPath;$Bin", 'User') }
 ```
 
-`palamar` binary'si dört aracı da içerir; ilk çalıştırmadaki kurulum ekranından kullandıklarınızı
+`palamar` binary'si üç aracı da içerir; ilk çalıştırmadaki kurulum ekranından kullandıklarınızı
 seçersiniz. Release'lerde yalnızca palamar var. Bir aracı tek başına çalıştırmak isterseniz, rehberinde
 anlatıldığı gibi Go ile derleyin: [hfm](docs/hfm_TR.md), [kvm](docs/kvm_TR.md), [pgp](docs/pgp_TR.md).
 
@@ -184,7 +184,7 @@ palamar service install --open
 8760 dışında bir port için `--port` verin. macOS'ta `~/Library/LaunchAgents` altında bir launchd agent'ı,
 Linux'ta `~/.config/systemd/user` altında bir systemd kullanıcı servisi oluşturulur.
 
-- Servis, kurulum anındaki `PATH`, `KUBECONFIG` ve `PALAMAR_*`, `HFM_*`, `KVM_*`, `PGP_*`, `BGM_*` değişkenlerini
+- Servis, kurulum anındaki `PATH`, `KUBECONFIG` ve `PALAMAR_*`, `HFM_*`, `KVM_*`, `PGP_*` değişkenlerini
   hatırlar; çünkü launchd ve systemd programları neredeyse boş bir ortamla başlatır. İleride `helmfile`
   veya `az`'ı başka bir yere kurarsanız `palamar service install`'u yeniden çalıştırın.
 - `palamar service status` çalışıp çalışmadığını söyler, `palamar logs -F` logunu takip eder,
@@ -317,6 +317,10 @@ Diff, apply, sürüm güncelleme ve secret değişiklikleri çalışır, sunucu 
 durumları `cluster.yaml` (kurulu release'ler, chart sürümleri) ve `azure.yaml` (vault'lar, secret'lar)
 belirler. `--dir` ile düzenlediğiniz dosyalar bir sonraki başlatmada okunur. `internal/demo/data` içine
 gerçek isim veya değer koymayın. pgp demoda yoktur.
+
+Belge sitesi `site/` klasöründedir. Sayfaları bu README'den ve `docs/` klasöründen oluşur, metinleri orada değiştirin.
+`make site` siteyi derler ve kırık bir bağlantı bulursa hata verir; `make screenshots` `docs/images` içindeki görüntüleri
+demo verisiyle yeniden çeker. İkisi de Node.js 24 ister.
 
 `cmd/<araç>` giriş noktalarını, `internal/<araç>` her aracın mantığını ve API'sini, `internal/palamar`
 birleşik sunucuyu, `internal/core` bütün araçların paylaştığı kısımları (komut satırı, arka plan servisi,

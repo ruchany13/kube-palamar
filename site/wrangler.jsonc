@@ -1,0 +1,6 @@
+{
+  // Static files only, no Worker code. The address is set in Cloudflare; the site's own copy is in astro.config.mjs.
+  "name": "palamar-site",
+  "compatibility_date": "2027-01-02",
+  "assets": { "directory": "./dist", "not_found_handling": "404-page" }
+}

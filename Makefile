@@ -4,7 +4,7 @@ LDFLAGS := -s -w -X github.com/ruchany13/kube-palamar/internal/core/cli.Version=
 
 PORT    ?= 8770
 
-.PHONY: build demo e2e install test vet lint dist notes clean
+.PHONY: build demo e2e site screenshots install test vet lint dist notes clean
 
 build: ## Build all tools into bin/
 	@mkdir -p bin
@@ -22,6 +22,13 @@ test:
 
 e2e: ## Test the pages in a browser against the demo server (needs Node.js)
 	cd e2e && npm ci && npx playwright install --only-shell chromium && npm test
+
+site: ## Build the documentation website into site/dist (needs Node.js 24)
+	cd site && npm ci && npm run build
+
+screenshots: ## Take the screenshots in docs/images again, from the demo data
+	go build -o bin/palamar-demo ./cmd/palamar-demo
+	cd e2e && npm ci && npx playwright install --only-shell chromium && node screenshots.js
 
 vet:
 	go vet ./...
