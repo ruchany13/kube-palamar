@@ -11,8 +11,9 @@ resources behind it.
 
 bgm only reads. It changes nothing in Azure or in your clusters, and nothing has to be installed in either.
 
-A [report](#report) says what was spent, on what, and what changed, on one page, as a PDF or in Excel. bgm does not
-forecast costs, and advice on what is too large is not part of it yet.
+A [report](#report) says what was spent, on what, and what changed, on one page, as a PDF or in Excel.
+[Recommendations](#recommendations) say what could be done to pay less, how much it would save and why. bgm does not
+forecast costs.
 
 ## Before you start
 
@@ -153,6 +154,59 @@ Any other page can be printed from the browser's menu; a list then gets a column
 
 The files hold the names, IDs and costs of your resources, so mind who you send them to.
 
+## Recommendations
+
+**Recommendations**, at the top, lists what could be done to pay less in the chosen subscriptions. bgm does none of it
+for you: it only reads.
+
+![The recommendations: the possible saving per month, and a card for each one](images/bgm-advice.png)
+
+The first number is the **possible saving per month**. Below it is a card for each recommendation, the largest saving
+first. Click one to see why, what changed in the last month, the measurements, the calculation step by step, and what to
+check before you do it. The names lead to the page of the resource.
+
+| bgm looks for | The saving |
+|---|---|
+| Disks no node uses, public IPs nothing uses, clusters and servers that are stopped but still charged | what they cost last month |
+| A reservation that is paid for and idle, while a node pool of another size in the same region pays the full price | the full price of the nodes that could move |
+| Node pools that are hardly used, also at their busiest | fewer nodes, or nodes of half the size |
+| PostgreSQL servers that are hardly used, also at their busiest | half the size |
+| High availability on a server whose name looks like a test server | the second server |
+| Use at the full price that stays the same month after month | the difference to a reservation for one year; the card has three years beside it |
+| Log Analytics, storage and disks that cost more and more, and PostgreSQL storage that is mostly empty | none: only to know |
+
+**How sure it is** stands on every card:
+
+- **sure**: it is paid for, and nothing uses it
+- **likely**: it follows from the usage of 30 days and the list prices
+- **to ask**: the data cannot tell, somebody who knows the resource can
+- **to know**: no saving is claimed
+
+**Nothing is counted twice.** bgm goes through the rules in the order you would act: remove waste, fill idle
+reservations, make things smaller, and only then reserve what is left. If two recommendations save the same money, both
+are shown, but one of them is marked **not in the total**. Only nodes and servers that pay the full price save anything:
+what a reservation covers is paid either way.
+
+**When bgm does not know, it says so.** An amount without a price or a measurement is **—**, with the reason. There is no
+advice on the size of something with less than 30 days of data. A change needs room: after it the busiest node may reach
+70% of its CPU and 75% of its memory at most. **Left out** at the end of the page names what bgm looked at and gave no
+advice on.
+
+**Not for us** in a card hides it. It is then out of the total, and the others are worked out again without it. Only your
+browser remembers this. Hidden ones are at the end of the page, where **Show again** brings them back.
+
+The Excel file of the [report](#report) has the recommendations on a sheet of their own, without the hidden ones in the
+total.
+
+Good to know before you act:
+
+- The prices are Azure's public list prices. If your contract has a discount, the real saving is smaller.
+- Usage is what ran, not what the pods requested. If the requests hold the nodes, lower those first; the card says so.
+- Spot and Windows nodes are left out. New reservations are only worked out for node pools and PostgreSQL, not for other
+  virtual machines or Redis.
+- Whether a reservation applies to a subscription depends on its scope. If your login may not read the scope, the card
+  says that it has to be checked.
+
 ## Are the numbers right?
 
 bgm shows the *actual cost*, before tax, in the billing currency. To compare, open **Cost analysis** in the
@@ -168,10 +222,16 @@ next month, and never again. The days on which resources were deleted and the
 hours of reservations they used are kept there as well. Other months are read at most once a day, or when you press **Refresh**, but not more
 than every 15 minutes. Delete the directory to start over.
 
+For the recommendations bgm asks Azure's public price list, `https://prices.azure.com`, which needs no login. It sends
+the region, the service, the size and the currency, and nothing else: no names, no IDs, no subscriptions. The prices are
+kept for 7 days in `prices`, beside `costs`.
+
 ## When something is missing
 
 - **No costs … Cost Management Reader**: ask for that role on the subscription. In an Enterprise Agreement an
   administrator may also have to turn on that subscription owners see charges.
 - **Azure limits how often costs can be read**: the limit is shared by everyone in the tenant. Months that were
   read are kept; press **Refresh** later for the others.
+- **The price of … could not be read**: this computer cannot reach `prices.azure.com`, or the list has no such size. The
+  recommendations that need the price are shown without an amount.
 - **Cluster … could not be read**: PVC names then come from the disks' tags. Everything else works.

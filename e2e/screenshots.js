@@ -38,6 +38,15 @@ const PAGES = {
     await page.locator("#subs .foot button").click();
     await page.locator("#status").getByText(/Costs read|Maliyetler okundu/).waitFor();
   },
+  "bgm-advice": async (page) => {
+    await page.goto(`${url}/bgm/`);
+    await page.locator("#subs summary").click();
+    for (const name of ["demo-nonprod", "demo-prod", "demo-data"]) await page.locator("#subs").getByLabel(name, { exact: true }).check();
+    await page.locator("#subs .foot button").click();
+    await page.locator("#status").getByText(/Costs read|Maliyetler okundu/).waitFor();
+    await page.locator("#to-advice").click();
+    await page.locator(".advice.card summary", { hasText: "aks-demo-data / jobs" }).first().click();
+  },
 };
 
 async function main() {

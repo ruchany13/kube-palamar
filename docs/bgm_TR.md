@@ -11,7 +11,8 @@ kaç adet olduğu ve son bir, üç ya da altı aydaki maliyeti. Satıra tıklay�
 bgm yalnızca okur. Azure'da ve cluster'larınızda hiçbir şeyi değiştirmez, ikisine de bir şey kurulmaz.
 
 Neye ne kadar harcandığını ve neyin değiştiğini tek sayfada anlatan bir [rapor](#rapor) da verir; PDF ya da Excel
-olarak kaydedilir. bgm maliyet tahmini yapmaz, neyin gereğinden büyük olduğuna dair öneriler de henüz yok.
+olarak kaydedilir. [Öneriler](#öneriler) ise daha az ödemek için ne yapılabileceğini, ne kadar tasarruf sağlayacağını ve
+nedenini gösterir. bgm maliyet tahmini yapmaz.
 
 Rehber, Türkçe arayüzdeki adları kullanır. Arayüz İngilizce açılır; dili **Shared settings** sayfasındaki **Language**
 bölümünden, araç tek başına çalışıyorsa kendi üst çubuğundan değiştirebilirsiniz.
@@ -159,6 +160,59 @@ Diğer sayfaları tarayıcının menüsünden yazdırabilirsiniz; listelerde her
 
 Dosyalarda kaynaklarınızın adları, ID'leri ve maliyetleri bulunur; kime gönderdiğinize dikkat edin.
 
+## Öneriler
+
+Üstteki **Öneriler** düğmesi, seçili aboneliklerde daha az ödemek için neler yapılabileceğini listeler. bgm bunların
+hiçbirini sizin yerinize yapmaz, yalnızca okur.
+
+![Öneriler: aylık olası tasarruf ve her öneri için bir kart](images/bgm-advice_TR.png)
+
+İlk sayı **aylık olası tasarruftur**. Altında her öneri için bir kart vardır, en çok tasarruf sağlayan en üsttedir. Karta
+tıklayınca nedenini, son ayda neyin değiştiğini, ölçümleri, adım adım hesabı ve uygulamadan önce neyi kontrol etmeniz
+gerektiğini görürsünüz. Adlar kaynağın kendi sayfasını açar.
+
+| bgm neye bakar | Tasarruf |
+|---|---|
+| Hiçbir node'un kullanmadığı diskler, hiçbir şeyin kullanmadığı public IP'ler, durdurulmuş ama ücreti devam eden cluster ve sunucular | geçen ayki maliyetleri |
+| Ücreti ödenen ama boşta duran bir rezervasyon varken aynı bölgede başka boyutta bir node pool'un tam fiyat ödemesi | taşınabilecek node'ların tam fiyatı |
+| En yoğun anında bile az kullanılan node pool'lar | daha az node ya da yarı boyutta node |
+| En yoğun anında bile az kullanılan PostgreSQL sunucuları | yarı boyut |
+| Adı test sunucusuna benzeyen bir sunucuda yüksek erişilebilirlik | ikinci sunucu |
+| Aylar boyunca değişmeyen, tam fiyatlı kullanım | bir yıllık rezervasyonla aradaki fark; kartta yanında üç yıllık da yazar |
+| Maliyeti giderek artan Log Analytics, storage ve diskler; büyük kısmı boş duran PostgreSQL depolaması | yok, yalnızca bilgi |
+
+**Ne kadar emin olunduğu** her kartta yazar:
+
+- **kesin**: ücreti ödeniyor ama kullanılmıyor
+- **muhtemel**: 30 günlük kullanımdan ve liste fiyatlarından çıkıyor
+- **sorulmalı**: veriler yetmez, kaynağı bilen birine sormak gerekir
+- **bilgi**: tasarruf tutarı verilmez
+
+**Hiçbir tasarruf iki kez sayılmaz.** bgm kurallara sizin izleyeceğiniz sırayla bakar: önce kullanılmayanlar silinir,
+sonra boştaki rezervasyonlar doldurulur, sonra büyük olanlar küçültülür, en son kalan kısım rezerve edilir. İki öneri aynı
+parayı kazandırıyorsa ikisi de gösterilir, ama birinde **toplama dahil değil** yazar. Yalnızca tam fiyat ödeyen node ve
+sunucular tasarruf sağlar; rezervasyonun karşıladığı kısmın ücreti her durumda ödenir.
+
+**bgm bilmediğini söyler.** Fiyatı ya da ölçümü olmayan tutarın yerinde **—** ve nedeni yazar. 30 günden az verisi olan bir
+kaynak için boyut önerisi verilmez. Her değişiklikte pay bırakılır: değişiklikten sonra en yoğun node'da CPU en çok %70,
+bellek en çok %75 olabilir. Sayfanın sonundaki **Kapsam dışında kalanlar**, bakılan ama öneri verilmeyen kaynakları
+sayar.
+
+Karttaki **Bize uygun değil** düğmesi öneriyi gizler. Öneri toplamdan çıkar, diğerleri de onsuz yeniden hesaplanır. Bunu
+yalnızca tarayıcınız hatırlar. Gizlenenler sayfanın sonundadır; **Yeniden göster** ile geri gelirler.
+
+[Raporun](#rapor) Excel dosyasında öneriler ayrı bir sayfadadır; gizlenenler oradaki toplama da girmez.
+
+Uygulamadan önce bilmeniz gerekenler:
+
+- Fiyatlar Azure'un herkese açık liste fiyatlarıdır. Sözleşmenizde indirim varsa gerçek tasarruf daha azdır.
+- Kullanım, pod'ların istediği değil gerçekten kullandığı miktardır. Node'ları request'ler tutuyorsa önce onları düşürün;
+  kart bunu belirtir.
+- Spot ve Windows node'lar kapsam dışındadır. Yeni rezervasyon yalnızca node pool'lar ve PostgreSQL için hesaplanır, diğer
+  sanal makineler ve Redis için hesaplanmaz.
+- Bir rezervasyonun hangi abonelikte geçerli olduğu scope'una bağlıdır. Kullanıcınız scope'u okuyamıyorsa kart bunun
+  kontrol edilmesi gerektiğini yazar.
+
 ## Rakamlar doğru mu?
 
 bgm, vergiler hariç *gerçek maliyeti* (actual cost) fatura para biriminde gösterir. Karşılaştırmak için Azure
@@ -174,10 +228,16 @@ kez okunur, bir daha okunmaz. Kaynakların silindiği günler ve kullandıkları
 rezervasyon saatleri de burada tutulur. Diğer aylar günde en fazla bir kez ya da **Yenile**'ye basınca okunur, ama 15 dakikadan
 sık okunmaz. Baştan başlamak için klasörü silin.
 
+Öneriler için bgm, Azure'un herkese açık fiyat listesine (`https://prices.azure.com`) sorar; bunun için giriş gerekmez.
+Yalnızca bölge, servis, boyut ve para birimi gönderilir; ad, ID ya da abonelik gönderilmez. Fiyatlar 7 gün boyunca
+`costs`'un yanındaki `prices` klasöründe saklanır.
+
 ## Bir şey eksikse
 
 - **Maliyet yok … Cost Management Reader**: abonelikte bu rolü isteyin. Enterprise Agreement'ta bir yöneticinin
   abonelik sahiplerinin ücretleri görmesine izin vermesi de gerekebilir.
 - **Azure, maliyetlerin ne sıklıkta okunabileceğini … sınırlar**: sınır tenant'taki herkesle paylaşılır. Okunan aylar saklanır;
   kalanlar için daha sonra **Yenile**'ye basın.
+- **… fiyatı okunamadı**: bu bilgisayar `prices.azure.com` adresine ulaşamıyor ya da listede böyle bir boyut yok. Bu fiyata
+  ihtiyaç duyan öneriler tutarsız gösterilir.
 - **… cluster'ı okunamadı**: PVC adları disk etiketlerinden gelir. Diğer her şey çalışır.
