@@ -58,7 +58,7 @@ body:has(> .topbar) { display: flex; flex-direction: column; }
 .actions { display: flex; justify-content: flex-end; gap: var(--s3); margin-top: var(--s4); }
 
 /* ---- buttons ---- */
-.btn { background: var(--panel2); border: 1px solid var(--line); border-radius: var(--r); padding: var(--s2) var(--s4); cursor: pointer; white-space: nowrap; }
+.btn { background: var(--panel2); border: 1px solid var(--line); border-radius: var(--r); padding: var(--s2) var(--s4); line-height: 19px; cursor: pointer; white-space: nowrap; }
 a.btn { color: var(--text); text-decoration: none; }
 .btn:hover { border-color: var(--accent); }
 .btn.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); }
@@ -67,14 +67,14 @@ a.btn { color: var(--text); text-decoration: none; }
 .btn.danger:hover, .btn.danger-fill:not(:disabled) { background: var(--danger-fill); border-color: var(--danger-fill); color: var(--on-fill); }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
 .btn.ghost:hover { color: var(--text); }
-.btn.sm { padding: 3px var(--s3); font-size: var(--fs-sm); }
+.btn.sm { padding: 3px var(--s3); font-size: var(--fs-sm); line-height: 17px; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .link { background: none; border: 0; padding: 2px 0; color: var(--accent); cursor: pointer; text-decoration: underline; }
-/* An icon is as big as the text it stands before, has its color, and sits in the middle of the line. */
-.icon { width: 1.1em; height: 1.1em; flex: none; fill: currentColor; pointer-events: none; vertical-align: -.19em; }
-:is(.btn, .brand, .with-icon):has(> .icon) { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); }
-:is(.btn, .brand, .with-icon) > .icon { margin-bottom: .1em; } /* letters sit a little above the middle of their line */
-.badge > .icon { margin-bottom: .25em; }
+/* An icon is as big as the text it stands before and has its color. What holds one is a flex row that centers both by
+   their boxes: no number here may depend on the metrics of a font, they differ between systems. */
+.icon { width: 1.1em; height: 1.1em; flex: none; fill: currentColor; pointer-events: none; }
+:where(:has(> .icon)) { display: inline-flex; align-items: center; gap: var(--s2); }
+.btn, .badge { justify-content: center; vertical-align: middle; }
 .btn:has(> .icon:only-child)::after { content: "\200b"; margin-left: calc(-1 * var(--s2)); } /* as high as a button with text */
 .chip { border: 1px solid var(--line); background: var(--panel); border-radius: var(--r-full); padding: var(--s1) var(--s4); cursor: pointer; }
 .chip:hover { border-color: var(--accent); }
@@ -109,8 +109,8 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent-fill); }
 .f { display: block; margin: var(--s3) 0 var(--s1); }
 
 /* ---- badges: one color in --c, for the text and, paler, the border ---- */
-.badge { --c: var(--muted); display: inline-block; border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); border-radius: var(--r-sm);
-  padding: 0 var(--s2); font-size: var(--fs-xs); color: var(--c); white-space: nowrap; }
+.badge { --c: var(--muted); display: inline-flex; align-items: center; gap: var(--s1); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
+  border-radius: var(--r-sm); padding: 1px var(--s2); font-size: var(--fs-xs); line-height: 16px; color: var(--c); white-space: nowrap; }
 .badge.ok, .badge.on { --c: var(--ok-text); }
 .badge.warn { --c: var(--warn); }
 .badge.err, .badge.off { --c: var(--danger-text); }

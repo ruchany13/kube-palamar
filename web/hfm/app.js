@@ -239,7 +239,7 @@ const liveInst = (index, id) => liveOf(index)?.installations.find((x) => x.id ==
 const isVersionStale = (index) => (liveOf(index)?.installations || []).some((i) => OUT_OF_SYNC.has(i.state));
 function liveBadge(state, text) {
   const [label, cls, sign] = LIVE[state] || [state, ""];
-  return badge([sign && icon(sign), text || label], cls + " with-icon");
+  return badge([sign && icon(sign), text || label], cls);
 }
 
 function instLine(i) {
@@ -282,7 +282,7 @@ function defSync(d) {
 const isOutOfSync = (index) => S.state.definitions[index].installations.some((i) => syncInst(i.id)?.status === "changes");
 function syncBadge(state) {
   const [label, cls, sign] = SYNC[state] || [state, ""];
-  return badge([sign && icon(sign), label], cls + " with-icon");
+  return badge([sign && icon(sign), label], cls);
 }
 function syncLine(i) {
   const sy = syncInst(i.id);
@@ -386,7 +386,7 @@ function envStateChip(d, env) {
   const [label, , sign] = (sy && ["changes", "error"].includes(sy.status) && sy.envs.includes(env) && SYNC[sy.status])
     || (t && liveInst(d.index, t.installation_id)?.state === "unreachable" && LIVE.unreachable) || [];
   const inst = t && d.installations.find((i) => i.id === t.installation_id);
-  return h("span", { class: `badge ${envInfo(env).prod ? "prod" : "test"} with-icon`, title: inst ? syncLine(inst) : env },
+  return h("span", { class: `badge ${envInfo(env).prod ? "prod" : "test"}`, title: inst ? syncLine(inst) : env },
     env, sign && icon(sign, label));
 }
 
