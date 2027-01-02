@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Budget Manager</title>
+  <link rel="stylesheet" href="kit/base.css">
+  <link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand" data-icon="bgm">Budget Manager</div>
+    <details id="subs" class="picker"><summary class="btn" aria-label="Subscriptions"><span>Loading…</span></summary><div class="menu"></div></details>
+    <div id="range" class="seg" role="group" aria-label="Period">
+      <button data-months="1">1 month</button>
+      <button data-months="3">3 months</button>
+      <button data-months="6">6 months</button>
+    </div>
+    <div class="spacer"></div>
+    <span id="status" class="muted" role="status"></span>
+    <button id="to-report" class="btn primary" title="What was spent, on what and what changed, for the chosen period and subscriptions">Report</button>
+    <button id="refresh" class="btn" data-icon="sync" title="Read the resources and the months that can still change again">Refresh</button>
+  </header>
+  <div class="layout">
+    <main class="main">
+      <div id="notes"></div>
+      <div id="placeholder" class="placeholder"></div>
+      <section id="view" hidden>
+      <div id="report" hidden>
+        <div class="head">
+          <button id="report-back" class="btn" data-icon="arrow-left">Resources</button>
+          <div class="spacer"></div>
+          <div class="export" role="group" aria-label="Save the report">
+            <button id="pdf" class="btn" data-icon="download" title="Choose “Save as PDF” in the print window">PDF</button>
+            <button id="excel" class="btn" data-icon="download" title="The report and the resources behind it, as an Excel file">Excel</button>
+          </div>
+        </div>
+        <div id="report-body"></div>
+      </div>
+      <div id="page">
+        <div id="print-head"></div>
+        <div id="head" class="head" hidden>
+          <button id="back" class="btn">Resources</button>
+          <h2 id="page-title"></h2>
+          <span id="page-badges"></span>
+          <div class="spacer"></div>
+        </div>
+        <div id="tiles" class="tiles"></div>
+        <div id="by-sub" hidden></div>
+        <div class="filters">
+          <h2 id="title">What is there</h2>
+          <input id="search" class="search" type="search" placeholder="Search…" autocomplete="off" spellcheck="false" aria-label="Search">
+          <label class="check"><input id="paid" type="checkbox" checked> Hide free ones</label>
+        </div>
+        <div id="kind-notes"></div>
+        <div class="scroll wide"><table class="grid" id="table"><thead></thead><tbody></tbody><tfoot></tfoot></table></div>
+        <div id="item" hidden></div>
+        <p id="gone-note" class="muted small" hidden><b>No longer in Azure</b>: these resources cost money in the months read, but Azure does not list them any more, almost always because they were deleted. The day is shown when Azure still knew it, otherwise the last month with a charge.</p>
+        <p class="muted small">Actual cost, as in the Azure portal's Cost analysis with the view set to Actual cost. Azure adds charges with a delay of up to a day or two.</p>
+      </div>
+      </section>
+    </main>
+  </div>
+  <div class="toasts" id="toasts"></div>
+  <script src="kit/tr.js"></script>
+  <script src="static/tr.js"></script>
+  <script src="kit/i18n.js"></script>
+  <script src="kit/ui.js"></script>
+  <script src="static/app.js"></script>
+</body>
+</html>

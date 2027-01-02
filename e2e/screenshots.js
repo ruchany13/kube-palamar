@@ -31,6 +31,13 @@ const PAGES = {
     await page.locator("#drawer").waitFor();
     await page.locator(".main").evaluateAll((all) => all.forEach((el) => el.scrollTo(0, 0)));
   },
+  bgm: async (page) => {
+    await page.goto(`${url}/bgm/`);
+    await page.locator("#subs summary").click();
+    await page.locator("#subs").getByLabel("demo-nonprod", { exact: true }).check();
+    await page.locator("#subs .foot button").click();
+    await page.locator("#status").getByText(/Costs read|Maliyetler okundu/).waitFor();
+  },
 };
 
 async function main() {

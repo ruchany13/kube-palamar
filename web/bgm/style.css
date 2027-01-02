@@ -1,0 +1,153 @@
+/* Budget Manager: only what kit/base.css does not have. */
+
+/* One line while there is room: the name of the subscription and the status give way. Below that the status has a line of its own. */
+.topbar #status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (min-width: 901px) { .topbar .spacer { min-width: 0; } }
+@media (max-width: 1100px) { .topbar { gap: var(--s3); } }
+@media (max-width: 900px) { .topbar { flex-wrap: wrap; } .topbar #status { order: 1; flex: 1 0 100%; } .topbar #status:empty { display: none; } }
+#all-subs { width: 100%; }
+
+#by-sub { margin-bottom: var(--s6); }
+#by-sub h2, .filters h2 { margin: 0; font-size: var(--fs-lg); }
+#by-sub h2 { margin-bottom: var(--s2); }
+.head { display: flex; align-items: center; gap: var(--s4); margin-bottom: var(--s4); flex-wrap: wrap; }
+.head h2 { margin: 0; overflow-wrap: anywhere; }
+.export { display: flex; gap: var(--s2); }
+
+/* The tables. The large one keeps its titles in view, so it scrolls sideways only where the page is too narrow for it. */
+.scroll.wide { overflow: visible; }
+.grid th { vertical-align: bottom; }
+.grid .name { font: inherit; }
+.grid td > .badge, #page-badges .badge { margin-left: var(--s2); }
+.grid .row { gap: 2px var(--s2); }
+.grid tr.child td:first-child { padding-left: 28px; }
+.grid tr.flat { cursor: default; }
+.grid.list th:first-child { width: 42%; }
+.grid.kinds th:first-child { width: 32%; }
+.grid.list th:not(.n) { white-space: nowrap; }
+.grid.list .share { min-width: 110px; }
+@media (min-width: 1100px) { .grid.list th.n { white-space: nowrap; } }
+.grid td > .count { margin-left: var(--s3); }
+@media (max-width: 760px) {
+  .scroll.wide { overflow-x: auto; }
+  .grid.list th, .grid.list td { padding-left: var(--s1); padding-right: var(--s1); }
+  .grid.list th:first-child { width: auto; }
+}
+/* The trend outlives the other columns that give way: it is what the page is opened for. Only a phone has no room. */
+@media (max-width: 420px) { .grid .trend { display: none; } }
+
+/* One resource. */
+.cards { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); gap: var(--s4); align-items: start; }
+.main .card { margin-bottom: var(--s4); }
+.main .card h3 { margin-bottom: var(--s4); }
+.main .card p { margin: var(--s4) 0 0; }
+.card .grid td, .card .grid th { padding-left: 0; }
+.card .grid td.n { padding: var(--s3) 0 var(--s3) var(--s5); }
+.card .grid th.n { padding: var(--s2) 0 var(--s2) var(--s5); }
+.card .grid td:first-child { min-width: 130px; }
+.card .grid tr.child td:first-child { padding-left: 20px; overflow-wrap: anywhere; }
+.card .grid tr.deeper td:first-child { padding-left: 38px; }
+.card .grid tbody tr.flat:hover { background: none; }
+.card .grid tbody tr:not(.flat):hover { background: var(--panel2); }
+.share > div { display: flex; align-items: center; gap: var(--s3); font-variant-numeric: tabular-nums; }
+.share > div span:last-child { width: 38px; text-align: right; }
+.pools td, .pools th { vertical-align: top; }
+.pools .load { min-width: 118px; }
+.card .pools td.load { padding: var(--s3) var(--s5) var(--s3) 0; }
+.pools .load .bar { margin: var(--s3) 0; }
+@media (min-width: 761px) { .pools .about { white-space: nowrap; } }
+.parts .share { width: 24%; } .usage .share { width: 40%; }
+.card .kv { gap: var(--s3) var(--s5); }
+.id { margin-top: var(--s4); border-top: 1px solid var(--line); padding-top: var(--s3); }
+.id p { overflow-wrap: anywhere; }
+.main .id p { margin: var(--s3) 0; }
+@media (max-width: 900px) { .cards { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+
+/* The report: the same tables and bars, one below the other. */
+#report-body { max-width: 1200px; margin: 0 auto; }
+#report-body h1 { font-size: var(--fs-2xl); margin: var(--s2) 0 var(--s1); }
+#report-body header p { margin: 0 0 var(--s1); font-size: var(--fs-md); }
+#report-body header { margin-bottom: var(--s5); }
+#report-body .part { margin-top: var(--s6); }
+#report-body .part > .keep > h2 { font-size: var(--fs-xl); margin: 0 0 var(--s4); padding-bottom: var(--s3); border-bottom: 1px solid var(--line); }
+#report-body .block { margin-bottom: var(--s6); }
+#report-body .block > h3, #report-body .block > .keep > h3 { font-size: var(--fs-lg); margin: 0 0 var(--s2); }
+#report-body .block h3 .muted { font-weight: 400; }
+#report-body .block > p { margin: 0 0 var(--s2); }
+#report-body ul { margin: 0; padding-left: 18px; font-size: var(--fs-md); }
+#report-body li { margin-bottom: var(--s3); }
+.grid.still th { position: static; }
+.grid.still th:first-child { width: 34%; }
+.grid.look, .grid.details, .grid.changes { table-layout: fixed; }
+.grid.look th:nth-child(2) { width: 34%; }
+.grid.changes th:nth-child(4) { width: 26%; }
+.grid.dbs th:first-child { width: 24%; }
+.grid.still td:first-child { overflow-wrap: anywhere; }
+.grid.still tr, .grid.flat { cursor: default; }
+.grid.still tbody tr:hover { background: none; }
+.grid .load { min-width: 100px; }
+@media (max-width: 760px) { /* each table is as wide as it needs to be and scrolls in its box */
+  .grid.look, .grid.details, .grid.changes { table-layout: auto; }
+  .grid.still th:first-child { width: auto; }
+  .grid.still td:first-child { min-width: 150px; }
+}
+.change { width: 24%; }
+
+#print-head { display: none; }
+/* Printing is the PDF export: the table on white paper, without the controls. */
+/* The only text in the margins. A margin with a box of its own, even an empty one, does not get the browser's title,
+   address and date. */
+@page { size: A4 landscape; margin: 12mm; @top-right { content: ""; } @bottom-right { content: "bgm - kube-palamar"; font: 8pt system-ui, sans-serif; color: #59616e; } }
+@media print {
+  :root { color-scheme: light; --bg: #fff; --panel: #fff; --panel2: #fff; --warn-soft: #fff; --danger-soft: #fff; --line: #c9ced6; --line-soft: #c9ced6;
+    --text: #14171c; --muted: #59616e; --accent: #2f6fe0; --warn: #9a5b00; --warn-text: #14171c; --danger-text: #14171c; --ok-text: #1d7a2a; }
+  html, body { height: auto; padding: 0; font-size: 11px; }
+  body, .layout, .main { display: block; overflow: visible; padding: 0; }
+  #palamar-bar, .topbar, .export, .filters input, .filters .check, .btn, .id { display: none !important; }
+  #print-head { display: block; }
+  #print-head h1 { font-size: 18px; margin: 0; }
+  #print-head p { color: var(--muted); margin: 2px 0 12px; }
+  .tile .v { font-size: 17px; }
+  .tile, .grid tr { break-inside: avoid; }
+  .grid th { position: static; }
+  .grid th, .grid td { padding: 4px 6px; }
+  .grid tfoot { display: table-row-group; } /* once at the end, not on every page */
+  .grid.list { font-size: 11px; } .about { font-size: 10px; }
+  .grid.list th, .grid.list td { padding: 3px 6px; }
+  .grid.still { font-size: 11px; }
+  .grid.still th, .grid.still td { padding: 3px 6px; }
+  .scroll, .grid { max-width: 100%; }
+  #report-body { max-width: none; }
+  #report-body h1 { font-size: 22px; }
+  #report-body ul, #report-body header p { font-size: 11px; }
+  #report-body li { margin-bottom: 5px; }
+  #report-body .part { margin-top: 22px; }
+  #report-body .part > .keep > h2 { font-size: 16px; }
+  #report-body h2, #report-body h3 { break-after: avoid; }
+  .keep, .block:has(.look), .block:has(.changes) { break-inside: avoid; }
+  #report .head { display: none; }
+  .grid .load { min-width: 0; }
+  .cards { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0 12px; }
+  .card { font-size: 11px; break-inside: avoid; }
+  .card:has(.parts) { break-inside: auto; }
+  /* What fits on a page is not torn apart; longer ones still break. */
+  #report-body .card, .grid.look, .grid.changes, .grid.months, #report-body .grid.kinds { break-inside: avoid; }
+  .scroll { overflow: visible; }
+  .pools .about { white-space: normal; } .pools .load { min-width: 0; }
+  .chart span, .chart small { font-size: 10px; }
+  .tile { flex: 0 1 auto; min-width: 190px; }
+  .fold .icon { display: none; }
+  .note { border-color: var(--line); }
+}
+/* Firefox knows no margin boxes and writes its title, address and date into every margin it finds. So there the page
+   has no margin, the content brings its own on each sheet, and the text is a fixed element, which repeats. */
+@supports (-moz-appearance: none) {
+  @page { margin: 0; }
+  @media print {
+    .main { padding: 12mm; box-decoration-break: clone; }
+    /* A heading as tall as the first rows below it, so it moves on with them. */
+    #report-body .block > h3 { break-inside: avoid; }
+    #report-body .block > h3::after { content: ""; display: block; height: 100px; margin-bottom: -100px; }
+    body::after { content: "bgm - kube-palamar"; position: fixed; right: 12mm; bottom: 5mm; font-size: 8pt; color: #59616e; }
+  }
+}

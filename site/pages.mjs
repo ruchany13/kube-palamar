@@ -17,6 +17,7 @@ const PAGES = {
   hfm: { guide: "hfm" },
   kvm: { guide: "kvm" },
   pgp: { label: ["pgp: PG Provision (optional)", "pgp: PG Provision (isteğe bağlı)"], guide: "pgp" },
+  bgm: { guide: "bgm" },
   settings: { label: ["Settings file", "Ayar dosyası"], sections: [["Shared settings"], ["Ortak ayarlar"]] },
   mcp: { label: ["AI assistants (MCP)", "Yapay zekâ asistanı (MCP)"], guide: "mcp" },
   security: { sections: [["Security"], ["Güvenlik"]] },

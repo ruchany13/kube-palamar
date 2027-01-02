@@ -5,7 +5,7 @@
   const bar = document.createElement("nav");
   bar.id = "palamar-bar";
   const tools = h("span", { style: "display: contents" });
-  const settings = h("a", { class: "btn sm", href: "/#settings" }, icon("gear"), T("Shared settings"));
+  const settings = h("a", { class: "btn sm", href: "/#settings" }, icon("gear"), h("span", {}, T("Shared settings")));
   bar.append(h("a", { class: "home", href: "/" }, "palamar"), tools, h("span", { class: "sp" }), settings);
   const mark = () => settings.classList.toggle("cur", !here && location.hash === "#settings");
   window.addEventListener("hashchange", mark);

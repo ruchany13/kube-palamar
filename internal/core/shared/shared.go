@@ -233,7 +233,7 @@ func plainText(s string) bool {
 type Config struct {
 	Port  int      `yaml:"port,omitempty" json:"-"`
 	Hosts []string `yaml:"hosts,omitempty" json:"-"`
-	// Tools are the tools palamar shows (hfm, kvm, pgp); none listed means all of them.
+	// Tools are the tools palamar shows (hfm, kvm, pgp, bgm); none listed means all of them.
 	Tools    []string `yaml:"tools,omitempty" json:"tools"`
 	Products Products `yaml:"products,omitempty" json:"products"`
 	// Naming is how secret names are read and built; nil when the file has no such section. Get what it

@@ -80,6 +80,7 @@ details.vd { margin: var(--s3) 0; }
   .file { display: none; }
   .grid td.envs { min-width: 0; }
   .main.jobs { flex-direction: column; }
+  .rel-box { overflow-x: auto; }
   #view-updates .grid { display: block; overflow-x: auto; }
   .job-detail .grid { display: block; overflow-x: auto; }
 }

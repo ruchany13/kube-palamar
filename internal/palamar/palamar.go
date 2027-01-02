@@ -1,5 +1,5 @@
-// Package palamar runs hfm, kvm and pgp in one process on one port: each tool under its own path
-// (/hfm/, /kvm/, /pgp/), a portal page at /, a shared top bar, a Settings page for the shared
+// Package palamar runs hfm, kvm, pgp and bgm in one process on one port: each tool under its own path
+// (/hfm/, /kvm/, /pgp/, /bgm/), a portal page at /, a shared top bar, a Settings page for the shared
 // palamar.yaml, and a setup page that picks the tools to show on the first run. palamar always works on palamar.yaml:
 // setup creates it, or the first tool that is opened.
 package palamar
@@ -30,7 +30,7 @@ const APIHeader = "X-Palamar"
 // Tool is one tool palamar mounts. A new tool is one more entry in the list given to New: the portal, the
 // top bar, Alt+N, the setup page and the Settings page's tool list all come from that list.
 type Tool struct {
-	Name  string // path segment: hfm, kvm, pgp
+	Name  string // path segment: hfm, kvm, pgp, bgm
 	Title string
 	About string // one line for the portal and the setup page
 	Needs []Need // the command-line tools it runs, checked on the setup page

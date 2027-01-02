@@ -20,7 +20,7 @@ async function start(files = {}) {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "palamar-setup-"));
   fs.mkdirSync(path.join(home, "palamar"));
   for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(home, "palamar", name), text);
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(PALAMAR|HFM|KVM|PGP|OPS)_|^(KUBECONFIG|AZURE_CONFIG_DIR)$/.test(k)));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(PALAMAR|HFM|KVM|PGP|BGM|OPS)_|^(KUBECONFIG|AZURE_CONFIG_DIR)$/.test(k)));
   server = spawn(bin, ["serve", "--port", new URL(url).port], { cwd: home, stdio: "ignore",
     env: { ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: home, XDG_STATE_HOME: path.join(home, "state") } });
   await expect.poll(() => fetch(url).then((r) => r.ok, () => false)).toBe(true);
@@ -63,7 +63,7 @@ test("a tool that is opened first needs no setup", async ({ page }) => {
   await expect(page.locator("#palamar-bar .cur")).toContainText("hfm");
   expect(fs.readFileSync(settings(), "utf8")).toContain("kv-shop-prod-01");
   await page.goto(url);
-  await expect(page.locator("#cards a")).toHaveCount(2);
+  await expect(page.locator("#cards a")).toHaveCount(3);
 });
 
 test("setup says what it takes over", async ({ page }) => {
@@ -73,7 +73,7 @@ test("setup says what it takes over", async ({ page }) => {
   await page.getByRole("button", { name: "Türkçe" }).click();
   await expect(page.locator("#setup-found")).toHaveText("Önceki ayarlarınız kullanılıyor: 1 ürün: shop (test, prod)");
   await page.getByRole("button", { name: "Başla" }).click();
-  await expect(page.locator("#cards a")).toHaveCount(2);
+  await expect(page.locator("#cards a")).toHaveCount(3);
   expect(fs.readFileSync(settings(), "utf8")).toContain("kv-shop-prod-01");
 });
 

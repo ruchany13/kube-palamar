@@ -16,7 +16,7 @@ kurmanız gerekmiyor, kubeconfig'inizden ve azure cli ile erişebildiğiniz her 
 kullandığınız `helmfile`, `helm`, `kubectl` ve `az` komutları var, onları da sizin oturumunuzla çalıştırıyor. Yani sizin
 yetkiniz neye yetiyorsa palamar da onu yapabiliyor.
 
-Şu anda palamar'ın içinde 3 araç bulunuyor. İhtiyacınız olanı kullanıp diğerlerini kapatabilirsiniz, ama onlara da göz
+Şu anda palamar'ın içinde 4 araç bulunuyor. İhtiyacınız olanı kullanıp diğerlerini kapatabilirsiniz, ama onlara da göz
 atmanızı tavsiye ederim.
 
 **hfm (Helmfile Manager).** Helmfile'ınızın yerini gösteriyorsunuz, bütün ortamlardaki release'ler tek sayfaya
@@ -33,6 +33,11 @@ edebiliyor.
 PostgreSQL rolünü ve veritabanını doğru yetkilerle oluşturuyor, bağlantı cümlesini de hazırlıyor. Key Vault'u
 açarsanız bağlantı cümlelerini oraya yazıyor, açmazsanız sayfada bir kez gösteriyor.
 
+**bgm (Budget Manager).** Azure aboneliklerinizde ne olduğunu ve ne kadar tuttuğunu tek tek ya da birlikte gösteriyor.
+Her kaynak türü (AKS, PostgreSQL, PVC, Redis…) adedi ve son bir ila altı aydaki maliyetiyle tek satırda duruyor,
+tıklayınca arkasındaki kaynaklar açılıyor. Neye harcandığını ve neyin değiştiğini anlatan raporu PDF ya da Excel olarak
+alabiliyorsunuz. Yalnızca okuyor.
+
 Ruchan tarafından tasarlandı, Claude tarafından üretildi. \*Bu sayfa Ruchan tarafından yazıldı.
 
 ## Gereksinimler
@@ -45,6 +50,7 @@ olması gereken komutlarla yapar; yalnızca kullandığınız araçların komutl
 | **hfm** | `helmfile`, `helm`, `helm-diff` eklentisi, cluster'larınızı içeren bir kubeconfig | `kubectl`: cevap vermeyen cluster'ları zaman aşımını beklemeden atlar. `crds.yaml`'daki CRD'ler için gereklidir |
 | **kvm** | Azure CLI (`az`) ve `az login` | `kubectl`: ExternalSecret'ları bulur ve senkronlar |
 | **pgp** | PostgreSQL sunucularınıza (16 veya daha yenisi) ağ erişimi | Azure CLI ve `az login`: yalnızca Key Vault açıksa |
+| **bgm** | Azure CLI (`az`) ve `az login`; Reader ve Cost Management Reader rolleri | `kubectl`: etiketi olmayan diskin PVC adını bulur |
 
 ```powershell
 # Windows (PowerShell)
@@ -141,7 +147,7 @@ Bir yerde takılırsanız:
 
 Go 1.26 ya da daha yenisi varsa `go install github.com/ruchany13/kube-palamar/cmd/palamar@latest` da olur. Araçlardan
 birini palamar olmadan, tek başına çalıştırmak isterseniz nasıl derleneceği rehberinde yazıyor: [hfm](docs/hfm_TR.md),
-[kvm](docs/kvm_TR.md), [pgp](docs/pgp_TR.md).
+[kvm](docs/kvm_TR.md), [pgp](docs/pgp_TR.md), [bgm](docs/bgm_TR.md).
 
 ## İlk çalıştırma
 
@@ -166,7 +172,8 @@ düzeltip **Retry**'a basın, palamar'ı kapatıp açmanıza gerek yok.
 Şimdi bir aracı açabilirsiniz. Neye ihtiyacı varsa size kendisi soracak; hfm mesela helmfile'ınızın yerini bilmiyorsa
 onu sorar. Araçları sonradan açıp kapatmak için **Shared settings** sayfasındaki **Tools** bölümüne bakın.
 
-Her aracın ayrıntılı bir rehberi de var: [hfm](docs/hfm_TR.md), [kvm](docs/kvm_TR.md), [pgp](docs/pgp_TR.md).
+Her aracın ayrıntılı bir rehberi de var: [hfm](docs/hfm_TR.md), [kvm](docs/kvm_TR.md), [pgp](docs/pgp_TR.md),
+[bgm](docs/bgm_TR.md).
 
 ## Sürekli açık tutmak
 
@@ -181,7 +188,7 @@ palamar service install --open
 8760 dışında bir port için `--port` verin. macOS'ta `~/Library/LaunchAgents` altında bir launchd agent'ı,
 Linux'ta `~/.config/systemd/user` altında bir systemd kullanıcı servisi oluşturulur.
 
-- Servis, kurulum anındaki `PATH`, `KUBECONFIG` ve `PALAMAR_*`, `HFM_*`, `KVM_*`, `PGP_*` değişkenlerini
+- Servis, kurulum anındaki `PATH`, `KUBECONFIG` ve `PALAMAR_*`, `HFM_*`, `KVM_*`, `PGP_*`, `BGM_*` değişkenlerini
   hatırlar; çünkü launchd ve systemd programları neredeyse boş bir ortamla başlatır. İleride `helmfile`
   veya `az`'ı başka bir yere kurarsanız `palamar service install`'u yeniden çalıştırın.
 - `palamar service status` çalışıp çalışmadığını söyler, `palamar logs -F` logunu takip eder,
@@ -234,7 +241,7 @@ sakladığı yerdir. `prod: true` ikisinin de yazmadan önce onay istemesini sa�
 düzenlemeniz nadiren gerekir, çünkü her araç kendi bölümünü **Settings** altında düzenler: hfm helmfile'ı, kvm
 ürünleri, ortamlarını ve hangi vault'ların prod olduğunu, pgp de PostgreSQL sunucularını ve servis listesini.
 **Shared settings** sayfasında hepsine ait olanlar durur: dil, hangi araçların açık olduğu ve dosyanın yeri.
-`kube_context`'i kvm okur, dosyaya elle yazılır. Hepsi aynı dosyaya yazar, öncekini `palamar.yaml.bak` olarak saklar ve arada başka
+`kube_context`'i kvm ve bgm okur, dosyaya elle yazılır. Hepsi aynı dosyaya yazar, öncekini `palamar.yaml.bak` olarak saklar ve arada başka
 biri dosyayı değiştirdiyse kaydetmeyi reddeder. kvm ve pgp değişikliği hemen görür, hfm ise **Reload**
 ile.
 
@@ -286,7 +293,8 @@ Araçlar, aynı zamanda internette gezindiğiniz bir dizüstünde güvenle çal�
 - Ayarlarda secret değerleri değil, adlar ve adresler bulunur. kvm **Show value** ile bir değeri okur
   ve 30 saniye sonra gizler; pgp oluşturulan bağlantı cümlelerini yalnızca bellekte tutar. **Remember**
   seçilirse pgp admin parolasını işletim sistemi anahtarlığına veya şifreli bir dosyaya kaydeder;
-  [pgp rehberine](docs/pgp_TR.md#kayıtlı-admin-parolaları) bakın.
+  [pgp rehberine](docs/pgp_TR.md#kayıtlı-admin-parolaları) bakın. bgm kaynaklarınızın aylık maliyetini bu bilgisayarda
+  tutar; [bgm rehberine](docs/bgm_TR.md#ne-saklanır) bakın.
 - Araçlar sizin kimlik bilgilerinizle çalışır, yani sizin yapabildiğiniz her şeyi yapabilirler. Onlara
   terminalinize davrandığınız gibi davranın.
 
@@ -307,10 +315,10 @@ make demo                                  # http://127.0.0.1:8770
 go run ./cmd/palamar-demo --dir ./tmp-demo # demo dosyalarını kendi dizininizde tutup düzenleyin
 ```
 
-Demo, `internal/demo/data` içindeki uydurma helmfile, cluster ve Key Vault'larla çalışan hfm ve kvm'dir.
+Demo, `internal/demo/data` içindeki uydurma helmfile, cluster, Key Vault ve maliyetlerle çalışan hfm, kvm ve bgm'dir.
 `helmfile`, `helm`, `kubectl` veya `az` çalıştırmaz, bu yüzden gerçek bir cluster'a ya da vault'a erişemez.
 Diff, apply, sürüm güncelleme ve secret değişiklikleri çalışır, sunucu durunca unutulur. Gösterilecek
-durumları `cluster.yaml` (kurulu release'ler, chart sürümleri) ve `azure.yaml` (vault'lar, secret'lar)
+durumları `cluster.yaml` (kurulu release'ler, chart sürümleri), `azure.yaml` (vault'lar, secret'lar) ve `budget.yaml` (kaynaklar, maliyetler)
 belirler. `--dir` ile düzenlediğiniz dosyalar bir sonraki başlatmada okunur. `internal/demo/data` içine
 gerçek isim veya değer koymayın. pgp demoda yoktur.
 
