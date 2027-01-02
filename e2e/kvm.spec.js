@@ -304,6 +304,22 @@ test("apps and environments are a view that can be turned on", async ({ page }) 
   await chip(page, "shop-test").click();
   await expect(page.locator("th.scope")).toBeVisible();
 
+  // The last button has what is behind no other, also the names of a button that was hidden. No secret is counted twice.
+  const last = page.locator("#presets .chip").last();
+  const counts = async () => (await page.locator("#presets .chip .n").allTextContents()).map(Number);
+  const left = (await counts()).at(-1);
+  await last.click();
+  await expect(last).toContainText("Not in a filter");
+  await expect(rows(page)).toHaveCount(left);
+  expect((await counts()).slice(1).reduce((a, b) => a + b)).toBe(ALL);
+  await page.getByRole("button", { name: "Change the button mail" }).click();
+  await modal(page).getByRole("button", { name: "Hide this button" }).click();
+  await expect(last).toContainText(String(left + 5));
+  await expect(rows(page)).toHaveCount(left + 5);
+  await page.request.put("/kvm/api/filters", { headers: { "X-KVM": "1" }, data: { remove: "mail-*" } });
+  await openVault(page, "kv-demo-test-01");
+  await chip(page, "shop-test").click();
+
   // The form builds the name from its parts, for several environments; the full name is one click away.
   await page.locator("#btn-new").click();
   await modal(page).getByPlaceholder("DATABASE-URL").fill("Redis:Host");

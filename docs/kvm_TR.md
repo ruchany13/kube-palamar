@@ -136,6 +136,7 @@ adları şöyle okur:
 ```
 
 Uymayan adların sıradan filtre düğmeleri kalır. Her uygulama ve ortam için bir düğme ve servis için bir sütun gelir.
+**Filtre dışı**, başka hiçbir düğmenin göstermediği secret'ları listeler; gizlediğiniz bir düğmenin secret'ları da buradadır.
 **Yeni secret** adı parçalarından kurar ve onu birkaç ortamda aynı anda, her birinde ayrı değerle oluşturabilir. Geri
 okuyamayacağı bir adı kabul etmez. Başka adlar için formun üstünde **Ortam ve scope dışına ekle** vardır.
 

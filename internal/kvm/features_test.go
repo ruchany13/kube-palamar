@@ -31,8 +31,7 @@ func TestPlainKVM(t *testing.T) {
 	if !r.Prod {
 		t.Error("a vault nobody marked is production")
 	}
-	m, d := "^Mail-.*$", "^.*--.*$"
-	eq(t, r.Presets, []Preset{{Kind: "filter", ID: "*--*", Label: "Two", Regex: &d, Count: 2, Match: "*--*", Named: true}, {Kind: "filter", ID: "Mail-*", Label: "Mail", Regex: &m, Count: 5, Match: "Mail-*", Found: true, Named: true}}, "filters")
+	eq(t, r.Presets, []Preset{{Kind: "filter", ID: "*--*", Label: "Two", Names: []string{"platform--x--y", "shop-prod--api--A"}, Match: "*--*", Named: true}, {Kind: "filter", ID: "Mail-*", Label: "Mail", Names: []string{"Mail-Port", "mail-a", "mail-b", "mail-c", "mail-host"}, Match: "Mail-*", Found: true, Named: true}}, "filters")
 
 	var det map[string]any
 	c.req("GET", "/api/vaults/kv-x-test-01/secrets/shop-prod--api--A", nil, hd).json(t, &det)
@@ -168,7 +167,7 @@ func TestThePlatformGroupOfEarlierFiles(t *testing.T) {
 		return out
 	}
 	infra := []string{"platform Infra", "app shop-test"}
-	plain := []string{"app shop-test", "filter platform", "other Other names"}
+	plain := []string{"app shop-test", "filter platform"}
 	for what, x := range map[string]struct {
 		own, shared string
 		want        []string

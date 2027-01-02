@@ -283,7 +283,7 @@
   "If your cluster reads secrets from Key Vault (External Secrets Operator), kvm can find where a secret is used and sync it. It goes to a cluster only when you press the button.": "Cluster'larınız External Secrets Operator kullanıyorsa kvm, bir secret'ı hangi ExternalSecret'ların okuduğunu bulup hemen sync edebilir. Cluster'a yalnızca siz düğmeye basınca bağlanır.",
   "Show Find in cluster": "\"Cluster'da bul\" düğmesini göster",
   "Vaults, filters, apps and environments, Kubernetes": "Vault'lar, filtreler, uygulamalar ve ortamlar, Kubernetes",
-  "Other names": "Diğer adlar",
+  "Not in a filter": "Filtre dışı",
   "Apps and environments are turned off in kvm's settings. Turn them on there to use this.": "Uygulama ve ortam görünümü kapalı. Bunu kullanmak için kvm'nin ayarlarından açın.",
   "Kubernetes is turned off in kvm's settings.": "Kubernetes kvm'nin ayarlarında kapalı.",
   "vaults is required.": "vaults zorunludur.",

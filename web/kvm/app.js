@@ -47,7 +47,6 @@ const isProd = () => !!S.data?.prod;
 const layoutOf = (naming, app) => naming.apps?.[app] || naming.template;
 const hasScope = (naming, app) => layoutOf(naming, app).includes("{scope}");
 const presetKey = (p) => `${p.kind}:${p.id}`;
-const ofApp = (app, env) => (x) => x.kind === "app" && x.app === app && x.env === env;
 
 // ---- modal ----------------------------------------------------------------
 function modal(build) {
@@ -300,7 +299,7 @@ function renderPresets() {
     onclick: () => { S.preset = S.preset === id ? null : id; renderPresets(); render(); } }, label, h("span", { class: "n" }, count));
   $("#presets").replaceChildren(chip("all", T("All"), S.data?.secrets.length || 0),
     ...p.map((x) => {
-      const button = chip(presetKey(x), x.kind === "other" ? M(x.label) : x.label, x.count);
+      const button = chip(presetKey(x), x.kind === "other" ? M(x.label) : x.label, x.names.length);
       return x.match ? h("span", { class: "chip-box" }, button,
         h("button", { class: "chip-edit", title: T`Change the button ${x.label}`, "aria-label": T`Change the button ${x.label}`, onclick: () => editFilter(x) }, icon("pencil"))) : button;
     }));
@@ -352,11 +351,10 @@ function filtered() {
   // With apps and environments a vault starts from their buttons; otherwise everything is listed.
   if (!S.data || (S.state.naming && S.state.show_filters && !S.preset && !S.query.trim())) return null;
   const preset = S.data.presets.find((p) => presetKey(p) === S.preset);
-  const re = preset?.regex ? new RegExp(preset.regex, preset.kind === "filter" ? "i" : "") : null;
+  const names = preset && new Set(preset.names);
   const m = matcher();
   const rows = S.data.secrets.filter((s) => {
-    if (preset?.kind === "other" && s.eso.kind !== "other") return false;
-    if (re ? !re.test(s.name) : preset?.kind === "app" && !ofApp(preset.app, preset.env)(s.eso)) return false;
+    if (names && !names.has(s.name)) return false;
     if (S.status === "enabled" && !s.enabled) return false;
     if (S.status === "disabled" && s.enabled) return false;
     return m(s.name);
