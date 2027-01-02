@@ -15,7 +15,6 @@ import (
 
 type settingsState struct {
 	File         string        `json:"file"`
-	Exists       bool          `json:"exists"`
 	SHA          string        `json:"sha"`
 	Config       shared.Config `json:"config"`
 	LegacyPath   string        `json:"legacy_path"`
@@ -35,12 +34,12 @@ func (set Settings) state() (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, exists := set.Store.Get()
+	c, _ := set.Store.Get()
 	c = shared.Clone(c)
 	c.Port, c.Hosts = 0, nil
 	legacy := set.legacy()
 	_, lerr := os.Stat(legacy)
-	return settingsState{File: set.Store.File(), Exists: exists, SHA: sha, Config: c, LegacyPath: legacy, LegacyExists: lerr == nil, Version: cli.Version}, nil
+	return settingsState{File: set.Store.File(), SHA: sha, Config: c, LegacyPath: legacy, LegacyExists: lerr == nil, Version: cli.Version}, nil
 }
 
 // checkTools rejects tool names palamar does not have; known is palamar's tools in order.
@@ -70,10 +69,6 @@ func (set Settings) routes(mux *http.ServeMux, known []string) {
 		// hfm's own page asks for these, with its warnings; here they stay as the file has them.
 		cur, _ := set.Store.Get()
 		h := cur.Helmfile.Clone()
-		if !set.Store.Active() {
-			h = body.Config.Helmfile
-			h.ProdConfirmation = nil
-		}
 		body.Config.Helmfile.Environments, body.Config.Helmfile.ProdConfirmation, body.Config.Helmfile.TestEnvs = h.Environments, h.ProdConfirmation, h.TestEnvs
 		if err := set.Store.Save(body.Config, body.SHA); err != nil {
 			var inv *shared.Invalid
@@ -132,7 +127,6 @@ func Seed(kv shared.KVMView, pg shared.PGPView, helmfile shared.Helmfile) (share
 	}
 	c.ApplyKVM(c.KVM()) // keeps only the production vaults no environment names
 	c.Helmfile = helmfile
-	c.Helmfile.ProdConfirmation = nil // a new file starts with the confirmation on
 	if err := c.Validate(); err != nil {
 		return shared.Config{}, err
 	}

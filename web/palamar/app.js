@@ -1,8 +1,7 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const S = { health: [], set: null, found: null, tools: [], setup: null, pick: null };
-const SKIP = "palamar.setup.skipped";
+const S = { health: [], set: null, found: null, tools: [], setup: null, timer: 0 };
 
 async function api(path, method = "GET", body) {
   const headers = { "X-Palamar": "1" };
@@ -27,13 +26,20 @@ function drawCards() {
 }
 
 async function retry(name) {
-  try { S.health = await api(`/_palamar/api/tools/${name}/retry`, "POST", {}); drawCards(); setTimeout(pollHealth, 1500); }
+  try { S.health = await api(`/_palamar/api/tools/${name}/retry`, "POST", {}); pollHealth(); }
   catch (e) { toast(e.message, true); }
 }
 
 async function pollHealth() {
+  clearTimeout(S.timer);
   try { S.health = await api("/_palamar/api/health"); drawCards(); } catch { /* restarting */ }
-  setTimeout(pollHealth, S.health.some((t) => t.state === "loading") ? 2000 : 15000);
+  clearTimeout(S.timer);
+  S.timer = setTimeout(pollHealth, S.health.some((t) => t.state === "loading") ? 2000 : 15000);
+}
+/** Which tools are on has changed: the cards and the bar read it again. */
+function toolsChanged() {
+  window.dispatchEvent(new Event("palamar:tools"));
+  return pollHealth();
 }
 
 // ---- shared settings ---------------------------------------------------------------
@@ -51,7 +57,7 @@ async function save(config, done) {
   try {
     S.set = await api("/_palamar/api/settings", "PUT", { sha: S.set.sha, config });
     toast(done);
-    pollHealthOnce();
+    toolsChanged();
   } catch (e) { toast(e.message, true); }
   loadSettings();
 }
@@ -62,7 +68,7 @@ function toolCard(t) {
     if (!tools.length) { e.target.checked = true; toast(T("Keep at least one tool on."), true); return; }
     save({ ...S.set.config, tools }, e.target.checked ? T`${t.title} is on.` : T`${t.title} is off. Its settings stay.`);
   };
-  return toolBox(t, t.on, toggle, !S.set.exists);
+  return toolBox(t, toggle);
 }
 
 async function findEarlier() {
@@ -80,8 +86,6 @@ function importEarlier() {
 
 function fileBox() {
   const st = S.set;
-  if (!st.exists) return h("div", { class: "note" }, h("p", {}, T("There is no shared file yet, so each tool uses its own file. Setup creates it: "), h("code", {}, st.file)),
-    h("a", { class: "btn primary", href: "#setup" }, T("Set up →")));
   const lines = S.found && seedSummary(S.found);
   return [h("p", {}, h("code", {}, st.file)),
     h("p", { class: "muted small" }, T("The tools keep their settings here. Before each change the previous file is kept as palamar.yaml.bak.")),
@@ -105,29 +109,15 @@ function drawSettings() {
 }
 
 // ---- setup (first run) -----------------------------------------------------------------
-async function loadSetup() {
-  try { S.setup = await api("/_palamar/api/setup"); } catch (e) { fill($("setup-body"), h("p", { class: "note" }, e.message)); return; }
-  const st = S.setup;
-  if (!st.needed) { fill($("setup-body"), h("p", {}, T("palamar is set up: "), h("code", {}, st.file), T(". Change the tools on the "), h("a", { href: "#settings" }, T("Shared settings")), T(" page."))); return; }
-  const seeded = seedSummary(st.seed);
-  S.pick = {
-    tools: new Set(st.tools.filter((t) => t.on).map((t) => t.name)),
-    start: seeded.length ? "tools" : st.legacy ? "legacy" : "empty",
-    helmfile: (st.seed && st.seed.helmfile && st.seed.helmfile.file) || "",
-  };
-  drawSetup();
-}
-
-// What the tools' own files hold, one line each ([] when there is nothing).
+// What earlier settings hold, one line each ([] when there is nothing to name).
 function seedSummary(c) {
-  if (!c) return [];
   const out = [];
   const products = c.products || [];
   if (products.length) out.push(T`${products.length} product(s): ` + products.map((p) => `${p.name} (${(p.environments || []).map((e) => e.name).join(", ")})`).join("; "));
   const kv = c.keyvault || {}, marked = [...(kv.prod_vaults || []), ...(kv.non_prod_vaults || [])].length;
   if (marked) out.push(T`kvm: ${marked} vaults marked as test or production`);
-  if (c.helmfile && c.helmfile.file) out.push("Helmfile: " + c.helmfile.file);
-  if (c.pgp && c.pgp.product) out.push(T`pgp: product ${c.pgp.product}, Key Vault ${c.pgp.key_vault ? "on" : "off"}`);
+  if (c.helmfile?.file) out.push("Helmfile: " + c.helmfile.file);
+  if (c.pgp?.servers?.length) out.push(T`pgp: ${c.pgp.servers.length} PostgreSQL server(s)`);
   return out;
 }
 
@@ -140,75 +130,42 @@ function needLine(n) {
 }
 
 // A tool to turn on or off, with the commands it needs.
-const toolBox = (t, on, onchange, disabled = false) => h("label", { class: "card pick" + (on ? " on" : "") },
-  h("div", { class: "t" }, h("input", { type: "checkbox", checked: on, disabled, onchange }), icon(t.name), t.title),
+const toolBox = (t, onchange) => h("label", { class: "card pick" + (t.on ? " on" : "") },
+  h("div", { class: "t" }, h("input", { type: "checkbox", checked: t.on, onchange }), icon(t.name), t.title),
   h("div", { class: "d" }, M(t.about) || ""),
   t.for ? h("div", { class: "d small" }, M(t.for)) : null,
   t.needs.length ? h("ul", { class: "needs" }, t.needs.map(needLine)) : null);
 
 function drawSetup() {
-  const st = S.setup, p = S.pick;
-  const seeded = seedSummary(st.seed);
-  const pickTool = (t) => toolBox(t, p.tools.has(t.name), (e) => { p.tools[e.target.checked ? "add" : "delete"](t.name); drawSetup(); });
-  const missing = st.tools.filter((t) => p.tools.has(t.name)).flatMap((t) => t.needs.filter((n) => !n.path && !n.optional).map((n) => n.cmd));
-  const radio = (value, label, detail, disabled) => h("label", { class: "card choice" + (disabled ? " dis" : "") },
-    h("input", { type: "radio", name: "start", checked: p.start === value, disabled, onchange: () => { p.start = value; drawSetup(); } }),
-    h("div", {}, h("div", {}, label), detail ? h("div", { class: "muted small" }, detail) : null));
+  const st = S.setup, picked = st.tools.filter((t) => t.on);
+  const missing = picked.flatMap((t) => t.needs.filter((n) => !n.path && !n.optional).map((n) => n.cmd));
+  const lines = st.found ? seedSummary(st.found) : [];
   fill($("setup-body"),
     h("div", { class: "row" }, h("span", { class: "muted" }, T("Language")), window.languageSwitch()),
-    h("h2", {}, T("1. Tools")),
-    h("div", { class: "cards" }, st.tools.map(pickTool)),
-    missing.length ? h("div", { class: "note" }, T("Not found on PATH: "), [...new Set(missing)].join(", "),
-      T(". Install them before you use those tools; palamar runs them with your own logins.")) : null,
-    h("h2", {}, T("2. Start from")),
-    radio("tools", T("The tools' own files (kvm.yaml, pgp.yaml, hfm.yaml)"),
-      st.seed_error ? T("They could not be read: ") + M(st.seed_error) : seeded.length ? seeded.join(" · ") : T("Nothing found in them."),
-      !!st.seed_error || !seeded.length),
-    st.legacy ? radio("legacy", T("The earlier ops config"), st.legacy_path) : null,
-    radio("empty", T("Nothing"), T("You choose your vaults and environments in the tools.")),
-    p.tools.has("hfm") ? [h("h2", {}, "3. Helmfile"),
-      h("div", { class: "row" }, h("input", { class: "wide", value: p.helmfile, placeholder: "~/src/infra/helmfile.yaml.gotmpl",
-        oninput: (e) => { p.helmfile = e.target.value.trim(); } }),
-      h("span", { class: "muted small" }, T("the helmfile hfm opens; empty keeps what the start point says")))] : null,
-    h("p", { class: "muted small" }, T("This creates "), h("code", {}, st.file), T(". From then on hfm, kvm and pgp read it instead of their own files.")),
-    h("div", { class: "actions" },
-      h("button", { class: "btn primary", disabled: !p.tools.size, onclick: finishSetup }, T`Create ${st.file.split("/").pop()}`),
-      h("button", { class: "btn", title: T("Until then the tools use their own files; the portal offers setup again"),
-        onclick: () => { localStorage.setItem(SKIP, "1"); location.hash = ""; } }, T("Skip for now"))));
+    st.error ? [h("div", { class: "note err" }, M(st.error)), h("button", { class: "btn", onclick: route }, icon("sync"), T("Retry"))] : [
+      h("div", { class: "cards" }, st.tools.map((t) => toolBox(t, (e) => { t.on = e.target.checked; drawSetup(); }))),
+      missing.length ? h("div", { class: "note" }, T("Not found on PATH: "), [...new Set(missing)].join(", "),
+        T(". Install them before you use those tools; palamar runs them with your own logins.")) : null,
+      h("p", { class: "muted", id: "setup-found" }, !st.found ? T("You choose your vaults and environments in the tools.")
+        : lines.length ? T`Your earlier settings are used: ${lines.join(" · ")}` : T("Your earlier settings are used.")),
+      h("div", { class: "actions" }, h("button", { class: "btn primary", disabled: !picked.length, onclick: finishSetup }, T("Start")))]);
 }
 
 async function finishSetup() {
-  const p = S.pick;
   try {
-    S.setup = await api("/_palamar/api/setup", "POST", { tools: [...p.tools], start: p.start, helmfile: p.helmfile });
-    localStorage.removeItem(SKIP);
-    toast(T`Created ${S.setup.file}.`);
-    location.hash = "";
-    pollHealthOnce();
+    await api("/_palamar/api/setup", "POST", { tools: S.setup.tools.filter((t) => t.on).map((t) => t.name) });
+    toolsChanged();
   } catch (e) { toast(e.message, true); }
-}
-
-async function pollHealthOnce() {
-  window.dispatchEvent(new Event("palamar:tools"));
-  try { S.health = await api("/_palamar/api/health"); drawCards(); } catch { /* restarting */ }
-}
-
-async function checkSetup() {
-  try {
-    const st = await api("/_palamar/api/setup");
-    fill($("setup-note"), st.needed ? h("div", { class: "note" }, T("palamar is not set up yet, so every tool runs from its own file. "),
-      h("a", { href: "#setup" }, T("Set up →"))) : null);
-    if (st.needed && !localStorage.getItem(SKIP) && !location.hash) location.hash = "#setup";
-  } catch { /* ignore */ }
+  route();
 }
 
 // ---- routing -----------------------------------------------------------------
-function route() {
-  const page = location.hash === "#settings" ? "settings" : location.hash === "#setup" ? "setup" : "home";
+async function route() {
+  try { S.setup = await api("/_palamar/api/setup"); } catch (e) { toast(e.message, true); }
+  const page = S.setup?.needed ? "setup" : location.hash === "#settings" ? "settings" : "home"; // setup comes first
   for (const id of ["home", "settings", "setup"]) $(id).hidden = id !== page;
   if (page === "settings") loadSettings();
-  if (page === "setup") loadSetup();
-  if (page === "home") checkSetup();
+  if (page === "setup") drawSetup();
 }
 window.addEventListener("hashchange", route);
 route();

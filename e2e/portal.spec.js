@@ -52,17 +52,6 @@ test("the shared settings have only what every tool shares, and keep the rest", 
   expect(await file(page)).toEqual(before);
 });
 
-test("without a settings file the page leads to setup", async ({ page }) => {
-  await page.route("**/_palamar/api/settings", async (route) => {
-    const res = await route.fetch();
-    await route.fulfill({ response: res, json: { ...(await res.json()), exists: false } });
-  });
-  await page.goto("/#settings");
-  await expect(page.locator("#set-body").getByRole("checkbox").first()).toBeDisabled();
-  await page.getByRole("link", { name: "Set up →" }).click();
-  await expect(page).toHaveURL(/#setup$/);
-});
-
 test("earlier settings are shown before they replace anything", async ({ page }) => {
   await page.route("**/_palamar/api/settings", async (route) => {
     if (route.request().method() === "PUT") throw new Error("nothing may be saved here");

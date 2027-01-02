@@ -98,8 +98,8 @@ func TestDefaultModes(t *testing.T) {
 		}
 		src := NewSource(filepath.Join(dir, "kvm.yaml"), shared.NewStore(filepath.Join(dir, "palamar.yaml")))
 		eq(t, src.Get().NamingOn(), x.on, what)
-		if x.shared == "" {
-			v := src.OwnView()
+		if x.own != "" && x.shared == "" {
+			v, _ := src.OwnView()
 			if v.Features.UseNaming == nil || *v.Features.UseNaming != x.on {
 				t.Errorf("%s: a palamar.yaml made from it must say so", what)
 			}

@@ -6,7 +6,6 @@ body { overflow: auto; }
 .portal a:not(.card, .btn) { color: var(--accent); }
 .head { display: flex; align-items: center; gap: var(--s3); }
 .mt { margin-top: var(--s3); }
-input.wide { width: 520px; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: var(--s4); margin: var(--s5) 0; }
 .card .t { font-size: var(--fs-lg); font-weight: 600; display: flex; align-items: center; gap: var(--s3); }
 .card .d { color: var(--muted); margin-top: var(--s2); }
@@ -15,10 +14,7 @@ input.wide { width: 520px; }
 .card.pick { cursor: pointer; }
 .needs { list-style: none; padding: 0; margin: var(--s3) 0 0; font-size: var(--fs-sm); display: grid; gap: var(--s1); }
 .needs .ok { color: var(--ok-text); } .needs .bad { color: var(--danger); }
-.choice { display: flex; gap: var(--s3); margin: var(--s2) 0; cursor: pointer; }
-.choice.dis { opacity: .55; cursor: default; }
 .portal .actions { position: sticky; bottom: 0; justify-content: flex-start; background: var(--bg); padding: var(--s3) 0; }
 @media (max-width: 760px) {
   .portal { padding: var(--s5); }
-  input.wide { width: 100%; }
 }

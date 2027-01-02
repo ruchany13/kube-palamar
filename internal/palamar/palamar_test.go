@@ -46,9 +46,23 @@ type env struct {
 	gate  chan struct{}
 }
 
+// newEnv is palamar with a file that turns every tool on.
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	e := newPalamar(t, "{}\n")
+	waitFor(t, func() bool { return state(e.srv, "aaa") == "ready" && state(e.srv, "bbb") == "error" })
+	return e
+}
+
+// newPalamar has file as its palamar.yaml, "" for none. Seed says what the tools' own files hold.
+func newPalamar(t *testing.T, file string) *env {
+	t.Helper()
 	dir := t.TempDir()
+	if file != "" {
+		if err := os.WriteFile(filepath.Join(dir, "palamar.yaml"), []byte(file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	e := &env{store: shared.NewStore(filepath.Join(dir, "palamar.yaml")), tool: &fakeTool{}, dir: dir, gate: make(chan struct{})}
 	tools := []Tool{
 		{Name: "aaa", Title: "Fake A", Build: func(h []string) (http.Handler, error) { e.tool.hosts = h; return e.tool, nil },
@@ -69,7 +83,6 @@ func newEnv(t *testing.T) *env {
 			close(e.gate)
 		}
 	})
-	waitFor(t, func() bool { return state(e.srv, "aaa") == "ready" && state(e.srv, "bbb") == "error" })
 	return e
 }
 
@@ -197,7 +210,6 @@ func TestSecurity(t *testing.T) {
 
 type settingsResp struct {
 	File         string        `json:"file"`
-	Exists       bool          `json:"exists"`
 	SHA          string        `json:"sha"`
 	Config       shared.Config `json:"config"`
 	LegacyExists bool          `json:"legacy_exists"`
@@ -215,20 +227,17 @@ func decode[T any](t *testing.T, w *httptest.ResponseRecorder) T {
 	return v
 }
 
-func TestSettingsCreateAndEdit(t *testing.T) {
+func TestSettingsEdit(t *testing.T) {
 	e := newEnv(t)
 	st := decode[settingsResp](t, e.do("GET", "/_palamar/api/settings", "", api))
-	if st.Exists || st.SHA != "" || st.LegacyExists {
-		t.Fatalf("fresh: %+v", st)
+	seed, err := e.srv.set.Seed()
+	if err != nil || st.LegacyExists {
+		t.Fatalf("%+v %v", st, err)
 	}
-	seed := decode[struct{ Seed shared.Config }](t, e.do("GET", "/_palamar/api/setup", "", api)).Seed
-	if len(seed.Products) != 1 || seed.Helmfile.File != "~/infra/helmfile.yaml" {
-		t.Fatalf("seed: %+v", seed)
-	}
-	body, _ := json.Marshal(map[string]any{"sha": "", "config": seed})
+	body, _ := json.Marshal(map[string]any{"sha": st.SHA, "config": seed})
 	st = decode[settingsResp](t, e.do("PUT", "/_palamar/api/settings", string(body), api))
-	if !st.Exists || st.SHA == "" || !e.store.Active() {
-		t.Fatalf("created: %+v", st)
+	if len(st.Config.Products) != 1 || st.Config.Helmfile.File != "~/infra/helmfile.yaml" {
+		t.Fatalf("saved: %+v", st)
 	}
 	raw, _ := os.ReadFile(e.store.File())
 	if !strings.Contains(string(raw), "kv-shop-test-01") || !strings.HasPrefix(string(raw), "# palamar") {
@@ -326,7 +335,7 @@ func TestSettingsLegacyImport(t *testing.T) {
 	if len(got.Config.Products) != 1 || !got.Config.Products[0].Envs[0].Prod {
 		t.Fatalf("legacy: %+v", got.Config)
 	}
-	if e.store.Active() {
+	if c, _ := e.store.Get(); len(c.Products) != 0 {
 		t.Fatal("import must not write")
 	}
 }
@@ -339,12 +348,12 @@ func TestSeedFromToolFiles(t *testing.T) {
 			ProdVaults: []string{"kv-shop-prod-01"}},
 		shared.PGPView{PGP: shared.PGP{KeyVault: true, Servers: srv},
 			Products: shared.Products{{Name: "shop", PGP: services, Envs: shared.Envs{{Name: "test", Vault: "kv-shop-test-01", Postgres: "shop-test"}}}}},
-		shared.Helmfile{File: "~/infra/helmfile.yaml", Environments: map[string]shared.HelmfileEnv{"dev": {Test: true}}, ProdConfirmation: new(bool), TestEnvs: []string{"lab"}, Concurrency: 3})
+		shared.Helmfile{File: "~/infra/helmfile.yaml", Environments: map[string]shared.HelmfileEnv{"dev": {Test: true}}, TestEnvs: []string{"lab"}, Concurrency: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := c.Products[0]
-	if p.Name != "shop" || len(p.Envs) != 2 || p.Envs[0].Postgres != "shop-test" || !c.PGP.KeyVault || !c.Helmfile.Environments["dev"].Test || c.Helmfile.ProdConfirmation != nil || len(c.Helmfile.TestEnvs) != 1 || c.Helmfile.Concurrency != 3 || c.Helmfile.File == "" || p.PGP == nil {
+	if p.Name != "shop" || len(p.Envs) != 2 || p.Envs[0].Postgres != "shop-test" || !c.PGP.KeyVault || !c.Helmfile.Environments["dev"].Test || len(c.Helmfile.TestEnvs) != 1 || c.Helmfile.Concurrency != 3 || c.Helmfile.File == "" || p.PGP == nil {
 		t.Fatalf("seed: %+v", c)
 	}
 	if kv := c.KVM(); len(kv.ProdVaults) != 1 || !p.Envs[1].Prod || len(c.Keyvault.ProdVaults) != 0 {

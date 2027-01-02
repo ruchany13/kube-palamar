@@ -30,11 +30,17 @@ var candidates = []string{"helmfile.yaml.gotmpl", "helmfile.yaml", "helmfile.yml
 
 // LoadConfig reads hfm.yaml; a broken file is a warning and gives the defaults.
 func LoadConfig() Config {
-	var c Config
-	if _, err := config.Load("hfm", &c); err != nil {
+	c, err := ReadConfig()
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "warning:", err)
 	}
 	return c
+}
+
+// ReadConfig is LoadConfig that returns the error of a broken file.
+func ReadConfig() (c Config, err error) {
+	_, err = config.Load("hfm", &c)
+	return c, err
 }
 
 // Tool is hfm as the hfm binary and palamar run it.

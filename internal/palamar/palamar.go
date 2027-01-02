@@ -1,6 +1,7 @@
 // Package palamar runs hfm, kvm and pgp in one process on one port: each tool under its own path
 // (/hfm/, /kvm/, /pgp/), a portal page at /, a shared top bar, a Settings page for the shared
-// palamar.yaml, and a setup page that creates it on the first run and picks the tools to show.
+// palamar.yaml, and a setup page that picks the tools to show on the first run. palamar always works on palamar.yaml:
+// setup creates it, or the first tool that is opened.
 package palamar
 
 import (
@@ -103,7 +104,7 @@ func (m *mount) retry(hosts []string) bool {
 // Settings reads and writes the shared file for the Settings page.
 type Settings struct {
 	Store *shared.Store
-	// Seed builds a first palamar.yaml from the tools' own files (kvm.yaml, pgp.yaml, hfm.yaml).
+	// Seed is what the tools' own files (kvm.yaml, pgp.yaml, hfm.yaml) hold, for a first palamar.yaml.
 	Seed func() (shared.Config, error)
 	// Legacy is the earlier tools' settings file (shared.LegacyPath when nil).
 	Legacy func() string
@@ -112,23 +113,24 @@ type Settings struct {
 // Server is palamar's handler.
 type Server struct {
 	http.Handler
-	mounts []*mount
-	store  *shared.Store
-	hosts  []string
+	mounts   []*mount
+	set      Settings
+	hosts    []string
+	creating sync.Mutex
 }
 
 // New mounts the tools and starts building those palamar.yaml turns on (when it lists none, all but the optional
-// tools that are not in use);
-// hosts is palamar's Host allow-list. A tool turned on later is built when it is first asked for.
+// tools that are not in use); hosts is palamar's Host allow-list. Without the file, and for a tool turned on later,
+// that waits until it is first asked for.
 func New(tools []Tool, set Settings, hosts []string) *Server {
-	s := &Server{store: set.Store, hosts: hosts}
+	s := &Server{set: set, hosts: hosts}
 	mux := http.NewServeMux()
 	ui := web.Sub("palamar")
 	cfg := s.config()
 	for _, t := range tools {
 		m := &mount{Tool: t, state: "off", since: time.Now()}
 		s.mounts = append(s.mounts, m)
-		if m.on(cfg) {
+		if set.Store.Active() && m.on(cfg) {
 			m.start(hosts)
 		}
 		prefix := "/" + t.Name
@@ -139,7 +141,6 @@ func New(tools []Tool, set Settings, hosts []string) *Server {
 	mux.Handle("GET /_palamar/kit/", http.StripPrefix("/_palamar/kit/", server.Static(web.Sub("kit"))))
 	mux.Handle("GET /{$}", server.File(ui, "index.html"))
 	mux.Handle("GET /settings", http.RedirectHandler("/#settings", http.StatusFound))
-	mux.Handle("GET /setup", http.RedirectHandler("/#setup", http.StatusFound))
 	mux.Handle("GET /_palamar/api/health", server.Handler(500, func(*http.Request) (any, error) { return s.health(), nil }))
 	mux.Handle("GET /_palamar/api/tools", server.Handler(500, func(*http.Request) (any, error) { return s.toolList(), nil }))
 	mux.Handle("POST /_palamar/api/tools/{name}/retry", server.Handler(500, func(r *http.Request) (any, error) {
@@ -154,7 +155,7 @@ func New(tools []Tool, set Settings, hosts []string) *Server {
 		return nil, server.NotFound("No tool called %s.", r.PathValue("name"))
 	}))
 	set.routes(mux, s.names())
-	s.setupRoutes(mux, set)
+	s.setupRoutes(mux)
 	mux.Handle("/_palamar/api/", server.Handler(404, func(*http.Request) (any, error) { return nil, server.NotFound("Not found") }))
 	s.Handler = server.Secure(mux, server.Options{APIHeader: APIHeader, Hosts: hosts, APIPrefix: "/_palamar/api/"})
 	return s
@@ -162,10 +163,7 @@ func New(tools []Tool, set Settings, hosts []string) *Server {
 
 // config is the current palamar.yaml (empty when there is none).
 func (s *Server) config() shared.Config {
-	if s.store == nil {
-		return shared.Config{}
-	}
-	c, _ := s.store.Get()
+	c, _ := s.set.Store.Get()
 	return c
 }
 
@@ -201,9 +199,12 @@ type ToolHealth struct {
 	Error string `json:"error,omitempty"`
 }
 
-// health lists the tools that are turned on.
+// health lists the tools that are turned on; none before setup.
 func (s *Server) health() []ToolHealth {
 	out := []ToolHealth{}
+	if !s.set.Store.Active() {
+		return out
+	}
 	cfg := s.config()
 	for _, m := range s.mounts {
 		if !s.on(m, cfg) {
@@ -281,6 +282,14 @@ const barTags = `<link rel="stylesheet" href="/_palamar/static/bar.css"><script 
 
 func (s *Server) serveTool(m *mount) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := s.create(nil); err != nil {
+			if !strings.HasPrefix(r.URL.Path, "/api/") {
+				http.Redirect(w, r, "/", http.StatusFound) // the setup page says why
+				return
+			}
+			s.notReady(w, r, m, "error", err.Error())
+			return
+		}
 		if !s.on(m, s.config()) {
 			s.notReady(w, r, m, "off", "")
 			return
