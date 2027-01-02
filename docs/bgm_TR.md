@@ -85,11 +85,11 @@ tıklayınca tek tek açılırlar, en son silinen en üsttedir. Yanlarında şun
 Bir türe tıklayınca kaynakları açılır. Her adın altında ne olduğu yazar: PVC'de namespace, cluster ve boyut,
 PostgreSQL'de sürüm ve boyut. Küçük sütunlar aylarını gösterir, sonuncusu bitmemiş aydır; tutarlar için fareyi
 üzerinde tutun. Sarı etiket bakılması gereken bir durumdur. Örneğin **Unattached** diski hiçbir node kullanmıyordur
-ama ücreti işler. Gri etiket kaynağın silindiğini gösterir. Küçük ekranda listelerde küçük sütunlar, değişim, pay ve
-ortalama görünmez.
+ama ücreti işler. Gri etiket kaynağın silindiğini gösterir. Küçük ekranda listelerde küçük sütunlar, pay ve
+ortalama görünmez; telefonda değişim de görünmez.
 
-Bir kaynağa tıklayınca kendi sayfası açılır: her ayın maliyeti, özellikleri ve cluster ise türlerine göre
-parçaları. Parçaları tek tek görmek için türüne tıklayın. Geri dönmek için **Esc**, üstteki düğme ya da tarayıcının
+Bir kaynağa tıklayınca kendi sayfası açılır: her ayın maliyeti, özellikleri ve cluster ise maliyetinin
+türlerine göre nelerden oluştuğu. Parçaları tek tek görmek için türüne tıklayın. Geri dönmek için **Esc**, üstteki düğme ya da tarayıcının
 geri düğmesi kullanılır.
 
 Cluster sayfasında **node pool**'lar görünür: şu anki node sayısı ve autoscaler sınırları, son 30 günde node sayısının

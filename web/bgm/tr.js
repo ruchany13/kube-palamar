@@ -85,7 +85,7 @@
   "Nodes per day. {0}": "Günlük node sayısı. {0}",
   "with the disks of their nodes": "node'ların diskleriyle birlikte",
   "Cluster fee": "Cluster ücreti",
-  "What it is made of": "Nelerden oluşuyor",
+  "What the cost of the cluster is made of": "Cluster'ın maliyeti nelerden oluşuyor",
   "Part": "Bölüm",
   "Share, {0}": "Pay, {0}",
   "Disks of PVCs are not here. They are under ": "PVC diskleri burada değil. Onları şurada bulursunuz: ",

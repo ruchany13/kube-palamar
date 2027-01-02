@@ -81,10 +81,10 @@ Click a kind for its resources. Under each name is what it is: the namespace, cl
 and size of a PostgreSQL server. The small columns show its months, the last one being the month so far; hold the
 mouse over them for the amounts. A yellow label is a state to look at, such as **Unattached**: no node uses the disk,
 and it is charged all the same. A grey one says that the resource was deleted. On a small screen the lists leave out the
-small columns, the trend, the share and the average.
+small columns, the share and the average, and on a phone also without the trend.
 
-Click a resource for its own page: the cost of each month, its properties, and for a cluster what it is made of, by
-kind. Click a kind of part to see each one. **Esc**, the button on top and the browser's back button lead back.
+Click a resource for its own page: the cost of each month, its properties, and for a cluster what its cost is
+made of, by kind. Click a kind of part to see each one. **Esc**, the button on top and the browser's back button lead back.
 
 A cluster shows its **node pools**: how many nodes each has now and the limits of its autoscaler, how the number of
 nodes went up and down in the last 30 days, their CPU and memory, and the cost of the pool with the disks of its nodes.

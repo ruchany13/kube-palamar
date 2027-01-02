@@ -563,7 +563,7 @@ function partsCard(i) {
       share(g.cost), ...partAmounts(g.cost)),
     ...(on ? g.parts.map((p) => h("tr", { class: "child flat" }, h("td", {}, p.name, p.listed ? "" : goneBadge(p)), h("td", { class: "opt" }), ...partAmounts(p.cost))) : [])];
   });
-  return card(T("What it is made of"),
+  return card(T("What the cost of the cluster is made of"),
     h("div", { class: "scroll" }, h("table", { class: "grid parts" }, h("thead", {}, h("tr", {}, h("th", {}, T("Part")), h("th", { class: "opt" }, T`Share, ${periodName().toLocaleLowerCase(LOCALE)}`), ...partHeads())), h("tbody", {}, body))),
     h("p", { class: "muted" }, T("Disks of PVCs are not here. They are under "), h("a", { class: "link", href: kindHash("pvc") }, "PVC (disk)"), "."));
 }
