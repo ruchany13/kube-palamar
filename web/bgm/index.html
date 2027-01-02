@@ -19,6 +19,7 @@
     </div>
     <div class="spacer"></div>
     <span id="status" class="muted" role="status"></span>
+    <button id="to-advice" class="btn" title="What could be done to pay less, how much it would save, and what to check first">Recommendations</button>
     <button id="to-report" class="btn primary" title="What was spent, on what and what changed, for the chosen period and subscriptions">Report</button>
     <button id="refresh" class="btn" data-icon="sync" title="Read the resources and the months that can still change again">Refresh</button>
   </header>
@@ -37,6 +38,13 @@
           </div>
         </div>
         <div id="report-body"></div>
+      </div>
+      <div id="advice" hidden>
+        <div class="head">
+          <button id="advice-back" class="btn" data-icon="arrow-left">Resources</button>
+          <h2>Recommendations</h2>
+        </div>
+        <div id="advice-body"></div>
       </div>
       <div id="page">
         <div id="print-head"></div>

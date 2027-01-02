@@ -1,6 +1,6 @@
 "use strict";
 
-const S = { all: [], subs: [], months: Number(localStorage.getItem("bgm-months")) || 6, data: null, timer: 0, usage: {}, exporting: false, gone: false, free: false, open: new Set(), scroll: {}, print: false, report: null };
+const S = { all: [], subs: [], months: Number(localStorage.getItem("bgm-months")) || 6, data: null, timer: 0, usage: {}, exporting: false, gone: false, free: false, open: new Set(), scroll: {}, print: false, report: null, advice: null, hidden: new Set((localStorage.getItem("bgm-hidden") || "").split(",").filter(Boolean)), cards: new Set() };
 
 // ---- helpers --------------------------------------------------------------
 const $ = (sel) => document.querySelector(sel);
@@ -98,7 +98,7 @@ function pick(ids) {
 }
 
 function select(ids) {
-  S.subs = ids; S.data = null; S.report = null; S.gone = false; S.open.clear(); S.scroll = {};
+  S.subs = ids; S.data = null; S.report = null; S.advice = null; S.gone = false; S.open.clear(); S.scroll = {};
   if (ids.length) localStorage.setItem("bgm-subs", ids.join(","));
   renderPicker();
   load(false);
@@ -108,7 +108,7 @@ async function load(refresh) {
   clearTimeout(S.timer);
   const subs = S.subs.join(",");
   if (!subs) { render(); return; }
-  if (refresh) { S.usage = {}; S.report = null; }
+  if (refresh) { S.usage = {}; S.report = null; S.advice = null; }
   $("#status").textContent = T("Reading Azure…");
   try {
     const data = await api(`api/inventory?subscription=${subs}${refresh ? "&refresh=true" : ""}`);
@@ -124,12 +124,13 @@ async function load(refresh) {
 }
 
 // ---- drawing --------------------------------------------------------------
-// The address says what is open: nothing, #kind=… (a list), #kind=…&id=… (one resource) or #report.
+// The address says what is open: nothing, #kind=… (a list), #kind=…&id=… (one resource), #report or #advice.
 function route(hash = location.hash) {
   const m = hash.match(/^#kind=([^&]+)(?:&id=(.+))?$/) || [];
   try { return { kind: decodeURIComponent(m[1] || ""), id: decodeURIComponent(m[2] || "") }; } catch { return { kind: "", id: "" }; }
 }
 const onReport = () => location.hash === "#report";
+const onAdvice = () => location.hash === "#advice";
 const kindHash = (key) => "#kind=" + encodeURIComponent(key);
 const itemHash = (i) => `${kindHash(i.kind)}&id=${encodeURIComponent(i.id)}`;
 
@@ -140,6 +141,7 @@ function render() {
     b.classList.toggle("active", on);
     b.setAttribute("aria-pressed", on);
   }
+  $("#range").hidden = onAdvice(); // it is about the last month, whatever the period
   const listed = !!d && (d.kinds.length > 0 || (!d.loading && !d.error));
   $("#view").hidden = !listed;
   $("#placeholder").hidden = listed || !!d?.error;
@@ -147,8 +149,10 @@ function render() {
   if (!d) { $("#notes").replaceChildren(); return; }
   renderStatus();
   if (!listed) return;
-  $("#page").hidden = onReport();
+  $("#page").hidden = onReport() || onAdvice();
   $("#report").hidden = !onReport();
+  $("#advice").hidden = !onAdvice();
+  if (onAdvice()) { renderAdvice(); return; }
   if (onReport()) { renderReport(); return; }
   const at = route();
   const kind = d.kinds.find((k) => k.key === at.kind);
@@ -715,6 +719,93 @@ function changeTable(title, list, before, after, known) {
     })))));
 }
 
+// ---- recommendations ------------------------------------------------------------------
+// What could be done to pay less. The server works it out; the page sends the ones that were hidden, so that the total
+// and the other recommendations are right without them.
+const CONFIDENCE = {
+  high: { name: T("sure"), cls: "ok", tile: T("Sure"), why: T("paid for, and nothing uses it") },
+  medium: { name: T("likely"), cls: "k2", tile: T("Likely"), why: T("from 30 days of usage and list prices") },
+  low: { name: T("to ask"), cls: "warn", tile: T("To ask"), why: T("only someone who knows it can tell") },
+  info: { name: T("to know"), cls: "", why: T("no saving is claimed") },
+};
+const adviceKey = () => `${S.subs.join(",")}/${[...S.hidden].join(",")}`;
+
+function loadAdvice() {
+  const key = adviceKey(), before = S.advice?.data; // stays while the total is worked out again
+  S.advice = { key, data: before };
+  api(`api/advice?subscription=${S.subs.join(",")}&skip=${[...S.hidden].join(",")}`)
+    .then((data) => ({ key, data }), (e) => ({ key, error: e.message }))
+    .then((a) => {
+      if (S.advice?.key !== key) return;
+      S.advice = a;
+      if (S.data && onAdvice()) render();
+    });
+}
+
+/** "Not for us" is kept in this browser, and only there. */
+function hide(r, on) {
+  if (on) S.hidden.add(r.id); else S.hidden.delete(r.id);
+  localStorage.setItem("bgm-hidden", [...S.hidden].join(","));
+  render();
+}
+
+function renderAdvice() {
+  if (!S.data.loading && S.advice?.key !== adviceKey()) loadAdvice();
+  const a = !S.data.loading && S.advice?.data, box = $("#advice-body");
+  if (!a) {
+    box.replaceChildren(S.advice?.error && !S.data.loading ? h("div", { class: "note err" }, S.advice.error)
+      : h("p", { class: "placeholder" }, S.data.loading ? T("The costs are still being read. The recommendations follow when they are complete.") : T("Reading usage and prices…")));
+    return;
+  }
+  const shown = a.items.filter((r) => !r.hidden), gone = a.items.filter((r) => r.hidden);
+  const todo = shown.filter((r) => r.confidence !== "info"), info = shown.filter((r) => r.confidence === "info");
+  const tile = (t, v, s) => h("div", { class: "tile" }, h("div", { class: "t" }, t), h("div", { class: "v" }, v), h("div", { class: "s" }, s));
+  const cards = (list) => list.map((r) => adviceCard(r, a));
+  const on = S.cards.has("hidden");
+  const known = new Set(several() ? S.data.subscriptions.filter((x) => x.problem).map((x) => `${x.name}: ${M(x.problem)}`) : []); // said on top of every page
+  fill(box,
+    h("div", { class: "tiles" }, tile(T("Possible saving per month"), todo.some((r) => r.counted) || !todo.length ? money(a.total) : "—", T("all that can be done together")),
+      ["high", "medium", "low"].filter((c) => a.by_confidence[c]).map((c) => tile(CONFIDENCE[c].tile, money(a.by_confidence[c]), CONFIDENCE[c].why))),
+    h("p", { class: "muted" }, T("Nothing is changed from here. Amounts that are not on the bill are list prices, without a discount your contract may have.")),
+    a.gaps.filter((x) => !known.has(x)).map((x) => h("div", { class: "note" }, x)),
+    todo.length ? cards(todo) : h("p", { class: "placeholder" }, a.gaps.length ? T("Nothing was found in what could be read.") : T("Nothing was found that would cost less.")),
+    info.length > 0 && [h("h2", {}, T("Good to know")), cards(info)],
+    gone.length > 0 && [h("h2", {}, foldButton(on, T`Not for us (${gone.length})`, { id: "hidden", onclick: () => { if (on) S.cards.delete("hidden"); else S.cards.add("hidden"); render(); } })),
+      h("p", { class: "muted" }, T("Hidden in this browser and not in the total.")), on && cards(gone)],
+    a.notes.length > 0 && [h("h2", {}, T("Left out")), h("ul", { class: "muted" }, a.notes.map((x) => h("li", {}, x)))]);
+}
+
+/** The page of a resource, or the list it is in when it has none of its own. */
+const resourceHash = (x) => (S.data.items.some((i) => i.kind === x.kind && i.id === x.id) ? itemHash(x) : kindHash(x.kind));
+
+function adviceCard(r, a) {
+  const c = CONFIDENCE[r.confidence], other = r.instead_of && a.items.find((x) => x.id === r.instead_of);
+  const names = r.resources.slice(0, 3).map((x) => x.name).join(", ") + (r.resources.length > 3 ? "…" : "");
+  const about = [several() && [...new Set(r.resources.map((x) => x.subscription))].join(", "), r.resources.length > 1 && names, r.amount === null ? r.unknown : ""].filter(Boolean).join(" · ");
+  const list = (title, items) => items.length > 0 && [h("h3", {}, title), h("ul", {}, items.map((x) => h("li", {}, x)))];
+  const sumNote = r.amount === null ? "" : r.counted || r.hidden ? T("per month") : T("not in the total");
+  return h("details", { class: "card advice", id: r.id, open: S.print || S.cards.has(r.id), ontoggle: (e) => { if (S.print) return; if (e.target.open) S.cards.add(r.id); else S.cards.delete(r.id); } },
+    h("summary", {}, icon("chevron-right"), h("div", {}, h("b", {}, r.title), about && h("div", { class: "about" }, about)),
+      h("span", { class: `badge ${c.cls}`, title: c.why }, c.name),
+      r.confidence === "info" ? "" : h("div", { class: r.counted ? "sum" : "sum muted" }, r.amount === null ? "—" : money(r.amount), h("small", {}, sumNote))),
+    h("div", { class: "what" },
+      h("p", {}, r.reason),
+      other && h("p", {}, T`Do this or “${other.title}”, not both: they save the same money, so only the other one is in the total.`),
+      r.change && [h("h3", {}, T("What changed")), h("p", {}, [r.change.text, ...r.change.causes].join(" "))],
+      r.evidence.length > 0 && [h("h3", {}, T("Measurements")), h("dl", { class: "kv" }, r.evidence.flatMap((d) => [h("dt", {}, d.name), h("dd", {}, d.value)]))],
+      r.options?.length > 0 && [h("h3", {}, T("Term")), h("div", { class: "scroll" }, h("table", { class: "grid still terms" },
+        h("thead", {}, h("tr", {}, h("th", {}, ""), r.options.map((o) => h("th", { class: "n" }, o.years === 1 ? T("1 year") : T`${o.years} years`)))),
+        h("tbody", {}, h("tr", {}, h("td", {}, T("Price per month")), r.options.map((o) => h("td", { class: "n" }, money(o.cost)))),
+          h("tr", {}, h("td", {}, T("Saving per month")), r.options.map((o) => h("td", { class: "n" }, money(o.amount)))))))],
+      list(T("Calculation"), r.calculation),
+      list(T("Check first"), r.check),
+      r.resources.length > 0 && [h("h3", {}, T("Resources")), h("div", { class: "scroll" }, h("table", { class: "grid still" },
+        h("tbody", {}, r.resources.map((x) => h("tr", {}, h("td", {}, h("a", { class: "link", href: resourceHash(x) }, x.name), h("div", { class: "about" }, [several() && x.subscription, x.detail].filter(Boolean).join(" · "))),
+          h("td", { class: "n" }, x.cost === null ? "—" : money(x.cost), h("div", { class: "about" }, T`in ${monthName({ key: a.month })}`)))))))],
+      h("div", { class: "foot" }, r.hidden ? h("button", { class: "btn sm", onclick: () => hide(r, false) }, T("Show again"))
+        : h("button", { class: "btn sm", title: T("Hides it in this browser and takes it out of the total. You can show it again below."), onclick: () => hide(r, true) }, T("Not for us")))));
+}
+
 // ---- files --------------------------------------------------------------------------
 const fileName = () => {
   const now = new Date(), two = (n) => String(n).padStart(2, "0");
@@ -728,7 +819,7 @@ async function exportExcel() {
   S.exporting = true;
   $("#excel").disabled = true;
   try {
-    const r = await fetch(`api/export.xlsx?subscription=${S.subs.join(",")}&months=${S.months}`, { headers: { "X-BGM": "1" } });
+    const r = await fetch(`api/export.xlsx?subscription=${S.subs.join(",")}&months=${S.months}&skip=${[...S.hidden].join(",")}`, { headers: { "X-BGM": "1" } });
     if (!r.ok) throw new Error((await r.json().catch(() => null))?.detail || `HTTP ${r.status}`);
     const url = URL.createObjectURL(await r.blob());
     h("a", { href: url, download: file }).click();
@@ -749,6 +840,7 @@ window.addEventListener("beforeprint", () => {
   title = document.title;
   document.title = fileName();
   if (onReport()) return;
+  if (onAdvice()) { S.print = true; render(); return; }
   const filters = [$("#search").value.trim() && T`matching “${$("#search").value.trim()}”`, hidesFree() && T("without free ones")].filter(Boolean);
   $("#print-head").replaceChildren(h("h1", {}, subsName()),
     h("p", {}, [$("#status").textContent, filters.length && !route().id ? T`Shown: ${filters.join(", ")}` : ""].filter(Boolean).join(" · ")));
@@ -765,6 +857,8 @@ window.addEventListener("afterprint", () => {
 $("#subs").addEventListener("toggle", () => { if ($("#subs").open) renderPicker(); });
 document.addEventListener("click", (e) => { if (!e.target.closest("#subs")) $("#subs").open = false; });
 $("#to-report").addEventListener("click", () => { location.hash = "report"; });
+$("#to-advice").addEventListener("click", () => { location.hash = "advice"; });
+$("#advice-back").addEventListener("click", () => { location.hash = ""; });
 $("#report-back").addEventListener("click", () => { location.hash = ""; });
 $("#refresh").addEventListener("click", () => load(true));
 $("#excel").addEventListener("click", exportExcel);
@@ -781,13 +875,14 @@ const up = () => { const at = route(); location.hash = at.id ? kindHash(at.kind)
 $("#back").addEventListener("click", up);
 window.addEventListener("hashchange", (e) => {
   const main = $(".main"), from = route(new URL(e.oldURL).hash), to = route();
-  S.scroll[from.kind + "\n" + from.id] = main.scrollTop;
+  const place = (at, hash) => (at.kind ? at.kind + "\n" + at.id : hash);
+  S.scroll[place(from, new URL(e.oldURL).hash)] = main.scrollTop;
   if (from.kind !== to.kind) { S.gone = false; $("#search").value = ""; }
   if (from.id !== to.id) S.open.clear();
   if (S.data) render();
   // Back in a list: the place it was left at. A page further in starts at its top.
   const back = !to.kind || (from.id && !to.id);
-  main.scrollTop = back ? S.scroll[to.kind + "\n" + to.id] || 0 : 0;
+  main.scrollTop = back ? S.scroll[place(to, location.hash)] || 0 : 0;
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("#subs").open) { $("#subs").open = false; $("#subs summary").focus(); return; }
   if (e.key === "Escape" && route().id && !e.target.closest?.("input, select")) up(); });

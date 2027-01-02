@@ -312,3 +312,85 @@ test("nothing sticks out of a small screen", async ({ page }) => {
   await expect(page.locator("#report-body")).toContainText("Azure cost report", { timeout: 15_000 });
   await fits();
 });
+
+const card = (page, title) => page.locator(".advice.card").filter({ has: page.locator("summary", { hasText: title }) });
+async function advice(page) {
+  await together(page);
+  await page.getByRole("button", { name: "Recommendations" }).click();
+  await expect(card(page, "Move aks-demo-data / jobs")).toBeVisible({ timeout: 15_000 });
+}
+
+test("the recommendations say how much, why and what to check first", async ({ page }) => {
+  await advice(page);
+  const all = page.locator("#advice-body");
+  await expect(page.locator("#range")).toBeHidden();
+  await expect(all.locator(".tile").first()).toContainText("€2,156");
+  // The dearest first, and what has no amount apart from them.
+  const sums = (await all.locator(".advice .sum").allTextContents()).map((x) => Number(x.replace(/[^\d.]/g, "")));
+  expect(sums).toEqual([...sums].sort((a, b) => b - a));
+  await expect(card(page, "log-demo costs more and more").locator(".sum")).toHaveCount(0);
+
+  const move = card(page, "Move aks-demo-data / jobs");
+  await expect(move).not.toHaveAttribute("open", "");
+  await move.locator("summary").click();
+  await expect(move).toContainText("2 reserved machines of D4as v5 are paid for and not used");
+  await expect(move).toContainText("2 × €0.21 per hour × 730 hours = €306");
+  await expect(move).toContainText("add a pool of the new size");
+  // The same pool with smaller machines saves the same money, so it is not in the total.
+  const smaller = card(page, "Standard_D2as_v6 instead of Standard_D4as_v6");
+  await expect(smaller.locator(".sum")).toContainText("not in the total");
+  await smaller.locator("summary").click();
+  await expect(smaller).toContainText("Do this or “Move aks-demo-data / jobs");
+  // Both terms of a reservation are one recommendation.
+  const reserve = card(page, "Reserve 2 × Standard_D8ds_v5");
+  await reserve.locator("summary").click();
+  await expect(reserve.locator(".terms th")).toHaveText(["", "1 year", "3 years"]);
+
+  // On paper every card is open, and the buttons are gone.
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await page.emulateMedia({ media: "print" });
+  await expect(all.locator(".advice.card:not([open])")).toHaveCount(0);
+  await expect(page.locator("#advice-back")).toBeHidden();
+  await page.emulateMedia({ media: null });
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await expect(card(page, "ip-forgotten")).not.toHaveAttribute("open", "");
+
+  // To the resource and back: the card is still open.
+  await move.getByRole("link", { name: "aks-demo-data / jobs" }).click();
+  await expect(page.locator("#page-title")).toHaveText("aks-demo-data");
+  await page.goBack();
+  await expect(move).toHaveAttribute("open", "");
+  await page.getByRole("button", { name: "Resources", exact: true }).click();
+  await expect(page.locator("#title")).toBeVisible();
+  await expect(page.locator("#range")).toBeVisible();
+});
+
+test("a recommendation can be hidden and shown again", async ({ page }) => {
+  await advice(page);
+  const total = page.locator("#advice-body .tile").first(), ip = card(page, "ip-forgotten");
+  await ip.locator("summary").click();
+  await ip.getByRole("button", { name: "Not for us" }).click();
+  await expect(total).toContainText("€2,153");
+  await expect(ip).toHaveCount(0);
+  await page.reload(); // this browser remembers it
+  const hidden = page.getByRole("button", { name: "Not for us (1)" });
+  await expect(hidden).toBeVisible({ timeout: 15_000 });
+  await expect(total).toContainText("€2,153");
+  await hidden.click();
+  await ip.locator("summary").click();
+  await ip.getByRole("button", { name: "Show again" }).click();
+  await expect(total).toContainText("€2,156");
+  await expect(hidden).toHaveCount(0);
+});
+
+test("the recommendations fit a phone, and are in Turkish too", async ({ page, context, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  await advice(page);
+  for (const summary of await page.locator(".advice.card > summary").all()) await summary.click();
+  expect(await page.locator(".main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await context.addCookies([{ name: "palamar_lang", value: "tr", url: baseURL }]);
+  await page.reload();
+  await expect(card(page, "aks-demo-data / jobs pool'unu")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("#advice-body")).toContainText("Aylık olası tasarruf");
+  await context.clearCookies();
+});
