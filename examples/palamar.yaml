@@ -6,7 +6,7 @@
 
 # The tools palamar shows (the setup page writes this); leave it out to show all of them
 # (pgp only when it has settings).
-tools: [hfm, kvm, pgp, bgm]
+tools: [hfm, kvm, pgp]
 
 # palamar's port (default 8760, or $PALAMAR_PORT) and extra host names ($PALAMAR_HOSTS).
 # port: 8760
