@@ -230,8 +230,10 @@ const matches = (...texts) => {
   const q = $("#search").value.trim().toLowerCase();
   return !q || texts.some((t) => (t || "").toLowerCase().includes(q));
 };
-// "Only with a cost" looks at the months on the page, the current one included.
-const paid = (cost) => !$("#paid").checked || [...cols().range, cols().cur].some((i) => Math.abs(cost[i]) >= 0.005);
+// "Hide free ones" looks at the months on the page, the current one included. While one is not read, nothing counts as
+// free, and a search looks at everything. A reservation is not free when all of it was used: its cost is at what used it.
+const hidesFree = () => $("#paid").checked && !$("#search").value.trim() && [...cols().range, cols().cur].every(ready);
+const costs = (x) => (x.kind || x.key) === "reservation" || [...cols().range, cols().cur].some((i) => Math.abs(x.cost[i]) >= 0.005);
 const byCost = (a, b) => sum(cols().range.map((i) => b.cost[i])) - sum(cols().range.map((i) => a.cost[i]));
 const GONE = T("Azure has a cost for it in these months but does not list it any more. Almost always it was deleted");
 // Azure lists every disk, so a disk that is missing is gone. Of other kinds it may leave some out.
@@ -273,7 +275,7 @@ function shareBar(v, all) {
 
 function renderKinds() {
   const c = cols();
-  const list = S.data.kinds.filter((k) => matches(k.label, M(k.label), k.group, M(k.group)) && paid(k.cost)).sort((a, b) => byCost(a, b) || a.label.localeCompare(b.label));
+  const list = S.data.kinds.filter((k) => matches(k.label, M(k.label), k.group, M(k.group)) && (!hidesFree() || costs(k))).sort((a, b) => byCost(a, b) || a.label.localeCompare(b.label));
   const wide = S.months > 1;
   const all = S.data.months.map((_, m) => sum(list.map((k) => k.cost[m])));
   const total = sum(c.range.map((m) => all[m]));
@@ -368,8 +370,9 @@ const openRow = (hash) => (e) => { if (!e.target.closest("a")) location.hash = h
 
 function renderItems(kind) {
   const c = cols();
-  const list = S.data.items.filter((i) => i.kind === kind.key && matches(i.name, i.resource_group, several() ? subName(i.subscription) : "", ...i.details.map((d) => d.value)) && paid(i.cost))
+  const all = S.data.items.filter((i) => i.kind === kind.key && matches(i.name, i.resource_group, several() ? subName(i.subscription) : "", ...i.details.map((d) => d.value)))
     .sort((a, b) => byCost(a, b) || a.name.localeCompare(b.name));
+  const list = hidesFree() && all.some(costs) ? all.filter(costs) : all; // a kind that is free as a whole is not an empty page
   // What exists comes first. The rest costs money too, so it stays in the total, but in one row that opens into it.
   const gone = kind.key === "unassigned" ? [] : list.filter((i) => !i.listed).sort(byGone);
   const fold = gone.length > 0 && gone.length < list.length;
@@ -746,7 +749,7 @@ window.addEventListener("beforeprint", () => {
   title = document.title;
   document.title = fileName();
   if (onReport()) return;
-  const filters = [$("#search").value.trim() && T`matching “${$("#search").value.trim()}”`, $("#paid").checked && T("only with a cost")].filter(Boolean);
+  const filters = [$("#search").value.trim() && T`matching “${$("#search").value.trim()}”`, hidesFree() && T("without free ones")].filter(Boolean);
   $("#print-head").replaceChildren(h("h1", {}, subsName()),
     h("p", {}, [$("#status").textContent, filters.length && !route().id ? T`Shown: ${filters.join(", ")}` : ""].filter(Boolean).join(" · ")));
   S.print = true;

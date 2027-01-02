@@ -31,7 +31,6 @@ test("resources are grouped with their count and cost", async ({ page }) => {
   await expect(rows(page).filter({ hasText: "Virtual machine" })).toHaveCount(1); // named in the row it is folded into
   await page.getByRole("button", { name: "No longer in Azure (1)" }).click();
   await expect(rows(page).getByRole("link", { name: "Virtual machine" })).toBeVisible();
-  await expect(rows(page).filter({ hasText: "Virtual network" }).locator("td").nth(1)).toHaveText("2");
   // 98 + 612 last month, 588 + 1834 in six months.
   const pg = rows(page).filter({ hasText: "PostgreSQL" }).locator("td");
   await expect(pg.nth(2)).toContainText("710");
@@ -44,8 +43,22 @@ test("resources are grouped with their count and cost", async ({ page }) => {
 
   await page.getByRole("button", { name: "1 month" }).click();
   await expect(page.locator("#table thead th")).toHaveCount(6);
-  await page.getByLabel("Only with a cost").check();
-  await expect(rows(page).filter({ hasText: "Virtual network" })).toHaveCount(0);
+});
+
+test("what is free is hidden until it is asked for", async ({ page }) => {
+  await open(page, "demo-nonprod");
+  const hide = page.getByLabel("Hide free ones"), network = rows(page).filter({ hasText: "Virtual network" });
+  await expect(hide).toBeChecked();
+  await expect(network).toHaveCount(0);
+  await page.locator("#search").fill("virtual net");
+  await expect(network).toHaveCount(1);
+  await page.locator("#search").fill("");
+  await expect(network).toHaveCount(0);
+  await hide.uncheck();
+  await expect(network.locator("td").nth(1)).toHaveText("2");
+  await network.getByRole("link").click();
+  await hide.check();
+  await expect(rows(page)).toHaveCount(2); // a kind that is free as a whole still shows what is in it
 });
 
 test("PostgreSQL opens into servers with their usage", async ({ page }) => {
@@ -132,8 +145,7 @@ test("reservations are in the cost of what used them, and a warning when the log
   await expect(page.locator("#kind-notes")).toBeEmpty();
 
   await open(page, "demo-prod");
-  await page.getByRole("button", { name: "Without a cost (2)" }).click(); // all of it was used
-  await rows(page).getByRole("link", { name: "Unused reservations" }).click();
+  await rows(page).getByRole("link", { name: "Unused reservations" }).click(); // all of it was used, and it is there
   await expect(rows(page).filter({ hasText: "Standard_D8ds_v5" })).toContainText("3 Years");
   await expect(page.locator("#kind-notes")).toContainText("Reservations Reader");
 });

@@ -54,8 +54,8 @@ Azure maliyetlerin ne sıklıkta okunabileceğini sınırlar. Sonraki açılış
 - **6 aylık ortalama** (ya da 3 aylık), dönem toplamının ay sayısına bölümüdür. Dönemden yeni bir kaynak, var olmadığı
   aylarda sıfır sayılır; bu yüzden ortalaması bugünkü aylık maliyetinden düşük çıkar.
 - **Pay**, türün dönem toplamındaki payıdır.
-- Virtual network gibi ücretsiz türler **Maliyeti olmayanlar** satırında toplanır; görmek için tıklayın.
-  **Yalnızca maliyeti olanlar** onları tümüyle gizler.
+- Virtual network gibi ücretsiz kaynaklar gösterilmez. Görmek için **Ücretsizleri gizle** seçeneğini kaldırın; ücretsiz
+  türler o zaman **Maliyeti olmayanlar** satırında toplanır. Arama ücretsiz olanları da bulur.
 - bgm'nin adını bilmediği türler Azure'daki tür adıyla gösterilir, hiçbir şey dışarıda kalmaz.
 
 Her tutar tam olarak bir satırdadır, yani satırların toplamı genel toplamı verir. Üç satırın

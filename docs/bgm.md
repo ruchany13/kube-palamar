@@ -51,8 +51,8 @@ subscription, because Azure limits how often costs may be read. Later visits are
 - **6-month average** (or 3-month) is the period's total divided by its months. A resource younger than the period
   counts as zero in the months before it, so its average is lower than what it costs per month today.
 - **Share** is the kind's part of the period's total.
-- Kinds that cost nothing, such as virtual networks, share the row **Without a cost**; click it to see them.
-  **Only with a cost** leaves them out.
+- What costs nothing, such as a virtual network, is not shown. Untick **Hide free ones** to see it; kinds that cost
+  nothing then share the row **Without a cost**. A search finds free ones too.
 - A kind bgm has no name for is shown under its Azure type, so nothing is left out.
 
 Every amount is in exactly one row, so the rows add up to the total. Three rows need a word:
