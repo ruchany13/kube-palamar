@@ -2,7 +2,7 @@
 // (web/*/tr.js), with the English text as the key, so a text is translated once for both.
 //
 // Errors and notes stay English here: the page translates them as it shows them (M in web/kit/i18n.js). This package
-// is for what the server composes itself, such as bgm's report and its Excel file.
+// is for what the server composes itself, such as a report.
 package i18n
 
 import (
@@ -45,7 +45,7 @@ var (
 	months = strings.Fields("Oca Şub Mar Nis May Haz Tem Ağu Eyl Eki Kas Ara")
 )
 
-// Of returns the language of a request for a tool, "bgm" for instance.
+// Of returns the language of a request for a tool, "kvm" for instance.
 func Of(r *http.Request, tool string) *Lang {
 	if c, err := r.Cookie(Cookie); err != nil || c.Value != "tr" {
 		return nil
