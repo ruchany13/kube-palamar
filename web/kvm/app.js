@@ -42,8 +42,7 @@ async function api(method, path, body, opts = {}) {
 const vpath = (p = "") => `/api/vaults/${enc(S.vault.name)}${p}`;
 const isProd = () => !!S.data?.prod;
 // What the secret names mean (the naming settings with their defaults), as the server read them. Without the apps and
-// environments view S.data.naming, every secret's eso and its relations are null, and the page shows none of it.
-const isShared = (e, naming = S.data.naming) => e.kind === "app" && e.scope === naming.shared_scope;
+// environments view S.data.naming, every secret's eso is null, and the page shows none of it.
 // How the names of an app are built; an app may have its own way. The names may be without a service.
 const layoutOf = (naming, app) => naming.apps?.[app] || naming.template;
 const hasScope = (naming, app) => layoutOf(naming, app).includes("{scope}");
@@ -374,7 +373,7 @@ function nameCell(s) {
 }
 function scopeBadge(e) {
   if (e.kind === "app" && !e.scope) return null;
-  if (e.kind === "app") return h("span", { class: "badge " + (isShared(e) ? "k2" : "k1") }, e.scope);
+  if (e.kind === "app") return h("span", { class: "badge k1" }, e.scope);
   if (e.kind === "platform") return h("span", { class: "badge k3" }, e.scope);
   return h("span", { class: "badge warn", title: T("Does not follow the ESO naming convention") }, T("non-standard"));
 }
@@ -459,7 +458,7 @@ async function openSecret(name) {
 }
 
 function renderDrawer(det) {
-  const { props: p, versions, eso: e, related } = det; // e and related are null without the name layout
+  const { props: p, versions, eso: e } = det; // e is null without the name layout
   const d = $("#drawer");
   const valueBox = h("div", { class: "box value-box", hidden: true });
   let hideTimer = null;
@@ -495,9 +494,6 @@ function renderDrawer(det) {
         h("dt", {}, T("Updated")), h("dd", {}, fmt(p.updated_on)),
         p.expires_on ? [h("dt", {}, T("Expires")), h("dd", {}, fmt(p.expires_on))] : null,
         Object.keys(p.tags).length ? [h("dt", {}, T("Tags")), h("dd", { class: "mono" }, Object.entries(p.tags).map(([k, v]) => `${k}=${v}`).join(", "))] : null),
-      related?.overrides ? h("div", { class: "note" }, T("This service-specific value overrides the common value: "), h("span", { class: "mono" }, related.overrides)) : null,
-      related?.overridden_by.length ? h("div", { class: "note" }, T("This common value is overridden in these services: "),
-        related.overridden_by.map((n) => h("div", { class: "mono" }, n))) : null,
       e?.kind === "other" ? h("div", { class: "note" }, T("The name does not follow the ESO naming convention; ExternalSecret regexes may not match it.")) : null),
     h("section", {}, h("div", { class: "row" }, showBtn, copyBtn), valueBox),
     h("section", {}, h("div", { class: "row" },
@@ -630,9 +626,7 @@ async function newSecret() {
   let compareApps = [];
   if (naming) { try { compareApps = await api("GET", "/api/compare/apps"); } catch { compareApps = []; } }
   const scopesFor = (o) => {
-    const set = new Set(S.data.secrets.filter((s) => o && s.eso.kind === o.kind && s.eso.prefix === o.id).map((s) => s.eso.scope));
-    const shared = o?.kind === "platform" || !naming ? [] : [naming.shared_scope];
-    return [...shared, ...[...set].filter((s) => !shared.includes(s)).sort()];
+    return [...new Set(S.data.secrets.filter((s) => o && s.eso.kind === o.kind && s.eso.prefix === o.id).map((s) => s.eso.scope))].sort();
   };
   const ed = valueEditor();
 
@@ -742,9 +736,6 @@ async function newSecret() {
       const apps = built.map((b) => b.eso).filter((e) => e?.kind === "app");
       if (apps.length) {
         msgs.push(["", T`.NET key: ${apps[0].dotnet_key}`]);
-        const overrides = ({ eso: e }) => e?.kind === "app" && !isShared(e)
-          && S.data.secrets.some((s) => isShared(s.eso) && ofApp(e.app, e.env)(s.eso) && s.eso.path === e.path);
-        if (local.some(overrides)) msgs.push(["", T`The same key exists in the ${naming.shared_scope} scope; this value will override it.`]);
       }
       notes.replaceChildren(...msgs.map(([c, m]) => h("div", { class: "note " + c }, m)));
     };
@@ -1055,7 +1046,7 @@ function renderCompare() {
       v.envs.map((e) => h("th", { class: "cell" }, e.env + (e.base ? T(" (base)") : ""))))),
     h("tbody", {}, rows.map((x) => h("tr", {},
       h("td", {}, h("span", { class: "name" },
-        x.scope && h("span", { class: "badge " + (x.scope === r.naming.shared_scope ? "k2" : "k1"), style: "margin-right:6px" }, x.scope), x.path)),
+        x.scope && h("span", { class: "badge k1", style: "margin-right:6px" }, x.scope), x.path)),
       v.envs.map((e) => h("td", { class: "cell" }, CELL[x.cells[e.env]]()))))));
   $("#cmp-body").replaceChildren(
     h("div", { class: "cmp-h" }, T`Base (${r.base}) secrets — ${v.scopeLabel}: `,
@@ -1397,7 +1388,7 @@ function renderSettings() {
         d.apps.map(appCard),
         h("button", { class: "btn", onclick: () => { const app = { app: "", envs: ["test", "prod"].map((env) => ({ env, vault: usualVault(env) })) };
           d.apps.push(app); openApps.add(app); rerender(); } }, icon("plus"), T("Add app")),
-        d.naming?.regex || d.naming?.shared_scope ? h("p", { class: "muted small custom-naming" }, T("Your settings file describes your own way of naming secrets (naming:). kvm uses it.")) : null] : null),
+        d.naming?.regex ? h("p", { class: "muted small custom-naming" }, T("Your settings file describes your own way of naming secrets (naming:). kvm uses it.")) : null] : null),
     section("set-kubernetes", "Kubernetes", T("If your cluster reads secrets from Key Vault (External Secrets Operator), kvm can find where a secret is used and sync it. It goes to a cluster only when you press the button."),
       toggle("external_secrets", T("Show Find in cluster")),
       on("external_secrets") && S.state.external_secrets ? [

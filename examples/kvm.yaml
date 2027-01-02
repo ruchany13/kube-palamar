@@ -43,5 +43,4 @@ apps:
 #   template: "{app}-{env}--{scope}--{key}"   # names are built from this
 #   regex: ""                                 # reads names instead of the template: (?P<app>…), (?P<env>…), (?P<scope>…), (?P<key>…)
 #   apps: {blog: "{app}--{scope}--{key}"}     # apps with names of their own
-#   shared_scope: common                      # the scope every service of an app gets
 #   groups: []                                # secrets of no app, e.g. [{prefix: platform, label: Infra}]

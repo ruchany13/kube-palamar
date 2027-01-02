@@ -30,7 +30,7 @@ there; without it, pgp needs no Azure at all and shows new connection strings on
 
 **palamar** puts all three on one port, http://127.0.0.1:8760, with a portal page, a top bar to jump
 between them (Alt+1 to Alt+3) and one settings file. You describe your products and environments
-once, with their vault, kube context, namespace and PostgreSQL server, and every tool uses that.
+once, with their vault, kube context and PostgreSQL server, and every tool uses that.
 
 Everything runs on macOS, Linux and Windows.
 
@@ -216,7 +216,6 @@ products:
       test:
         vault: kv-shop-test-01
         kube_context: shop-test
-        namespace: shop-test
         postgres: shop-test     # a server under pgp.servers
       prod:
         vault: kv-shop-prod-01
@@ -234,7 +233,7 @@ connection strings. `prod: true` makes both ask for confirmation before writing.
 file by hand, because each tool edits its part under **Settings**: hfm the helmfile, kvm the products with their
 environments and which vaults are production, and pgp the PostgreSQL servers and the service list. **Shared settings**
 has what belongs to all of them: the language, which tools are on, and where the file is. `kube_context` is read by kvm
-and is written in the file; `namespace` is kept but not used. All of them write the same file, keep the previous one as `palamar.yaml.bak`, and
+and is written in the file. All of them write the same file, keep the previous one as `palamar.yaml.bak`, and
 refuse to save if someone else changed it in the meantime. kvm and pgp pick changes up right away, hfm on
 **Reload**.
 

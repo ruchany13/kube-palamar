@@ -130,11 +130,10 @@ Secret adlarınız `shop-test--api--ConnectionStrings--Default` gibiyse Ayarlar'
 adları şöyle okur:
 
 ```text
-<app>-<env>--common--<key>      uygulamanın bütün servisleri için ortak
-<app>-<env>--<service>--<key>   tek bir servis; ortak değerin yerine geçer
+<app>-<env>--<service>--<key>
 ```
 
-Uymayan adların sıradan filtre düğmeleri kalır. Her uygulama ve ortam için bir düğme, servis için bir sütun ve hangi değerin hangisinin yerine geçtiği bilgisi gelir.
+Uymayan adların sıradan filtre düğmeleri kalır. Her uygulama ve ortam için bir düğme ve servis için bir sütun gelir.
 **Yeni secret** adı parçalarından kurar ve onu birkaç ortamda aynı anda, her birinde ayrı değerle oluşturabilir. Geri
 okuyamayacağı bir adı kabul etmez. Başka adlar için formun üstünde **Ortam ve scope dışına ekle** vardır.
 
@@ -176,7 +175,6 @@ naming:
   apps:                          # adları farklı kurulan uygulamalar
     blog: "{app}--{scope}--{key}"
     crm: "{app}-{scope}-{key}"
-  shared_scope: common
   groups: []                     # ör. [{prefix: platform, label: Infra}]
 ```
 
@@ -188,7 +186,6 @@ naming:
   gerekir, adın tamamıyla eşleşmelidir ve [Go'nun yazımını](https://pkg.go.dev/regexp/syntax) kullanır
   (lookahead yoktur). Yalnızca adların nasıl okunduğunu değiştirir:
   `(?P<app>shop|web)-(?P<env>test|prod)--(?P<scope>.+?)--(?P<key>.+)`.
-- **`shared_scope`** değerleri uygulamanın bütün servislerine giden scope'tur.
 - **`groups`** bir uygulamaya ait olmayan secret'ların ön ekleridir: her düzende `<ön ek>--<bileşen>--<yol>`.
   Etiket, filtrede görünen addır. Bu ayardan önce yazılmış dosyalarda Infra adlı `platform` grubu vardır; kvm bir sonraki
   kayıtta onu dosyaya yazar.

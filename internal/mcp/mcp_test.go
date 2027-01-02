@@ -355,7 +355,7 @@ func TestSecretNames(t *testing.T) {
 	}
 	var cmp kvmCompareOut
 	e.ok("kvm_compare", map[string]any{"app": "shop", "base": "test"}, &cmp)
-	if cmp.Naming.SharedScope != "common" || cmp.Naming.Template != "{app}-{env}--{scope}--{key}" {
+	if cmp.Naming.Template != "{app}-{env}--{scope}--{key}" {
 		t.Fatalf("naming: %+v", cmp.Naming)
 	}
 	if len(cmp.Rows) != 1 || cmp.Rows[0].Key != "web--Mail" || cmp.Rows[0].Cells["prod"] != "missing" {

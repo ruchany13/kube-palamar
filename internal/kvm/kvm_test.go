@@ -75,16 +75,6 @@ func TestBuildNameNormalizes(t *testing.T) {
 	}
 }
 
-func TestRelatedOverride(t *testing.T) {
-	names := map[string]bool{"lumo-test--common--Db--Pwd": true, "lumo-test--web--Db--Pwd": true, "lumo-stage--web--Db--Pwd": true}
-	if r := Related(eso.Default(), "lumo-test--web--Db--Pwd", names); r["overrides"] != "lumo-test--common--Db--Pwd" {
-		t.Fatalf("%v", r)
-	}
-	if r := Related(eso.Default(), "lumo-test--common--Db--Pwd", names); !reflect.DeepEqual(r["overridden_by"], []string{"lumo-test--web--Db--Pwd"}) {
-		t.Fatalf("%v", r)
-	}
-}
-
 func TestESMatches(t *testing.T) {
 	var es externalSecret
 	raw := `{"spec": {"dataFrom": [{"find": {"name": {"regexp": "^lumo-test--web--"}}}, {"find": {"name": {"regexp": "(?<=bad)"}}}],
