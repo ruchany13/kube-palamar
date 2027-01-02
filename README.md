@@ -10,7 +10,7 @@ Every tool starts a web page on your own machine (`127.0.0.1`) and does its work
 you already have: `helmfile`, `helm`, `kubectl`, `az`. There is no agent to install in the cluster.
 The tools use your existing access; pgp can optionally save an admin password on this computer.
 
-There are four tools, and **palamar** runs them together:
+There are three tools, and **palamar** runs them together:
 
 **hfm, the Helmfile Manager.** Point it at a helmfile and you get every release across all environments
 on one page. Run `diff` and `apply` for one release or many at once and watch the output live. It shows
@@ -125,7 +125,7 @@ $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 if ($UserPath -notlike "*$Bin*") { [Environment]::SetEnvironmentVariable('Path', "$UserPath;$Bin", 'User') }
 ```
 
-The `palamar` binary contains all four tools; the setup page on the first run lets you pick the ones
+The `palamar` binary contains all three tools; the setup page on the first run lets you pick the ones
 you use. Releases carry only palamar. To run one tool on its own, build it with Go, as its guide shows:
 [hfm](docs/hfm.md), [kvm](docs/kvm.md), [pgp](docs/pgp.md).
 
@@ -180,8 +180,8 @@ palamar service install --open
 Pass `--port` to use another port than 8760. On macOS this creates a launchd agent in
 `~/Library/LaunchAgents`, and on Linux a systemd user unit in `~/.config/systemd/user`.
 
-- The service remembers your current `PATH`, `KUBECONFIG` and the `PALAMAR_*`, `HFM_*`, `KVM_*`,
-  `PGP_*` and `BGM_*` variables, because launchd and systemd start programs with an almost empty environment. If you
+- The service remembers your current `PATH`, `KUBECONFIG` and the `PALAMAR_*`, `HFM_*`, `KVM_*` and
+  `PGP_*` variables, because launchd and systemd start programs with an almost empty environment. If you
   later install `helmfile` or `az` somewhere else, run `palamar service install` again.
 - `palamar service status` tells you whether it runs, `palamar logs -F` follows its log, and
   `palamar service uninstall` removes it.
@@ -308,6 +308,10 @@ It is hfm and kvm on a made-up helmfile, clusters and Key Vaults from `internal/
 updates and secret changes work and are forgotten when it stops. `cluster.yaml` (deployed releases, chart
 versions) and `azure.yaml` (vaults, secrets) set the cases to show. Files you edit with `--dir` are read at
 the next start. Never put real names or values into `internal/demo/data`. pgp is not in the demo.
+
+The documentation website is in `site/`. Its pages are made from this README and `docs/`, so change the texts there.
+`make site` builds it and fails on a broken link; `make screenshots` takes the pictures in `docs/images` again from the
+demo data. Both need Node.js 24.
 
 `cmd/<tool>` holds the entry points, `internal/<tool>` the logic and API of each tool, `internal/palamar`
 the combined server, `internal/core` the parts every tool shares (command line, background service,

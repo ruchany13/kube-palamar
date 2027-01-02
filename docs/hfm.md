@@ -9,6 +9,8 @@ runs where.
 
 This guide walks through a normal day with hfm.
 
+![The Releases tab of hfm: one row per release, with the environments it is installed in](images/hfm.png)
+
 ## Installation
 
 hfm ships inside `palamar` (see the [README](../README.md)), where it runs under
