@@ -128,11 +128,37 @@ func NewServer(s *Service, hosts []string) http.Handler {
 		return s.Usage(ctx, subs[0], r.URL.Query().Get("id"))
 	})
 	h("GET /api/report", func(r *http.Request) (any, error) { return report(r) })
+	// advice leaves out of its total what is in ?skip=id,id: the recommendations the user does not want.
+	advice := func(r *http.Request) (Advice, error) {
+		subs, err := subscriptions(r)
+		if err != nil {
+			return Advice{}, err
+		}
+		skip := []string{}
+		for _, id := range strings.Split(r.URL.Query().Get("skip"), ",") {
+			if id != "" {
+				if !adviceRE.MatchString(id) {
+					return Advice{}, server.BadRequest("skip must be IDs of recommendations, separated by commas.")
+				}
+				skip = append(skip, id)
+			}
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+		defer cancel()
+		return s.Advice(ctx, subs, skip, i18n.Of(r, "bgm"))
+	}
+	h("GET /api/advice", func(r *http.Request) (any, error) { return advice(r) })
 	mux.HandleFunc("GET /api/export.xlsx", func(w http.ResponseWriter, r *http.Request) {
 		rep, err := report(r)
-		var b bytes.Buffer
+		var (
+			adv Advice
+			b   bytes.Buffer
+		)
 		if err == nil {
-			err = writeXLSX(&b, workbook(rep, s.name))
+			adv, err = advice(r)
+		}
+		if err == nil {
+			err = writeXLSX(&b, append(workbook(rep, s.name), adviceSheet(adv)...))
 		}
 		if err != nil {
 			server.WriteJSON(w, server.StatusOf(err, http.StatusInternalServerError), map[string]string{"detail": err.Error()})

@@ -35,8 +35,10 @@ Vault on, it stores the connection strings there. If you don't, it shows them on
 
 **bgm, the Budget Manager.** It shows what is in your Azure subscriptions, one by one or together, and what it costs. Each
 kind of resource (AKS, PostgreSQL, PVC, Redis…) is one row with its number and its cost over the last one to six months,
-and opens into the resources behind it. The report tells what was spent and what changed, as a PDF or in Excel. It only
-reads.
+and opens into the resources behind it. The report tells what was spent and what changed, as a PDF or in Excel. The
+recommendations show what you could do to pay less: disks nobody uses, reservations that are paid for and idle, node
+pools and PostgreSQL servers that are too large. Each one says how much it would save, how that was worked out and what
+to check first. bgm only reads; making the change stays with you.
 
 Designed by Ruchan, produced by Claude. \*This page was written by Ruchan.
 

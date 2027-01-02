@@ -20,6 +20,8 @@ type AgentPool struct {
 	Autoscale bool   `json:"enableAutoScaling" yaml:"autoscale"`
 	Min       int    `json:"minCount" yaml:"min"`
 	Max       int    `json:"maxCount" yaml:"max"`
+	Priority  string `json:"scaleSetPriority" yaml:"priority"` // Spot, or Regular or empty
+	OS        string `json:"osType" yaml:"os"`
 }
 
 // Pool is a node pool of a cluster on the pages. Its costs are the parts that carry its name.
@@ -33,6 +35,9 @@ type Pool struct {
 	Max       int    `json:"max"`
 	// Listed is false for a pool that only the costs know: it was deleted.
 	Listed bool `json:"listed"`
+
+	// special: spot or Windows nodes, whose prices are not those of the other machines.
+	special bool
 }
 
 // AKS names what it creates for a pool aks-<pool>-<number>…: the scale set and the disks of its nodes.
@@ -65,7 +70,8 @@ func pools(has []AgentPool, parts []*Part, nodes map[string]int) []Pool {
 			n = p.Count
 		}
 		seen[name] = true
-		out = append(out, Pool{Name: name, Mode: p.Mode, VM: p.VM, Nodes: n, Autoscale: p.Autoscale, Min: p.Min, Max: p.Max, Listed: true})
+		out = append(out, Pool{Name: name, Mode: p.Mode, VM: p.VM, Nodes: n, Autoscale: p.Autoscale, Min: p.Min, Max: p.Max, Listed: true,
+			special: strings.EqualFold(p.Priority, "Spot") || strings.EqualFold(p.OS, "Windows")})
 	}
 	gone := []string{}
 	for _, p := range parts {
@@ -87,6 +93,8 @@ type PoolUsage struct {
 	Daily  []float64 `json:"daily"` // the average number of nodes per day, oldest first
 	CPU    Stat      `json:"cpu"`
 	Memory Stat      `json:"memory"`
+	// Since is the first hour the pool had a node.
+	Since time.Time `json:"since,omitzero"`
 }
 
 const (
@@ -191,15 +199,16 @@ func sumNodes(metrics []nodeMetric, from, to time.Time) map[string]PoolUsage {
 	out := map[string]PoolUsage{}
 	for pool, perHour := range nodes {
 		p := PoolUsage{CPU: stat(poolCPU, pool), Memory: stat(poolMemory, pool)}
+		var first time.Time
+		for at := range perHour {
+			if first.IsZero() || at.Before(first) {
+				first = at
+			}
+		}
+		p.Since = first
 		if complete { // otherwise the count would be too low
 			// An hour without a node of this pool counts as zero, as long as the cluster has values for it and the pool
 			// had its first node: before that there was no pool.
-			var first time.Time
-			for at := range perHour {
-				if first.IsZero() || at.Before(first) {
-					first = at
-				}
-			}
 			sum, peak, counted := 0.0, 0.0, 0
 			daily, seen := make([]float64, days), make([]int, days)
 			for at := range hours {

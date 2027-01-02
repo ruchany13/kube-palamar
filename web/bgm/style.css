@@ -63,6 +63,32 @@
 .main .id p { margin: var(--s3) 0; }
 @media (max-width: 900px) { .cards { grid-template-columns: minmax(0, 1fr); gap: 0; } }
 
+/* The recommendations: what to do and the amount in one line, the rest when the card is opened. */
+#advice-body { max-width: 1000px; }
+#advice-body h2 { font-size: var(--fs-lg); margin: var(--s6) 0 var(--s3); }
+#advice-body > ul { margin: 0; padding-left: 18px; }
+#advice-body li { margin-bottom: var(--s2); overflow-wrap: anywhere; }
+.advice.card { margin-bottom: var(--s3); }
+.advice > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: var(--s3); align-items: center; list-style: none; }
+.advice > summary::-webkit-details-marker { display: none; }
+.advice > summary > .icon { color: var(--muted); }
+.advice[open] > summary > .icon { transform: rotate(90deg); }
+.advice .sum { min-width: 110px; text-align: right; font-size: var(--fs-lg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.advice .sum small { display: block; font-size: var(--fs-sm); font-weight: 400; color: var(--muted); }
+.advice .sum.muted { font-weight: 400; }
+.advice .what { padding-left: var(--s6); }
+.main .advice .what > p { margin: 0 0 var(--s3); }
+.main .advice .what h3 { margin: var(--s4) 0 var(--s2); }
+.advice .what ul { margin: 0; padding-left: 18px; }
+.advice .foot { display: flex; justify-content: flex-end; margin-top: var(--s4); }
+.advice .terms { width: auto; }
+@media (max-width: 560px) {
+  .advice > summary { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .advice > summary .badge { grid-column: 2; grid-row: 2; justify-self: start; }
+  .advice .sum { min-width: 0; grid-column: 3; grid-row: 1 / 3; }
+  .advice .what { padding-left: 0; }
+}
+
 /* The report: the same tables and bars, one below the other. */
 #report-body { max-width: 1200px; margin: 0 auto; }
 #report-body h1 { font-size: var(--fs-2xl); margin: var(--s2) 0 var(--s1); }
@@ -103,7 +129,7 @@
     --text: #14171c; --muted: #59616e; --accent: #2f6fe0; --warn: #9a5b00; --warn-text: #14171c; --danger-text: #14171c; --ok-text: #1d7a2a; }
   html, body { height: auto; padding: 0; font-size: 11px; }
   body, .layout, .main { display: block; overflow: visible; padding: 0; }
-  #palamar-bar, .topbar, .export, .filters input, .filters .check, .btn, .id { display: none !important; }
+  #palamar-bar, .topbar, .export, #advice .head .btn, .filters input, .filters .check, .btn, .id { display: none !important; }
   #print-head { display: block; }
   #print-head h1 { font-size: 18px; margin: 0; }
   #print-head p { color: var(--muted); margin: 2px 0 12px; }

@@ -26,6 +26,7 @@ type Part struct {
 	// Reserved is the part of Cost that is its share of reservations.
 	Reserved []float64 `json:"reserved,omitempty"`
 	id       string    // lowercase
+	res      Resource  // as Azure lists it; empty when it is gone
 }
 
 // Item is one resource, or one group of charges without a resource.
@@ -49,6 +50,8 @@ type Item struct {
 	Reservation *Reserved `json:"reservation,omitempty"`
 	// Deleted is when it was deleted, if Azure still said so.
 	Deleted *time.Time `json:"deleted,omitempty"`
+
+	res Resource // as Azure lists it; empty when it is gone
 }
 
 // KindRow is one row of the first page.
@@ -85,7 +88,7 @@ func claimDisk(name string) bool {
 
 func newItem(r Resource, k string) *Item {
 	it := &Item{ID: r.ID, Name: r.Name, Kind: k, Type: strings.ToLower(r.Type), ResourceGroup: r.ResourceGroup, Location: r.Location,
-		Details: []Detail{}, Listed: true}
+		Details: []Detail{}, Listed: true, res: r}
 	sku := r.SKU
 	if sku == "" {
 		sku = r.PropertySKU
@@ -104,6 +107,9 @@ func newItem(r Resource, k string) *Item {
 		it.detail("High availability", r.HA)
 		it.detail("State", r.State)
 		it.Usage = it.Type == typePostgres
+	case "vm":
+		it.detail("SKU", sku)
+		it.detail("State", r.Power)
 	case "disk":
 		it.detail("Size", gb(r.DiskGB))
 		it.detail("SKU", sku)
@@ -205,7 +211,7 @@ func group(resources []Resource, volumes map[string]Volume, costs []*MonthCost) 
 		k := kindOf(r.Type)
 		if cluster != nil {
 			pool := poolOf(r.Type, r.Name, r.NodePool)
-			part(cluster, r.ID, r.Name, k.label, pool, true)
+			part(cluster, r.ID, r.Name, k.label, pool, true).res = r
 			if pool != "" && strings.EqualFold(r.Type, typeScaleSet) {
 				nodes[cluster][pool] += r.Capacity
 			}

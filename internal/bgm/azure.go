@@ -55,17 +55,22 @@ type Resource struct {
 	NodePool  string      `json:"nodePool" yaml:"node_pool"` // of a scale set
 	Capacity  int         `json:"capacity" yaml:"capacity"`  // of a scale set: its nodes now
 	NodePools []AgentPool `json:"nodePools" yaml:"node_pools"`
+
+	Created  string `json:"created" yaml:"created"`   // of a disk or a scale set, RFC 3339
+	Detached string `json:"detached" yaml:"detached"` // of a disk: when it was last attached or detached
+	IPState  string `json:"ipState" yaml:"ip_state"`  // of a public IP: Unused when nothing has it
 }
 
 const resourceQuery = `resources
 | project id, name, type, location, resourceGroup,
   skuName = tostring(sku.name),
   skuTier = tostring(sku.tier),
-  propertySku = trim(' ', strcat(tostring(properties.sku.name), ' ', tostring(properties.sku.capacity))),
+  propertySku = iff(type =~ 'microsoft.compute/virtualmachines', tostring(properties.hardwareProfile.vmSize),
+    trim(' ', strcat(tostring(properties.sku.name), ' ', tostring(properties.sku.capacity)))),
   nodeResourceGroup = tostring(properties.nodeResourceGroup),
   kubernetesVersion = tostring(properties.kubernetesVersion),
   engineVersion = tostring(properties.version),
-  powerState = tostring(properties.powerState.code),
+  powerState = replace_string(strcat(tostring(properties.powerState.code), tostring(properties.extended.instanceView.powerState.code)), 'PowerState/', ''),
   resourceState = tostring(properties.state),
   haMode = tostring(properties.highAvailability.mode),
   diskGB = toint(properties.diskSizeGB),
@@ -75,7 +80,10 @@ const resourceQuery = `resources
   pvcNamespace = tostring(tags['kubernetes.io-created-for-pvc-namespace']),
   nodePool = tostring(tags['aks-managed-poolName']),
   capacity = toint(sku.capacity),
-  nodePools = properties.agentPoolProfiles
+  nodePools = properties.agentPoolProfiles,
+  created = tostring(properties.timeCreated),
+  detached = tostring(properties.LastOwnershipUpdateTime),
+  ipState = iff(type =~ 'microsoft.network/publicipaddresses' and isempty(properties.ipConfiguration) and isempty(properties.natGateway), 'Unused', '')
 | order by id asc`
 
 // CostRow is what one resource cost in one month. ID is empty for charges that belong to no resource.
@@ -96,6 +104,8 @@ type MonthCost struct {
 type Stat struct {
 	Average *float64 `json:"average"`
 	Peak    *float64 `json:"peak"`
+	// Since is the first hour with a value.
+	Since time.Time `json:"since,omitzero"`
 }
 
 // Backend is what the pages need from Azure; tests and the demo use a fake.
@@ -114,6 +124,8 @@ type Backend interface {
 	// returns the zero time when nothing is known.
 	Deletions(ctx context.Context, subscription string) (map[string]time.Time, error)
 	Deleted(ctx context.Context, id string, from, to time.Time) (time.Time, error)
+	// Price is the public list price; it is asked for without the login.
+	Price(ctx context.Context, q PriceQuery) (Price, error)
 }
 
 // Azure is the real Backend. Every request is a read; the queries are POST because of their bodies.
@@ -122,6 +134,8 @@ type Azure struct {
 	host   string
 	// sleep is replaced in tests.
 	sleep func(context.Context, time.Duration) error
+	// public is for the price list: it knows no token.
+	public policy.Transporter
 }
 
 // NewAzure uses the `az login` session.
@@ -151,7 +165,11 @@ func newAzure(cred azcore.TokenCredential, transport policy.Transporter) (*Azure
 	if err != nil {
 		return nil, err
 	}
-	return &Azure{client: c, host: u.Host, sleep: sleep}, nil
+	a := &Azure{client: c, host: u.Host, sleep: sleep, public: transport}
+	if transport == nil {
+		a.public = &http.Client{Timeout: priceTimeout}
+	}
+	return a, nil
 }
 
 func sleep(ctx context.Context, d time.Duration) error {
@@ -387,8 +405,9 @@ func (a *Azure) Metrics(ctx context.Context, resourceID string, names []string, 
 			} `json:"name"`
 			Series []struct {
 				Data []struct {
-					Average *float64 `json:"average"`
-					Maximum *float64 `json:"maximum"`
+					At      time.Time `json:"timeStamp"`
+					Average *float64  `json:"average"`
+					Maximum *float64  `json:"maximum"`
 				} `json:"data"`
 			} `json:"timeseries"`
 		} `json:"value"`
@@ -406,6 +425,9 @@ func (a *Azure) Metrics(ctx context.Context, resourceID string, names []string, 
 				if d.Average != nil {
 					sum += *d.Average
 					n++
+					if st.Since.IsZero() || d.At.Before(st.Since) {
+						st.Since = d.At
+					}
 				}
 				if d.Maximum != nil && (st.Peak == nil || *d.Maximum > *st.Peak) {
 					peak := *d.Maximum

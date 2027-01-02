@@ -2,6 +2,19 @@
 # oldest first: six finished months, then the current one so far. IDs are /subscriptions/<sub>/resourceGroups/
 # <group>/providers/<type>/<name>.
 currency: EUR
+# Made-up list prices by size: per hour (of a series of PostgreSQL servers: per vCore), and a reservation for its whole term.
+prices:
+  Standard_D2as_v5: {hour: 0.1, year1: 540, year3: 1040}
+  Standard_D4as_v5: {hour: 0.2, year1: 1080, year3: 2080}
+  Standard_D2as_v6: {hour: 0.105, year1: 542, year3: 1048}
+  Standard_D4as_v6: {hour: 0.21, year1: 1084, year3: 2096}
+  Standard_E2as_v6: {hour: 0.14, year1: 715, year3: 1380}
+  Standard_E4as_v6: {hour: 0.28, year1: 1430, year3: 2760}
+  Standard_D2ds_v5: {hour: 0.22, year1: 1140, year3: 2200}
+  Standard_D4ds_v5: {hour: 0.44, year1: 2280, year3: 4400}
+  Standard_D8ds_v5: {hour: 0.88, year1: 4560, year3: 8800}
+  Standard_B2ms: {hour: 0.13, storage: 0.12}
+  Ddsv5: {hour: 0.095, year1: 500, year3: 1000, storage: 0.12}
 subscriptions:
   - id: 00000000-0000-0000-0000-000000000001
     name: demo-nonprod
@@ -15,7 +28,7 @@ subscriptions:
       - {name: aks-outbound-ip, group: MC_rg-demo-test_aks-demo-test_westeurope, type: Microsoft.Network/publicIPAddresses, sku: Standard, cost: [3.4, 3.4, 3.4, 3.4, 3.4, 3.4, 3]}
       - {name: pvc-0a1, group: MC_rg-demo-test_aks-demo-test_westeurope, type: Microsoft.Compute/disks, sku: Premium_LRS, disk_gb: 128, disk_state: Attached, pvc: data-kafka-0, pvc_namespace: shop-test, cost: [19, 19, 19, 19, 19, 19, 17]}
       - {name: pvc-0a2, group: MC_rg-demo-test_aks-demo-test_westeurope, type: Microsoft.Compute/disks, sku: Premium_LRS, disk_gb: 128, disk_state: Attached, pvc: data-kafka-1, pvc_namespace: shop-test, cost: [19, 19, 19, 19, 19, 19, 17]}
-      - {name: pvc-0a3, group: MC_rg-demo-test_aks-demo-test_westeurope, type: Microsoft.Compute/disks, sku: Premium_LRS, disk_gb: 512, disk_state: Unattached, pvc: data-old-search-0, pvc_namespace: shop-stage, cost: [0, 0, 0, 73, 73, 73, 64]}
+      - {name: pvc-0a3, group: MC_rg-demo-test_aks-demo-test_westeurope, type: Microsoft.Compute/disks, sku: Premium_LRS, disk_gb: 512, disk_state: Unattached, detached_days_ago: 74, pvc: data-old-search-0, pvc_namespace: shop-stage, cost: [0, 0, 0, 73, 73, 73, 64]}
       - {name: disk-imported, group: rg-demo-test, type: Microsoft.Compute/disks, sku: StandardSSD_LRS, disk_gb: 64, disk_state: Attached, cost: [4.8, 4.8, 4.8, 4.8, 4.8, 4.8, 4.2]} # a claim only the cluster knows
       - {name: psql-demo-test, group: rg-demo-test, type: Microsoft.DBforPostgreSQL/flexibleServers, sku: Standard_B2ms, engine_version: "17", storage_gb: 64, ha_mode: Disabled, resource_state: Ready, cost: [98, 98, 98, 98, 98, 98, 86], usage: {cpu_percent: [6.4, 41], memory_percent: [38, 52], storage_percent: [12, 13], active_connections: [14, 37]}}
       - {name: psql-demo-stage, group: rg-demo-stage, type: Microsoft.DBforPostgreSQL/flexibleServers, sku: Standard_D4ds_v5, engine_version: "17", storage_gb: 256, ha_mode: ZoneRedundant, resource_state: Ready, cost: [0, 0, 0, 610, 612, 612, 540], usage: {cpu_percent: [1.8, 12], memory_percent: [21, 26], storage_percent: [4, 4]}}
@@ -26,7 +39,7 @@ subscriptions:
       - {name: vnet-demo-stage, group: rg-demo-stage, type: Microsoft.Network/virtualNetworks}
       - {name: kv-demo-test-01, group: rg-demo-test, type: Microsoft.KeyVault/vaults, cost: [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]}
       - {name: kv-demo-stage-01, group: rg-demo-stage, type: Microsoft.KeyVault/vaults}
-      - {name: ip-forgotten, group: rg-demo-test, type: Microsoft.Network/publicIPAddresses, sku: Standard, cost: [3.4, 3.4, 3.4, 3.4, 3.4, 3.4, 3]}
+      - {name: ip-forgotten, group: rg-demo-test, type: Microsoft.Network/publicIPAddresses, sku: Standard, ip_state: Unused, cost: [3.4, 3.4, 3.4, 3.4, 3.4, 3.4, 3]}
       - {name: demo-lab, group: rg-demo-test, type: Microsoft.LabServices/labs, cost: [0, 2, 2, 2, 2, 2, 1.8]} # a type the page has no name for
     # Charges whose resource is gone, and charges without one.
     charges:
@@ -55,6 +68,20 @@ subscriptions:
       - {name: vnet-demo-prod, group: rg-demo-prod, type: Microsoft.Network/virtualNetworks}
     charges: # an order the login may not read
       - {name: 00000000-0000-0000-0000-0000000000a2, type: microsoft.capacity/reservationorders, product: "Reserved VM Instance, Standard_D8ds_v5, EU West, 3 Years", meter: D8ds v5, bought: 2, cost: [310, 310, 310, 310, 310, 310, 310]}
+  # A cluster with an idle reservation beside a pool that pays the full price, a pool with too many nodes, and a
+  # server that is stopped.
+  - id: 00000000-0000-0000-0000-000000000004
+    name: demo-data
+    resources:
+      - {name: aks-demo-data, group: rg-demo-data, type: Microsoft.ContainerService/managedClusters, sku: Base, tier: Standard, node_resource_group: MC_rg-demo-data_aks-demo-data_westeurope, kubernetes_version: 1.34.1, power_state: Running, cost: [66, 68, 66, 68, 68, 66, 58],
+         node_pools: [{name: system, mode: System, vm: Standard_D4as_v5, count: 2, autoscale: true, min: 2, max: 4}, {name: jobs, mode: User, vm: Standard_D4as_v6, count: 2, autoscale: true, min: 2, max: 5}, {name: stream, mode: User, vm: Standard_E4as_v6, count: 4, autoscale: true, min: 3, max: 6}],
+         pool_usage: {system: {nodes: [2], peak: 2, cpu: [12, 48], memory: [52, 71]}, jobs: {nodes: [2], peak: 2, cpu: [5, 13], memory: [29, 33]}, stream: {nodes: [4], peak: 4, cpu: [10, 22], memory: [34, 45]}}}
+      - {name: aks-system-3001-vmss, group: MC_rg-demo-data_aks-demo-data_westeurope, type: Microsoft.Compute/virtualMachineScaleSets, sku: Standard_D4as_v5, node_pool: system, capacity: 2, covered: {meter: D4as v5, machines: [2, 2, 2, 2, 2, 2, 2]}}
+      - {name: aks-jobs-3002-vmss, group: MC_rg-demo-data_aks-demo-data_westeurope, type: Microsoft.Compute/virtualMachineScaleSets, sku: Standard_D4as_v6, node_pool: jobs, capacity: 2, cost: [302, 312, 302, 312, 302, 312, 270]}
+      - {name: aks-stream-3003-vmss, group: MC_rg-demo-data_aks-demo-data_westeurope, type: Microsoft.Compute/virtualMachineScaleSets, sku: Standard_E4as_v6, node_pool: stream, capacity: 4, cost: [605, 625, 605, 625, 605, 830, 720]}
+      - {name: psql-demo-old, group: rg-demo-data, type: Microsoft.DBforPostgreSQL/flexibleServers, sku: Standard_D2ds_v5, engine_version: "15", storage_gb: 128, ha_mode: Disabled, resource_state: Stopped, cost: [154, 154, 154, 60, 15, 15, 13]}
+    charges:
+      - {name: 00000000-0000-0000-0000-0000000000a3, type: microsoft.capacity/reservationorders, product: "Reserved VM Instance, Standard_D4as_v5, EU West, 3 Years", meter: D4as v5, bought: 4, cost: [232, 232, 232, 232, 232, 232, 232], reservation: {name: nodes-data, quantity: 4, expires_in_days: 600, renews: true, used: {7: 50, 30: 50}}}
   - id: 00000000-0000-0000-0000-000000000003
     name: demo-no-cost-access # the resources are readable, the costs are not
     costs_denied: true

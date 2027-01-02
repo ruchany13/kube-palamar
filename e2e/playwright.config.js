@@ -2,7 +2,7 @@
 // the tests change it, so there is one worker, no retry and a fresh server for every run.
 const { defineConfig } = require("@playwright/test");
 
-const port = 8771; // not `make demo`'s port
+const port = Number(process.env.E2E_PORT) || 8771; // not `make demo`'s port; two runs at once need two
 const url = `http://127.0.0.1:${port}`;
 
 module.exports = defineConfig({
