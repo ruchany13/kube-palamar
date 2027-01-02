@@ -14,3 +14,7 @@ html { padding-top: var(--bar); }
   #palamar-bar .icon { display: none; }
   #palamar-bar a:not(.btn) { padding: var(--s2); }
 }
+@media (max-width: 420px) { /* except for the settings: there the icon makes room for the tools, a screen reader still says the words */
+  #palamar-bar .btn .icon { display: block; }
+  #palamar-bar .btn span { width: 0; margin-left: calc(-1 * var(--s2)); overflow: hidden; }
+}

@@ -1,5 +1,10 @@
 const { test, expect } = require("./fixtures");
 
+/** The last finished month as the page writes it, "Nov 2026". The demo's months move with the calendar. */
+const lastMonth = () => {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15)).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+};
 const rows = (page) => page.locator("#table tbody tr");
 async function pick(page, subscription) {
   await page.goto("/bgm/");
@@ -127,6 +132,7 @@ test("reservations are in the cost of what used them, and a warning when the log
   await expect(page.locator("#kind-notes")).toBeEmpty();
 
   await open(page, "demo-prod");
+  await page.getByRole("button", { name: "Without a cost (2)" }).click(); // all of it was used
   await rows(page).getByRole("link", { name: "Unused reservations" }).click();
   await expect(rows(page).filter({ hasText: "Standard_D8ds_v5" })).toContainText("3 Years");
   await expect(page.locator("#kind-notes")).toContainText("Reservations Reader");
@@ -171,7 +177,7 @@ test("the report says what was spent and what changed", async ({ page }) => {
   await expect(report).toContainText("Azure cost report", { timeout: 15_000 });
   await expect(report).toContainText("The last 6 months cost €29,760 together");
   await expect(report).toContainText("demo-prod has the largest share of the subscriptions: 68%.");
-  await expect(report).toContainText("Reservations cost €400 in Nov 2026. €36 (9%) of that was not used");
+  await expect(report).toContainText(`Reservations cost €400 in ${lastMonth()}. €36 (9%) of that was not used`);
   const part = (title) => report.locator("section").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
   await expect(part("What changed").locator("tr").filter({ hasText: "aks-demo-test" }).first()).toContainText("+€125");
   await expect(part("Worth a look")).toContainText("Disks no node uses (1)");
