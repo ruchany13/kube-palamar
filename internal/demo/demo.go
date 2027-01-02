@@ -1,4 +1,4 @@
-// Package demo is hfm, kvm and bgm on made-up data: a helmfile, clusters, Key Vaults and costs that exist only in data/
+// Package demo is hfm and kvm on made-up data: a helmfile, clusters and Key Vaults that exist only in data/
 // and in memory. It runs no command and opens no connection, so it needs no helmfile, helm, kubectl, az,
 // cluster or login and cannot reach real ones. cmd/palamar-demo serves it; tests can use it too.
 package demo
@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/ruchany13/kube-palamar/internal/bgm"
 	"github.com/ruchany13/kube-palamar/internal/core/config"
 	"github.com/ruchany13/kube-palamar/internal/core/shared"
 	"github.com/ruchany13/kube-palamar/internal/hfm"
@@ -34,7 +33,7 @@ type Options struct {
 	Delay time.Duration
 }
 
-// New is palamar with hfm, kvm and bgm on the demo data.
+// New is palamar with hfm and kvm on the demo data.
 func New(o Options) (*palamar.Server, error) {
 	if err := unpack(o.Dir); err != nil {
 		return nil, err
@@ -45,10 +44,6 @@ func New(o Options) (*palamar.Server, error) {
 		return nil, err
 	}
 	vaults, err := loadAzure(filepath.Join(o.Dir, "azure.yaml"))
-	if err != nil {
-		return nil, err
-	}
-	costs, err := loadBudget(filepath.Join(o.Dir, "budget.yaml"), o.Delay)
 	if err != nil {
 		return nil, err
 	}
@@ -75,11 +70,6 @@ func New(o Options) (*palamar.Server, error) {
 				src := kvm.NewSource(filepath.Join(o.Dir, "kvm.yaml"), store)
 				kube := kubectl{kvm.NewKubectl(cli, func() map[string]string { return src.Get().KubeContexts })}
 				return kvm.NewServer(vaults, kube, src.Get, hosts, src), nil
-			}},
-		{Name: "bgm", Title: "Budget Manager", About: "Demo resources and costs.",
-			Build: func(hosts []string) (http.Handler, error) {
-				kube := &bgm.Kube{Runner: cli, Contexts: func() []string { return bgm.Contexts(store) }}
-				return bgm.NewServer(bgm.NewService(costs, kube, ""), hosts), nil
 			}},
 	}
 	// Never offer to import this computer's real settings.
