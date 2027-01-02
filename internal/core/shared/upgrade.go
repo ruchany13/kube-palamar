@@ -35,7 +35,6 @@ type legacyEnv struct {
 	Name        string          `yaml:"-"`
 	Vault       string          `yaml:"vault"`
 	KubeContext string          `yaml:"kube_context"`
-	Namespace   string          `yaml:"namespace"`
 	Prod        bool            `yaml:"prod"`
 	Postgres    *legacyPostgres `yaml:"postgres"`
 }
@@ -209,7 +208,7 @@ func upgrade(products []legacyProduct, old legacyPGP) (Config, error) {
 	for _, p := range products {
 		np := Product{Name: p.Name}
 		for _, e := range p.Envs {
-			ne := Env{Name: e.Name, Vault: e.Vault, KubeContext: e.KubeContext, Namespace: e.Namespace, Prod: e.Prod}
+			ne := Env{Name: e.Name, Vault: e.Vault, KubeContext: e.KubeContext, Prod: e.Prod}
 			if pg := e.Postgres; pg != nil {
 				if pgProduct == "" {
 					pgProduct = p.Name

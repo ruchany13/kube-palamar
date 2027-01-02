@@ -23,8 +23,8 @@ func conv(t *testing.T, n eso.Naming) eso.Convention {
 
 var (
 	earlier   = eso.Naming{Groups: eso.EarlierGroups()}
-	envFirst  = eso.Naming{Template: "{env}-{app}--{scope}--{key}", SharedScope: "shared", Groups: []eso.Group{{Prefix: "infra", Label: "Infra"}, {Prefix: "data"}}}
-	withRegex = eso.Naming{Template: "{app}-{env}-{scope}--{key}", Regex: `(?P<app>shop|my-blog)-(?P<env>test|production)-(?P<scope>.+?)--(?P<key>.+)`, SharedScope: "all"}
+	envFirst  = eso.Naming{Template: "{env}-{app}--{scope}--{key}", Groups: []eso.Group{{Prefix: "infra", Label: "Infra"}, {Prefix: "data"}}}
+	withRegex = eso.Naming{Template: "{app}-{env}-{scope}--{key}", Regex: `(?P<app>shop|my-blog)-(?P<env>test|production)-(?P<scope>.+?)--(?P<key>.+)`}
 )
 
 func TestPresetsOfOtherLayouts(t *testing.T) {
@@ -39,12 +39,7 @@ func TestPresetsOfOtherLayouts(t *testing.T) {
 		{Kind: "other", ID: "other", Label: "Other names", Count: 1, Found: true}}, "regex")
 }
 
-func TestRelatedAndCompareInOtherLayouts(t *testing.T) {
-	all := map[string]bool{"test-shop--shared--Db--Pwd": true, "test-shop--web--Db--Pwd": true, "prod-shop--web--Db--Pwd": true, "test-shop--common--Db--Pwd": true}
-	c := conv(t, envFirst)
-	eq(t, Related(c, "test-shop--web--Db--Pwd", all)["overrides"], any("test-shop--shared--Db--Pwd"), "overrides")
-	eq(t, Related(c, "test-shop--shared--Db--Pwd", all)["overridden_by"], any([]string{"test-shop--common--Db--Pwd", "test-shop--web--Db--Pwd"}), "overridden by")
-
+func TestCompareInOtherLayouts(t *testing.T) {
 	out := CompareEnvs(conv(t, withRegex), "shop", []CompareEnv{
 		{Env: "test", Items: []SecretProps{{Name: "shop-test-web-ui--A--B"}, {Name: "my-blog-test-api--A"}}},
 		{Env: "production", Items: []SecretProps{{Name: "shop-production-all--C"}}}}, "test", "")
@@ -87,18 +82,17 @@ func TestValidateUsesTheLayout(t *testing.T) {
 	for what, c := range map[string]Config{
 		"dashes between --": {Apps: app("my-shop", "pre-prod"), Naming: wide},
 		"regex":             {Apps: app("my-blog", "test"), Naming: &withRegex},
+		"regex of scopes":   {Apps: app("shop", "test"), Naming: &eso.Naming{Regex: `(?P<app>\w+)-(?P<env>\w+)--(?P<scope>web|shared)--(?P<key>.+)`}},
 	} {
 		if err := c.Validate(); err != nil {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
 	for what, c := range map[string]Config{
-		"dash before -":       {Apps: app("my-shop", "test"), Naming: &envFirst},
-		"app like a group":    {Apps: app("platform", "test"), Naming: wide},
-		"regex without app":   {Apps: app("web", "test"), Naming: &withRegex},
-		"default, dash":       {Apps: app("my-shop", "test"), Naming: &eso.Naming{SharedScope: "shared"}},
-		"group like app-env":  {Naming: &eso.Naming{Groups: []eso.Group{{Prefix: "shop-test"}}}},
-		"shared not in regex": {Apps: app("shop", "test"), Naming: &eso.Naming{Regex: `(?P<app>\w+)-(?P<env>\w+)--(?P<scope>api)--(?P<key>.+)`}},
+		"dash before -":      {Apps: app("my-shop", "test"), Naming: &envFirst},
+		"app like a group":   {Apps: app("platform", "test"), Naming: wide},
+		"default, dash":      {Apps: app("my-shop", "test"), Naming: &eso.Naming{}},
+		"group like app-env": {Naming: &eso.Naming{Groups: []eso.Group{{Prefix: "shop-test"}}}},
 	} {
 		if err := c.Validate(); err == nil {
 			t.Errorf("%s: accepted", what)

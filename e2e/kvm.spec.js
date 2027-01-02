@@ -309,7 +309,6 @@ test("apps and environments are a view that can be turned on", async ({ page }) 
   await modal(page).getByPlaceholder("DATABASE-URL").fill("Redis:Host");
   await modal(page).locator("select").nth(1).selectOption("api");
   await expect(modal(page).locator(".preview")).toHaveText("shop-test--api--Redis--Host");
-  await expect(modal(page)).toContainText("exists in the common scope");
   await expect(modal(page).locator(".env-option")).toHaveCount(3);
   await modal(page).locator("select").nth(1).selectOption("__manual");
   await modal(page).getByPlaceholder(/new scope/).fill("Api_v2");

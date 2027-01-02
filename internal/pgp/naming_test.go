@@ -37,7 +37,7 @@ pgp: {servers: {shop-test: {admin_host: pg.example.internal, app_host: pg.exampl
 	// Everything but the layout may be changed.
 	if err := src.Shared.Update(shaOf(t, src), func(c *shared.Config) error {
 		c.Products[0].Name = "shop"
-		c.Naming.Template, c.Naming.SharedScope = "", "shared"
+		c.Naming.Template = ""
 		return nil
 	}); err != nil {
 		t.Fatal(err)
