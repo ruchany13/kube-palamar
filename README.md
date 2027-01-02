@@ -2,37 +2,35 @@
 
 [Türkçe](README_TR.md) | English
 
-A *palamar* is the thick rope that ties a ship to the dock. This repo is a small set of tools that do the
-same for the clusters I look after: simple web UIs I keep open next to the terminal for the everyday
-Kubernetes chores that are tedious on the command line.
+A *palamar* is the thick rope that ties a ship to the dock. This application does something similar for me: it stays
+open next to my terminal while I work on the clusters I look after.
 
-Every tool starts a web page on your own machine (`127.0.0.1`) and does its work with the CLIs and logins
-you already have: `helmfile`, `helm`, `kubectl`, `az`. There is no agent to install in the cluster.
-The tools use your existing access; pgp can optionally save an admin password on this computer.
+Some jobs take longer on the command line than they should. Which release is behind in which environment? What was the
+name of that secret in Key Vault? What does test have that prod doesn't? With palamar you look at these in the browser,
+and change what you need to change there.
 
-There are three tools, and **palamar** runs them together:
+It runs on your own computer and listens only on `127.0.0.1`. palamar doesn't need anything installed in the cluster.
+Behind the page are the commands you already use, `helmfile`, `helm`, `kubectl` and `az`, and they run with your own login. So palamar
+can do what you can do, and nothing more.
 
-**hfm, the Helmfile Manager.** Point it at a helmfile and you get every release across all environments
-on one page. Run `diff` and `apply` for one release or many at once and watch the output live. It shows
-what is actually deployed next to what the helmfile wants, so drift stands out, and it finds newer chart
-versions and writes them into your helmfile when you are happy with them.
+There are three tools in it. You don't have to use all of them, just turn on the ones you need.
 
-**kvm, the Key Vault Manager.** A friendlier window onto Azure Key Vault: open it, pick a vault, and search, read and edit
-your secrets, one by one or in bulk. It makes filters from your secret names, asks before it changes a production vault,
-and can compare environments. If you use the External Secrets Operator, it finds the ExternalSecrets that read a secret
-and makes them sync now.
+**hfm, the Helmfile Manager.** You show it your helmfile, and the releases of all your environments come to one page. You
+see what is installed in the cluster next to what the helmfile wants. You can run `diff` and `apply` for one release or
+for several together and watch the output live. It also finds new chart versions and writes them into your helmfile when
+you say so.
 
-**pgp, the PG Provision Manager** (optional, for teams with many services). Creates the PostgreSQL role and database of each service (and of each
-instance, for services split into cells or tenants) across several products and servers, plus
-per-server roles for monitoring or CDC, with the right grants, and builds their connection strings. With
-Azure Key Vault turned on it reads the admin password from the vault and stores the connection strings
-there; without it, pgp needs no Azure at all and shows new connection strings once in the page.
+**kvm, the Key Vault Manager.** An easier way to work with Azure Key Vault. You pick a vault, then search, read and edit
+the secrets, in bulk if you like. It asks you before it changes anything in a production vault. It can compare
+environments, and if you use the External Secrets Operator, it finds the ExternalSecrets that read a secret and syncs
+them right away.
 
-**palamar** puts all three on one port, http://127.0.0.1:8760, with a portal page, a top bar to jump
-between them (Alt+1 to Alt+3) and one settings file. You describe your products and environments
-once, with their vault, kube context and PostgreSQL server, and every tool uses that.
+**pgp, the PG Provision Manager.** This one is optional, and mostly useful for teams with many services. It creates the
+PostgreSQL role and database of each service with the right grants, and prepares the connection string. If you turn Key
+Vault on, it stores the connection strings there. If you don't, it shows them once in the page.
 
-Everything runs on macOS, Linux and Windows.
+All three open at the same address, http://127.0.0.1:8760, and use the same settings file. You can switch between them
+from the top bar or with Alt+1, Alt+2 and Alt+3. It works on macOS, Linux and Windows.
 
 ## Requirements
 
@@ -92,10 +90,8 @@ terminal and run `palamar restart`; if it runs as a service, run `palamar servic
 
 ## Installation
 
-Grab a build from the [Releases](https://github.com/ruchany13/kube-palamar/releases) page. There is a
-palamar archive for Linux, macOS and Windows, on Intel/AMD and ARM, each with the binary, this English README,
-`palamar.yaml` and the English tool guides. On macOS and Linux, the snippet below picks the latest release and the right archive for your
-machine:
+palamar is a single file. On macOS and Linux you can paste the commands below as they are. They find the latest version
+and the right archive for your machine:
 
 ```bash
 VERSION=$(curl -fsSL https://api.github.com/repos/ruchany13/kube-palamar/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
@@ -106,11 +102,11 @@ sudo install "palamar_${VERSION}_${OS}_${ARCH}/palamar" /usr/local/bin/
 palamar version
 ```
 
-Run it from a scratch directory such as `~/Downloads`; the archive and the unpacked folder can be deleted
-afterwards. Upgrading is the same snippet followed by `palamar service restart`.
+I suggest running this in a folder like `~/Downloads`, because you can delete the archive and the unpacked folder
+afterwards. To upgrade, run the same commands again and then `palamar service restart`.
 
-On Windows, run this in PowerShell, then open a new terminal so that it finds `palamar`. To upgrade, run
-`palamar stop` first, because Windows does not replace a running program:
+If you are on Windows, run this in PowerShell and then open a new terminal, so that it finds the `palamar` command. If
+you are upgrading, run `palamar stop` first, because Windows doesn't overwrite a program that is running:
 
 ```powershell
 $Version = (Invoke-RestMethod https://api.github.com/repos/ruchany13/kube-palamar/releases/latest).tag_name.TrimStart('v')
@@ -125,48 +121,48 @@ $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 if ($UserPath -notlike "*$Bin*") { [Environment]::SetEnvironmentVariable('Path', "$UserPath;$Bin", 'User') }
 ```
 
-The `palamar` binary contains all three tools; the setup page on the first run lets you pick the ones
-you use. Releases carry only palamar. To run one tool on its own, build it with Go, as its guide shows:
-[hfm](docs/hfm.md), [kvm](docs/kvm.md), [pgp](docs/pgp.md).
+If you don't want to deal with commands, you can download the archive yourself from the
+[Releases](https://github.com/ruchany13/kube-palamar/releases) page. It has builds for Linux, macOS and Windows, for
+Intel/AMD and ARM.
 
-A few things that can trip you up:
+If you get stuck somewhere:
 
-- To verify the download, also download `checksums.txt` from the same release into the same directory,
-  then run `shasum -a 256 -c checksums.txt --ignore-missing`.
-- If you download with a browser instead of `curl`, macOS may quarantine the file;
-  `xattr -d com.apple.quarantine /usr/local/bin/palamar` fixes that once.
-- The Windows build is not signed, so SmartScreen may warn about a file downloaded with a browser; **More
-  info → Run anyway** starts it.
-- If `palamar version` prints an error, an older install of the same name comes first in your `PATH`.
+- If `palamar version` gives an error, you probably have an older install with the same name in your `PATH`.
   `type -a palamar` shows which one runs.
+- If you downloaded the file with a browser, macOS may have put it in quarantine. Run
+  `xattr -d com.apple.quarantine /usr/local/bin/palamar` once and it is fine.
+- The Windows build is not signed, so SmartScreen may warn you. Choose **More info → Run anyway**.
+- If you want to verify the download, get `checksums.txt` from the same release into the same folder and run
+  `shasum -a 256 -c checksums.txt --ignore-missing`.
 
-With Go 1.26 or newer, `go install github.com/ruchany13/kube-palamar/cmd/palamar@latest` works as well,
-and `make build` builds everything from source into `bin/`.
+If you have Go 1.26 or newer, `go install github.com/ruchany13/kube-palamar/cmd/palamar@latest` works too. If you want to
+run one of the tools on its own, without palamar, its guide shows how to build it: [hfm](docs/hfm.md),
+[kvm](docs/kvm.md), [pgp](docs/pgp.md).
 
 ## Getting started
 
-Start palamar and open the page:
+If it is installed, let's start it:
 
 ```bash
 palamar --open
 ```
 
-On the first run the page opens **Set up palamar**. Tick the tools you use; next to each one palamar
-shows whether the commands it runs (`helmfile`, `az` …) are on your `PATH`. Then pick what the settings
-start from: the tools' own files if you used them before, the earlier ops config, or nothing. Setup
-writes `~/.config/palamar/palamar.yaml`, and palamar shows only the tools you picked. You can turn tools on
-and off later under **Tools** on the **Shared settings** page, without a restart. **Skip for now**
-keeps all of them on, each with its own file.
+The **Set up palamar** page will open in your browser. Here you tick the tools you want to use. Next to each tool you can
+see if the commands it needs (like `helmfile` or `az`) are installed. If something is missing, the
+[Requirements](#requirements) show how to install it.
 
-The portal at http://127.0.0.1:8760 shows a card per tool. Each tool starts in the background, so the
-page is there at once; hfm takes a little longer because it renders every environment of your helmfile
-first. hfm asks where your helmfile is when it does not know. A tool that cannot start (kvm without `az`, say) shows why on its card, and **Retry**
-tries again once you have fixed it, without restarting palamar.
+That's all. palamar writes `~/.config/palamar/palamar.yaml` itself. If you used the tools on their own before, it finds
+their settings, takes them over and tells you in one line what it took. If you already have a `palamar.yaml`, it doesn't
+touch it.
 
-If a command is missing, see [Requirements](#requirements).
+After that you will see a card for each tool at http://127.0.0.1:8760. hfm may need a moment, because it first renders
+all the environments in your helmfile. If a tool can't start, its card says why. Fix the problem and click **Retry**, you
+don't have to restart palamar.
 
-Then open a tool. Each one asks for what it needs and has a **Settings** button of its own. The guides walk
-through each tool: [hfm](docs/hfm.md), [kvm](docs/kvm.md), [pgp](docs/pgp.md).
+Now you can open a tool. It will ask you for what it needs; hfm, for example, asks where your helmfile is if it doesn't
+know. To turn tools on or off later, go to **Tools** on the **Shared settings** page.
+
+Each tool also has a detailed guide: [hfm](docs/hfm.md), [kvm](docs/kvm.md), [pgp](docs/pgp.md).
 
 ## Keeping it running
 
