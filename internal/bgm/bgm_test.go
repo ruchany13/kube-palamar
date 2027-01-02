@@ -168,6 +168,17 @@ type fakeBackend struct {
 	deleted      map[string]time.Time
 	deletedAsked []string
 	deletedErr   error
+
+	prices      map[string]Price // by size
+	priceErr    error
+	pricesAsked []PriceQuery
+}
+
+func (f *fakeBackend) Price(_ context.Context, q PriceQuery) (Price, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pricesAsked = append(f.pricesAsked, q)
+	return f.prices[q.Size], f.priceErr
 }
 
 func (f *fakeBackend) Subscriptions(context.Context) ([]Subscription, error) {

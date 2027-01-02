@@ -161,9 +161,9 @@ test("without access to costs the resources are still listed", async ({ page }) 
 test("subscriptions are shown together and one by one", async ({ page }) => {
   await together(page);
   await expect(page.locator("#subs summary")).toHaveText("All subscriptions");
-  await expect(page.locator("#tiles")).toContainText("5,506"); // 2,153 and 3,353
+  await expect(page.locator("#tiles")).toContainText("6,961"); // 2,153, 3,353 and 1,455
   await expect(page.locator("#notes")).toContainText("Its costs are not in the totals");
-  await expect(rows(page).filter({ hasText: "PostgreSQL" }).locator("td").nth(1)).toHaveText("3");
+  await expect(rows(page).filter({ hasText: "PostgreSQL" }).locator("td").nth(1)).toHaveText("4");
   await rows(page).getByRole("link", { name: "PostgreSQL" }).click();
   await expect(rows(page).filter({ hasText: "psql-demo-prod" })).toContainText("demo-prod ·");
   await page.getByRole("button", { name: "Resources", exact: true }).click();
@@ -176,7 +176,7 @@ test("subscriptions are shown together and one by one", async ({ page }) => {
   await expect(page.locator("#tiles")).toContainText("3,353");
   await expect(page.locator("#by-sub")).toBeHidden();
 
-  // Two of the three. With all of them shown no box is ticked.
+  // Two of the four. With all of them shown no box is ticked.
   await page.locator("#subs summary").click();
   await page.getByRole("button", { name: "All subscriptions" }).click();
   await page.locator("#subs summary").click();
@@ -193,14 +193,14 @@ test("the report says what was spent and what changed", async ({ page }) => {
   await page.getByRole("button", { name: "Report" }).click();
   const report = page.locator("#report-body");
   await expect(report).toContainText("Azure cost report", { timeout: 15_000 });
-  await expect(report).toContainText("The last 6 months cost €29,760 together");
-  await expect(report).toContainText("demo-prod has the largest share of the subscriptions: 68%.");
-  await expect(report).toContainText(`Reservations cost €400 in ${lastMonth()}. €36 (9%) of that was not used`);
+  await expect(report).toContainText("The last 6 months cost €37,843 together");
+  await expect(report).toContainText("demo-prod has the largest share of the subscriptions: 54%.");
+  await expect(report).toContainText(`Reservations cost €632 in ${lastMonth()}. €152 (24%) of that was not used`);
   const part = (title) => report.locator("section").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
   await expect(part("What changed").locator("tr").filter({ hasText: "aks-demo-test" }).first()).toContainText("+€125");
   await expect(part("Worth a look")).toContainText("Disks no node uses (1)");
   await expect(part("Worth a look")).toContainText("does not renew");
-  await expect(part("Cost by kind").locator("tr.total")).toContainText("€29,760");
+  await expect(part("Cost by kind").locator("tr.total")).toContainText("€37,843");
   await expect(part("Clusters")).toContainText("3.3 on average, peak 6");
   await expect(part("Databases")).toContainText("34%, peak 88%");
   await expect(part("Resources")).toContainText("Deleted disks (2)");
@@ -219,7 +219,7 @@ test("the report says what was spent and what changed", async ({ page }) => {
 test("after the report every page has its own numbers", async ({ page }) => {
   await together(page);
   await page.getByRole("button", { name: "Report" }).click();
-  await expect(page.locator("#report-body .tiles")).toContainText("5,506", { timeout: 15_000 });
+  await expect(page.locator("#report-body .tiles")).toContainText("6,961", { timeout: 15_000 });
   await expect(page.locator("#tiles")).toHaveCount(1); // no second one in the report
   await page.getByRole("button", { name: "Resources", exact: true }).click();
   await rows(page).getByRole("link", { name: "AKS" }).click();

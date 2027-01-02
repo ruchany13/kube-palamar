@@ -11,7 +11,14 @@ import (
 )
 
 type budgetFile struct {
-	Currency      string `yaml:"currency"`
+	Currency string `yaml:"currency"`
+	// Prices are by size, for both services: per hour, and a reservation of one and three years.
+	Prices map[string]struct {
+		Hour    float64 `yaml:"hour"`
+		Year1   float64 `yaml:"year1"`
+		Year3   float64 `yaml:"year3"`
+		Storage float64 `yaml:"storage"`
+	} `yaml:"prices"`
 	Subscriptions []struct {
 		ID          string           `yaml:"id"`
 		Name        string           `yaml:"name"`
@@ -31,8 +38,10 @@ type budgetResource struct {
 		Peak   float64    `yaml:"peak"`
 		CPU    [2]float64 `yaml:"cpu"`
 		Memory [2]float64 `yaml:"memory"`
+		Young  int        `yaml:"days"` // 0: older than the period
 	} `yaml:"pool_usage"`
-	Covered *struct { // by reservations: how many machines on average, per month
+	DetachedAgo int       `yaml:"detached_days_ago"`
+	Covered     *struct { // by reservations: how many machines on average, per month
 		Meter    string    `yaml:"meter"`
 		Machines []float64 `yaml:"machines"`
 	} `yaml:"covered"`
@@ -91,6 +100,9 @@ func (b *budget) Resources(_ context.Context, sub string) ([]bgm.Resource, error
 		for _, r := range s.Resources {
 			res := r.Resource
 			res.ID, res.ResourceGroup, res.Location = r.id(sub), r.Group, "westeurope"
+			if r.DetachedAgo > 0 {
+				res.Detached = time.Now().UTC().AddDate(0, 0, -r.DetachedAgo).Format(time.RFC3339)
+			}
 			out = append(out, res)
 		}
 		return out, nil
@@ -187,13 +199,21 @@ func (b *budget) Deleted(_ context.Context, id string, _, _ time.Time) (time.Tim
 	return time.Time{}, nil
 }
 
-func (b *budget) Metrics(_ context.Context, id string, _ []string, _, _ time.Time) (map[string]bgm.Stat, error) {
+func (b *budget) Price(_ context.Context, q bgm.PriceQuery) (bgm.Price, error) {
+	p, ok := b.file.Prices[q.Size]
+	if !ok {
+		return bgm.Price{}, nil
+	}
+	return bgm.Price{Location: "EU West", Hour: p.Hour, Year1: p.Year1, Year3: p.Year3, Storage: p.Storage}, nil
+}
+
+func (b *budget) Metrics(_ context.Context, id string, _ []string, from, _ time.Time) (map[string]bgm.Stat, error) {
 	out := map[string]bgm.Stat{}
 	for _, s := range b.file.Subscriptions {
 		for _, r := range s.Resources {
 			if r.id(s.ID) == id {
 				for name, u := range r.Usage {
-					out[name] = bgm.Stat{Average: ptr(u[0]), Peak: ptr(u[1])}
+					out[name] = bgm.Stat{Average: ptr(u[0]), Peak: ptr(u[1]), Since: from}
 				}
 			}
 		}
@@ -210,7 +230,10 @@ func (b *budget) NodePools(_ context.Context, id string, from, to time.Time) (ma
 				continue
 			}
 			for name, u := range r.PoolUsage {
-				p := bgm.PoolUsage{CPU: bgm.Stat{Average: ptr(u.CPU[0]), Peak: ptr(u.CPU[1])}, Memory: bgm.Stat{Average: ptr(u.Memory[0]), Peak: ptr(u.Memory[1])}}
+				p := bgm.PoolUsage{CPU: bgm.Stat{Average: ptr(u.CPU[0]), Peak: ptr(u.CPU[1])}, Memory: bgm.Stat{Average: ptr(u.Memory[0]), Peak: ptr(u.Memory[1])}, Since: from}
+				if u.Young > 0 {
+					p.Since = to.AddDate(0, 0, -u.Young)
+				}
 				sum := 0.0
 				for d := range days {
 					n := u.Nodes[d%len(u.Nodes)]
