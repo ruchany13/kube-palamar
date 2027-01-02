@@ -2,18 +2,22 @@
 
 Türkçe | [English](README.md)
 
-Palamar, gemiyi iskeleye bağlayan kalın halatın adı. Bu uygulama da benim için benzer bir iş görüyor: baktığım
-cluster'larla uğraşırken terminalin yanında hep açık duruyor.
+Merhaba, hoş geldiniz. Palamar, gemiyi iskeleye bağlamakta kullanılan kalın halatın ismidir. Osmanlı zamanından beri
+kullanılan bir denizci kelimesidir. Palamar uygulaması da konteynerlerimizi taşıyan gemileri iskeleye bağlamaktadır.
+İskeleye bağlayıp istediğiniz bakımı yapabilirsiniz :)
 
-Bazı işler komut satırında gereksiz yere uzuyor. Hangi release hangi ortamda geride kalmış, Key Vault'taki şu
-secret'ın adı neydi, test'te olup prod'da olmayan ne var? palamar bunlara tarayıcıdan bakmanızı ve gerekeni
-oradan değiştirmenizi sağlıyor.
+Uygulamanın çıkışına sebep olan sorunlar: \*Ops olarak çalışırken terminalde tekrar tekrar yazmak istemediğim komutlar,
+operasyonel ekipler için açılan ama işlevselliği az olan yada benim ihtiyaçlarımı karşılayamayan uygulamaları tek arayüz
+ve mcp desteği ile rahat kullanamamdı. MCP desteği; agent'ınız release'lerinizin ve secret'larınızın durumunu palamar'a
+sorabilir. Değişiklik yapmak ise sizde kalır. MCP desteği gelişmeye devam etmektedir.
 
-Uygulama kendi bilgisayarınızda çalışıyor ve yalnızca `127.0.0.1`'i dinliyor. palamar için cluster'a bir şey
-kurmanız gerekmiyor. Arkada zaten kullandığınız `helmfile`, `helm`, `kubectl` ve `az` komutları var, onları da sizin oturumunuzla
-çalıştırıyor. Yani sizin yetkiniz neye yetiyorsa palamar da onu yapabiliyor.
+Uygulama kendi bilgisayarınızda çalışıyor ve yalnızca `127.0.0.1`'i dinliyor. palamar için cluster'a ve azure'a bir şey
+kurmanız gerekmiyor, kubeconfig'inizden ve azure cli ile erişebildiğiniz her ortamda çalışabilir. Arkada zaten
+kullandığınız `helmfile`, `helm`, `kubectl` ve `az` komutları var, onları da sizin oturumunuzla çalıştırıyor. Yani sizin
+yetkiniz neye yetiyorsa palamar da onu yapabiliyor.
 
-İçinde üç araç var. Hepsini kullanmanız gerekmiyor, işinize yarayanı açın.
+Şu anda palamar'ın içinde 3 araç bulunuyor. İhtiyacınız olanı kullanıp diğerlerini kapatabilirsiniz, ama onlara da göz
+atmanızı tavsiye ederim.
 
 **hfm (Helmfile Manager).** Helmfile'ınızın yerini gösteriyorsunuz, bütün ortamlardaki release'ler tek sayfaya
 geliyor. Cluster'da ne kurulu, helmfile ne istiyor, yan yana görüyorsunuz. `diff` ve `apply`'ı tek release için de
@@ -29,8 +33,7 @@ edebiliyor.
 PostgreSQL rolünü ve veritabanını doğru yetkilerle oluşturuyor, bağlantı cümlesini de hazırlıyor. Key Vault'u
 açarsanız bağlantı cümlelerini oraya yazıyor, açmazsanız sayfada bir kez gösteriyor.
 
-Üçü de http://127.0.0.1:8760 adresinde açılıyor ve aynı ayar dosyasını kullanıyor. Aralarında üst çubuktan ya da
-Alt+1, Alt+2, Alt+3 ile geçebilirsiniz. macOS, Linux ve Windows'ta çalışıyor.
+Ruchan tarafından tasarlandı, Claude tarafından üretildi. \*Bu sayfa Ruchan tarafında yazıldı.
 
 ## Gereksinimler
 

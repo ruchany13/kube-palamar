@@ -2,18 +2,22 @@
 
 [Türkçe](README_TR.md) | English
 
-A *palamar* is the thick rope that ties a ship to the dock. This application does something similar for me: it stays
-open next to my terminal while I work on the clusters I look after.
+Hello and welcome. A *palamar* is the thick rope used to tie a ship to the dock. It is a sailor's word that has been in
+use since Ottoman times. The Palamar application ties the ships that carry our containers to the dock, too. Once they are
+tied up, you can do any maintenance you like :)
 
-Some jobs take longer on the command line than they should. Which release is behind in which environment? What was the
-name of that secret in Key Vault? What does test have that prod doesn't? With palamar you look at these in the browser,
-and change what you need to change there.
+The problems that led to this application: the commands I didn't want to type in the terminal again and again while
+working in \*Ops, and the applications made for operations teams that did too little or didn't meet my needs, which I
+couldn't use comfortably from a single interface with MCP support. About the MCP support: your agent can ask palamar
+about the state of your releases and secrets. Making changes stays with you. The MCP support is still being developed.
 
-It runs on your own computer and listens only on `127.0.0.1`. palamar doesn't need anything installed in the cluster.
-Behind the page are the commands you already use, `helmfile`, `helm`, `kubectl` and `az`, and they run with your own login. So palamar
-can do what you can do, and nothing more.
+The application runs on your own computer and listens only on `127.0.0.1`. You don't need to install anything in your
+cluster or in Azure for palamar; it can work with every environment you can reach with your kubeconfig and the Azure CLI.
+Behind it are the commands you already use, `helmfile`, `helm`, `kubectl` and `az`, and it runs them with your own login.
+So whatever your permissions allow you to do, palamar can do as well.
 
-There are three tools in it. You don't have to use all of them, just turn on the ones you need.
+There are 3 tools in palamar at the moment. You can use the ones you need and turn the others off, but I recommend having
+a look at those, too.
 
 **hfm, the Helmfile Manager.** You show it your helmfile, and the releases of all your environments come to one page. You
 see what is installed in the cluster next to what the helmfile wants. You can run `diff` and `apply` for one release or
@@ -29,8 +33,7 @@ them right away.
 PostgreSQL role and database of each service with the right grants, and prepares the connection string. If you turn Key
 Vault on, it stores the connection strings there. If you don't, it shows them once in the page.
 
-All three open at the same address, http://127.0.0.1:8760, and use the same settings file. You can switch between them
-from the top bar or with Alt+1, Alt+2 and Alt+3. It works on macOS, Linux and Windows.
+Designed by Ruchan, produced by Claude. \*This page was written by Ruchan.
 
 ## Requirements
 
