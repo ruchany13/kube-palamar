@@ -261,7 +261,7 @@ func TestSettingsCreateAndEdit(t *testing.T) {
 func TestSettingsKeepNaming(t *testing.T) {
 	e := newEnv(t)
 	const file = `products: {shop: {environments: {test: {vault: kv-shop-test-01}}}}
-naming: {shared_scope: shared, groups: [{prefix: infra, label: Infra}]}
+naming: {groups: [{prefix: infra, label: Infra}]}
 `
 	if err := os.WriteFile(e.store.File(), []byte(file), 0o600); err != nil {
 		t.Fatal(err)
@@ -274,7 +274,7 @@ naming: {shared_scope: shared, groups: [{prefix: infra, label: Infra}]}
 	}
 	check := func(what string) {
 		t.Helper()
-		if n := st.Config.Naming; n == nil || n.SharedScope != "shared" || len(n.Groups) != 1 || n.Groups[0].Prefix != "infra" {
+		if n := st.Config.Naming; n == nil || len(n.Groups) != 1 || n.Groups[0].Prefix != "infra" {
 			t.Fatalf("%s: %+v", what, n)
 		}
 	}
@@ -303,11 +303,11 @@ products:
 		t.Fatalf("postgres not shown: %+v", st.Config)
 	}
 	c := st.Config
-	c.Products[0].Envs[0].Namespace = "shop-test"
+	c.Products[0].Envs[0].KubeContext = "shop-test"
 	body, _ := json.Marshal(map[string]any{"sha": st.SHA, "config": c})
 	decode[settingsResp](t, e.do("PUT", "/_palamar/api/settings", string(body), api))
 	raw, _ := os.ReadFile(e.store.File())
-	for _, want := range []string{"port: 9000", "palamar.example.internal", "admin_host: pg.example.internal", "namespace: shop-test", "postgres: shop-test"} {
+	for _, want := range []string{"port: 9000", "palamar.example.internal", "admin_host: pg.example.internal", "kube_context: shop-test", "postgres: shop-test"} {
 		if !strings.Contains(string(raw), want) {
 			t.Fatalf("missing %q in:\n%s", want, raw)
 		}
@@ -370,9 +370,9 @@ func TestSeedFromToolFiles(t *testing.T) {
 }
 
 func TestSeedTakesKVMsNaming(t *testing.T) {
-	n := &eso.Naming{SharedScope: "shared"}
+	n := &eso.Naming{Template: "{env}-{app}--{scope}--{key}"}
 	c, err := Seed(shared.KVMView{Naming: n}, shared.PGPView{}, shared.Helmfile{})
-	if err != nil || c.Naming == nil || c.Naming.SharedScope != "shared" {
+	if err != nil || c.Naming == nil || c.Naming.Template != n.Template {
 		t.Fatalf("%+v %v", c.Naming, err)
 	}
 }

@@ -460,14 +460,13 @@ func NewServer(backend Backend, kube Kube, cfg func() Config, hosts []string, st
 		if err != nil {
 			return nil, err
 		}
-		out := map[string]any{"props": props, "versions": versions, "eso": nil, "related": nil}
+		out := map[string]any{"props": props, "versions": versions, "eso": nil}
 		if cfg().NamingOn() {
 			conv, err := naming()
 			if err != nil {
 				return nil, err
 			}
-			conv = conv.In(vault, cfg().targets())
-			out["eso"], out["related"] = conv.Parse(name), Related(conv, name, backend.CachedNames(vault))
+			out["eso"] = conv.In(vault, cfg().targets()).Parse(name)
 		}
 		return out, nil
 	})

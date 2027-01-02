@@ -123,11 +123,10 @@ If your secret names look like `shop-test--api--ConnectionStrings--Default`, tur
 kvm then reads the names as:
 
 ```text
-<app>-<env>--common--<key>      shared by every service of the app
-<app>-<env>--<service>--<key>   one service; overrides the common value
+<app>-<env>--<service>--<key>
 ```
 
-Names that do not fit keep their ordinary filter buttons. You get a button for each app and environment, a column for the service, and a note on which value overrides which.
+Names that do not fit keep their ordinary filter buttons. You get a button for each app and environment, and a column for the service.
 **New secret** builds the name from its parts and can create it in several environments at once, each with its own
 value. It refuses a name it could not read back. **Outside environments and scopes** at the top of the form is for any other name.
 
@@ -169,7 +168,6 @@ naming:
   apps:                          # apps with names of their own
     blog: "{app}--{scope}--{key}"
     crm: "{app}-{scope}-{key}"
-  shared_scope: common
   groups: []                     # e.g. [{prefix: platform, label: Infra}]
 ```
 
@@ -181,13 +179,12 @@ naming:
   template, must match the whole name, and uses
   [Go's syntax](https://pkg.go.dev/regexp/syntax), which has no lookahead. It only changes how names are
   read: `(?P<app>shop|web)-(?P<env>test|prod)--(?P<scope>.+?)--(?P<key>.+)`.
-- **`shared_scope`** is the scope whose values every service of the app gets.
 - **`groups`** are the prefixes of secrets that belong to no app: `<prefix>--<component>--<path>`, in every
   layout. The label is what the filter is called. Settings files from before this setting have the group `platform`,
   called Infra; kvm writes it into the file the next time it saves.
 
-Saving checks all of it: a template that cannot be read back, a regex that does not agree with the template
-for your apps and environments, a name over Key Vault's 127 characters, a group listed twice, or a group such
+Saving checks all of it: a template that cannot be read back, a regex that reads a name of
+your apps and environments as something else, a name over Key Vault's 127 characters, a group listed twice, or a group such
 as `shop-test` that looks like an app's prefix. If the section is wrong, kvm shows the reason instead of the
 secrets.
 

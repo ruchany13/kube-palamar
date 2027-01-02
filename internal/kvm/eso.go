@@ -19,29 +19,6 @@ type ESOName = eso.Name
 
 func sp(s string) *string { return &s }
 
-// Related shows override relationships between the shared scope and service scopes.
-func Related(conv eso.Convention, name string, all map[string]bool) map[string]any {
-	p := conv.Parse(name)
-	out := map[string]any{"overrides": nil, "overridden_by": []string{}}
-	if p.Kind != eso.KindApp || !conv.Has(p.App, "scope") {
-		return out
-	}
-	by := []string{}
-	for _, n := range sortedKeys(all) {
-		q := conv.Parse(n)
-		if n == name || q.Kind != eso.KindApp || q.App != p.App || q.Env != p.Env || *q.Path != *p.Path {
-			continue
-		}
-		if *p.Scope == conv.SharedScope {
-			by = append(by, n)
-		} else if *q.Scope == conv.SharedScope {
-			out["overrides"] = n
-		}
-	}
-	out["overridden_by"] = by
-	return out
-}
-
 // scopeKey is a secret of an app without the environment: what a comparison matches.
 type scopeKey struct{ scope, path string }
 

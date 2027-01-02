@@ -151,7 +151,7 @@ func (c Config) KVM() KVMView {
 
 // ApplyKVM writes kvm's settings back: env vaults are set or cleared, kube contexts that kvm's page removed are
 // cleared on the environments (their prod flags never are), and only what the environments do not already
-// say is kept in the keyvault section. Other fields (namespace, postgres) are left alone.
+// say is kept in the keyvault section. Other fields (postgres) are left alone.
 func (c *Config) ApplyKVM(v KVMView) {
 	if v.Naming != nil {
 		c.Naming = v.Naming.Clone()
@@ -296,7 +296,7 @@ func LegacyPath() string {
 }
 
 // ImportLegacy reads the earlier tools' settings. Their layout is this file's before pgp had servers
-// (products -> environments with vault, kube_context, namespace, prod and postgres; keyvault; helmfile;
+// (products -> environments with vault, kube_context, prod and postgres; keyvault; helmfile;
 // pgp.product), so it is upgraded like an old palamar.yaml; the page shows it for review and nothing is
 // written until it is saved.
 func ImportLegacy(path string) (Config, bool, error) {

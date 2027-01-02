@@ -10,11 +10,10 @@ import (
 
 const namingYAML = `naming:
   template: "{env}-{app}--{scope}--{key}"
-  shared_scope: shared
   groups: [{prefix: infra, label: Infra}, {prefix: data}]
 `
 
-var wantNaming = &eso.Naming{Template: "{env}-{app}--{scope}--{key}", SharedScope: "shared",
+var wantNaming = &eso.Naming{Template: "{env}-{app}--{scope}--{key}",
 	Groups: []eso.Group{{Prefix: "infra", Label: "Infra"}, {Prefix: "data"}}}
 
 func TestEveryWayOfSavingKeepsNaming(t *testing.T) {
