@@ -1171,7 +1171,7 @@ async function explainNames(app) {
           ROLES.map(([v, text]) => h("option", { value: v, selected: p.role === v }, text)),
           i ? h("option", { value: "join", selected: p.role === "join" }, T("same as before")) : null))));
       const pick = (own, text) => h("label", { class: "check" }, h("input", { type: "radio", name: "for-whom", checked: st.own === own,
-        onchange: () => load({ name: st.name, pieces: st.pieces, own }) }), text);
+        onchange: () => { st.own = own; load({ name: st.name, pieces: st.pieces, own }); } }), text); // kept for a choice made before the answer
       forWhom.replaceChildren(...(st.app ? [pick(true, T`Only ${st.app}`), pick(false, T("Every app that has no names of its own"))] : []));
       result.replaceChildren();
       if (st.error) add(result, h("div", { class: "note" }, M(st.error)));

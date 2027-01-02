@@ -371,13 +371,17 @@ test("the user shows with one name how the names are built", async ({ page }) =>
   await expect(piece("shop")).toHaveValue("app");
   await expect(piece("test")).toHaveValue("env");
   await expect(piece("api")).toHaveValue("scope");
+  // The next choice comes before the answer to this one; both count.
+  await page.route("**/api/layout", async (route) => { await new Promise((r) => setTimeout(r, 300)); await route.continue(); });
   await modal(page).getByLabel("Every app that has no names of its own").check();
   await expect(modal(page)).toContainText("App: shop · Environment: test · Service: api");
   await expect(modal(page)).not.toContainText("{");
 
   // A choice that is not clear says why, and cannot be saved.
   await piece("test").selectOption("join");
+  await expect(modal(page).locator(".joined")).toHaveCount(2); // the answer is here; the end of the key was one before
   await expect(modal(page).getByRole("button", { name: "Save" })).toBeEnabled(); // shop-test is then the app
+  await expect(modal(page).getByLabel("Every app that has no names of its own")).toBeChecked();
   await piece("api").selectOption("app");
   await expect(modal(page)).toContainText("Two parts have the same meaning");
   await expect(modal(page).getByRole("button", { name: "Save" })).toBeDisabled();
